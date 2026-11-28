@@ -142,9 +142,7 @@ export const MarkdownTextArea = ({
     >
       <div className="content-wrapper">
         {value.trim() ? (
-          <div className="markdown-container">
-            <MarkdownRenderer content={value} zoom={zoom} />
-          </div>
+          <MarkdownRenderer content={value} zoom={zoom} />
         ) : (
           <span className="placeholder">{placeholder}</span>
         )}

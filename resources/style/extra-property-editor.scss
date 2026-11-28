@@ -3,6 +3,7 @@
   min-height: 3rem;
   overflow: auto;
   resize: vertical;
+  transition: height 0.05s ease-out;
 
   .floating-panel & {
     padding: 0.6rem;

@@ -47,6 +47,9 @@ import { action, makeObservable, observable, runInAction } from 'mobx';
 import exiftool from 'node-exiftool';
 import { IS_WIN } from './process';
 import { getExtraResourcePath } from './fs';
+import os from 'os';
+import path from 'path';
+import crypto from 'crypto';
 
 // The exif binary is placed using ElectronBuilder's extraResources:
 const exiftoolRunnable = IS_WIN ? 'exiftool.exe' : 'exiftool.pl';
@@ -256,7 +259,9 @@ class ExifIO {
   ): Promise<void> {
     console.debug('Writing', data, 'to', filepath);
 
-    const args = [...defaultWriteArgs, ...this.extraArgs];
+    // 'charset exif=utf8' allows saving emojis/accents in EXIF tags (ImageDescription, etc.)
+    // Without this, ExifTool encodes them as Latin and discards what doesn't fit.
+    const args = [...defaultWriteArgs, 'charset exif=utf8', ...this.extraArgs];
 
     let finalData = data;
 
@@ -264,10 +269,6 @@ class ExifIO {
       const keys = Object.keys(data);
       const existingData = await this.readExifTags(filepath, keys);
 
-      // Filter out keys from data that are already set
-      // TODO: this probably doesn't work when writing multiple fields at once
-      // exiftool has a built-in option for this but can't get it to work
-      // https://exiftool.org/forum/index.php?topic=6519.0
       const fieldsToWrite = existingData
         .filter((value) => !value || (Array.isArray(value) && value.length === 0))
         .map((_, index) => keys[index]);
@@ -282,11 +283,41 @@ class ExifIO {
       });
     }
 
-    const res = await ep.writeMetadata(filepath, finalData, args);
+    // Los strings con saltos de línea (o caracteres de control) no pueden ir como argumento:
+    // se escriben en un archivo temporal y se pasan con la sintaxis `-TAG<=archivo`.
+    const tempFiles: string[] = [];
+    const safeData: exiftool.IMetadata = {};
 
-    if (!res.error?.endsWith('1 image files updated')) {
-      console.error('Could not update file metadata', res);
-      throw new Error(res.error || 'Unknown error');
+    try {
+      for (const [key, value] of Object.entries(finalData)) {
+        const needsFile =
+          typeof value === 'string' && /[\r\n\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(value);
+
+        if (needsFile) {
+          const tempPath = path.join(
+            os.tmpdir(),
+            `allusion-exif-${crypto.randomBytes(8).toString('hex')}.txt`,
+          );
+          // without BOM and without final newline: the original text is saved exactly
+          await fse.writeFile(tempPath, value as string, { encoding: 'utf8' });
+          tempFiles.push(tempPath);
+
+          // node-exiftool will use `-${key}=${value}`, so the key 'Tag<' produces `-Tag<=path`
+          safeData[`${key}<`] = tempPath.replace(/\\/g, '/');
+        } else {
+          safeData[key] = value;
+        }
+      }
+
+      const res = await ep.writeMetadata(filepath, safeData, args);
+
+      if (!res.error?.endsWith('1 image files updated')) {
+        console.error('Could not update file metadata', res);
+        throw new Error(res.error || 'Unknown error');
+      }
+    } finally {
+      // cleanup temporal files
+      await Promise.all(tempFiles.map((f) => fse.remove(f).catch(() => undefined)));
     }
   }
 

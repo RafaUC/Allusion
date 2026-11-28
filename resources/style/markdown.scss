@@ -214,6 +214,13 @@
 ///////////////////////////////////////////
 // Interactive Markdown Containers
 ///////////////////////////////////////////
+table#exif-info td:has(.resizable-markdown-container, .interactive-markdown-container),
+table#file-info td:has(.resizable-markdown-container, .interactive-markdown-container) {
+  max-height: unset;
+  height: auto;
+}
+
+.resizable-markdown-container,
 .interactive-markdown-container {
   position: relative;
   display: flex;
@@ -221,14 +228,17 @@
   justify-content: space-between;
   resize: vertical;
   overflow: auto;
-  cursor: pointer;
   border: 1px solid transparent;
   border-radius: 4px;
   padding: 0.5rem;
   margin-top: 2px;
   margin-bottom: 2px;
   margin-right: 2px;
-  transition: border-color 0.2s ease, background-color 0.2s ease;
+  transition: border-color 0.2s ease, background-color 0.2s ease, height 0.05s ease-out;
+}
+
+.interactive-markdown-container {
+  cursor: pointer;
   background-color: var(--shade1);
 
   .content-wrapper {
