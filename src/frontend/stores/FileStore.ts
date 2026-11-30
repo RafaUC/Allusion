@@ -341,7 +341,9 @@ class FileStore {
               f.tags,
               action((t) => t.cleanPath),
             ),
-            extraPropsValues: JSON.stringify(extraProps),
+            // Empty string means "no extra properties": writeTags can then skip files that
+            // have neither tags nor extra properties, and clear the XMP tag when tags exist.
+            extraPropsValues: Object.keys(extraProps).length ? JSON.stringify(extraProps) : '',
           };
         }),
       );
