@@ -91,12 +91,17 @@ export const MarkdownTextArea = ({
 
   const handleKeyDown: KeyboardEventHandler<HTMLTextAreaElement> = (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
       e.stopPropagation();
-      handleBlur();
+      // Commit explicitly: onChange may already have synchronized `value`, so
+      // handleBlur's difference check would skip the save in that case.
+      onSave(currentValue);
+      setIsEditing(false);
     } else if (e.key === 'Escape') {
       setCurrentValue(value);
       setIsEditing(false);
     } else {
+      // Plain Enter is left to the textarea so it inserts a line break natively.
       onKeyDown?.(e);
     }
   };

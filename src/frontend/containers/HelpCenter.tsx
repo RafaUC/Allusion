@@ -328,7 +328,7 @@ const PAGE_DATA: () => IPageData[] = () => [
             </p>
             <p>
               You can also import/export tags from selected files through the "Tagging" options in
-              the file context menu.
+              the file context menu. Extra properties are exported alongside the tags.
             </p>
           </>
         ),
@@ -367,6 +367,12 @@ const PAGE_DATA: () => IPageData[] = () => [
               You can set aliases, tag descriptions, implied relationships, and other settings for a
               tag through the tag's properties editor. To open it, use the contextual menu option
               "Edit Tag" or by selecting a tag and pressing the shortcut key "4".
+            </p>
+            <p>
+              Tag descriptions support Markdown formatting and appear in tooltips when you hover
+              over the description icon next to a tag in the tags tree panel, or over a tag option
+              name in a tag selector. You can adjust the Markdown zoom level for fields, dialogs and
+              tooltips in the Appearance settings.
             </p>
             <p>
               Finally, to remove or edit an entry, right-click it and choose an action from the
@@ -625,10 +631,11 @@ const PAGE_DATA: () => IPageData[] = () => [
               using the text input and/or select the one you want to add.
             </p>
             <p>
-              To edit the value of an extra property for a file or group of selected files, simply
-              type the new value in the Extra File Properties Editor or in the Inspector.
-              Number-type properties support positive decimal numbers, and text-type properties
-              support multiline input (press Enter to create a new line).
+              To edit the value of an extra property for a file or group of selected files, use the
+              Extra File Properties Editor or the Inspector. Number-type properties support positive
+              decimal numbers. For text-type properties, double-click the value or click the pencil
+              icon to edit: press Enter to create a new line and Ctrl/Cmd+Enter to save. Text values
+              render as Markdown in the editor.
             </p>
             <p>
               To rename, remove from a file, or delete an extra property definition, right-click the
@@ -644,7 +651,8 @@ const PAGE_DATA: () => IPageData[] = () => [
             </p>
             <p>
               Extra properties are exported to file metadata when using the "Export Tags to File
-              Metadata" option in the import/export settings menu.
+              Metadata" option in the import/export settings menu, and are read back by the
+              corresponding import option. The values are preserved in the XMP metadata.
             </p>
           </>
         ),
@@ -750,6 +758,12 @@ const PAGE_DATA: () => IPageData[] = () => [
               on it. This panel will allow you to see relevant meta-data of the file as well as the
               list of tags and scores assigned to the image. If the inspector is not visible in the
               full size view, find the information icon in the toolbar.
+            </p>
+            <p>
+              The image description is rendered as Markdown. Use the edit control in the inspector
+              to change it; the editor has an edit/preview toggle, and you can drag the divider to
+              resize the rendered or edited area. Saving writes the value back to the file's EXIF
+              metadata.
             </p>
           </>
         ),

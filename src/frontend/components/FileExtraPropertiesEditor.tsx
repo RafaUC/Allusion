@@ -521,17 +521,6 @@ type ExtraPropertyHandler<T extends ExtraPropertyValue> = {
   format: (val?: ExtraPropertyValue) => string;
   inputType: string;
   shouldUpdate: (val: T) => boolean;
-  getKeyDownHandler?: (context: {
-    extraProperty: ClientExtraProperty;
-    isMultiline: boolean;
-    setIsMultiline: (v: boolean) => void;
-    setInputValue: (v: string) => void;
-    debounceOnUpdate: (ep: ClientExtraProperty, v: ExtraPropertyValue) => void;
-    inputRef: React.RefObject<HTMLInputElement>;
-    cursorPos: React.MutableRefObject<number>;
-    onKeyDown: (e: React.KeyboardEvent) => void;
-    handler: ExtraPropertyHandler<any>;
-  }) => (e: React.KeyboardEvent) => void;
 };
 
 const typeHandlers: Record<ExtraPropertyType, ExtraPropertyHandler<any>> = {
@@ -548,33 +537,6 @@ const typeHandlers: Record<ExtraPropertyType, ExtraPropertyHandler<any>> = {
     format: (val) => (typeof val === 'string' ? val : ''),
     inputType: 'text',
     shouldUpdate: (_: string) => true, // eslint-disable-line @typescript-eslint/no-unused-vars
-    getKeyDownHandler: ({
-      extraProperty,
-      isMultiline,
-      setIsMultiline,
-      setInputValue,
-      debounceOnUpdate,
-      inputRef,
-      cursorPos,
-      onKeyDown,
-      handler,
-    }) => {
-      return (e: React.KeyboardEvent) => {
-        onKeyDown(e);
-        if (!isMultiline && e.key === 'Enter') {
-          e.preventDefault();
-          const element = inputRef.current;
-          if (element && element.selectionStart && element.selectionEnd) {
-            const { selectionStart, selectionEnd, value } = element;
-            const newValue = value.slice(0, selectionStart) + '\n' + value.slice(selectionEnd);
-            cursorPos.current = selectionStart + 1;
-            setIsMultiline(true);
-            setInputValue(newValue);
-            debounceOnUpdate(extraProperty, handler.parse(newValue));
-          }
-        }
-      };
-    },
   },
 };
 
@@ -593,70 +555,15 @@ const ExtraPropertyInput = ({
 }: ExtraPropertyInputProps) => {
   const { uiStore } = useStore();
 
-  const hasLineBreak = useRef(
-    (val?: ExtraPropertyValue): boolean => typeof val === 'string' && val.includes('\n'),
-  ).current;
   const handler = typeHandlers[extraProperty.type];
   const [inputValue, setInputValue] = useState(handler.format(value));
-  const [isMultiline, setIsMultiline] = useState(hasLineBreak(value));
-  const cursorPos = useRef<number>(-1);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     setInputValue(handler.format(value));
   }, [handler, value]);
 
-  const handleBeforeSwitch = useRef(() => {
-    const active = document.activeElement;
-    // check if the active element belongs to this component to avoid interference from other instances
-    if (active === inputRef.current || active === textareaRef.current) {
-      const el = active as HTMLInputElement | HTMLTextAreaElement;
-      if (el.selectionStart != null) {
-        cursorPos.current = el.selectionStart;
-      }
-    }
-  }).current;
-
-  //auto switch between input/textarea and update textarea height
-  useEffect(() => {
-    if (inputRef.current) {
-      const input = inputRef.current;
-      if (
-        extraProperty.type !== ExtraPropertyType.number &&
-        (hasLineBreak(inputValue) || input.scrollWidth > input.clientWidth)
-      ) {
-        handleBeforeSwitch();
-        setIsMultiline(true);
-      }
-    } else if (textareaRef.current) {
-      textareaRef.current.rows = 1; // Reset rows to measure properly
-      const lineHeightStr = getComputedStyle(textareaRef.current).lineHeight;
-      const lineHeight = parseFloat(lineHeightStr);
-      if (lineHeight && !isNaN(lineHeight)) {
-        const currentRows = Math.floor(textareaRef.current.scrollHeight / lineHeight);
-        if (currentRows > 1) {
-          textareaRef.current.rows = Math.min(currentRows, 15);
-        } else {
-          handleBeforeSwitch();
-          setIsMultiline(false);
-        }
-      }
-    }
-  }, [extraProperty.type, handleBeforeSwitch, hasLineBreak, inputValue, isMultiline]);
-
-  // Autofocus when swtiching input/textarea
-  useEffect(() => {
-    const element = isMultiline ? textareaRef.current : inputRef.current;
-    if (element) {
-      if (cursorPos.current > -1) {
-        element.focus();
-        element.setSelectionRange(cursorPos.current, cursorPos.current);
-        cursorPos.current = -1;
-      }
-    }
-  }, [isMultiline]);
-
+  // The debounced callback captures the file selection from the render that created it.
+  // Leave pending calls untouched so they still apply if the selection changes meanwhile.
   const debounceOnUpdate = useMemo(() => debounce(onUpdate, 500), [onUpdate]);
 
   const handleSave = useCallback(
@@ -681,39 +588,14 @@ const ExtraPropertyInput = ({
     [handleSave],
   );
 
-  const handleKeyDown = useMemo(
-    () =>
-      handler.getKeyDownHandler?.({
-        extraProperty,
-        isMultiline,
-        setIsMultiline,
-        setInputValue,
-        debounceOnUpdate,
-        inputRef,
-        cursorPos,
-        onKeyDown,
-        handler,
-      }) ?? onKeyDown,
-    [debounceOnUpdate, extraProperty, handler, isMultiline, onKeyDown],
-  );
-
   return extraProperty.type === ExtraPropertyType.text ? (
-    /*<textarea
-      ref={textareaRef}
-      value={inputValue}
-      onChange={(e) => handleChange({ ...e, target: { ...e.target, value: e.target.value } })}
-      onKeyDown={handleKeyDown}
-      className="input"
-      rows={2}
-      //data-tooltip={inputValue}
-    /> */
     <Observer>
       {() => (
         <MarkdownTextArea
           sizeId={extraProperty.id}
           value={inputValue}
           onSave={handleSave}
-          onKeyDown={handleKeyDown}
+          onKeyDown={onKeyDown}
           onChange={handleChange}
           rows={2}
           zoom={uiStore.markdownFieldZoomFactor}
@@ -722,11 +604,10 @@ const ExtraPropertyInput = ({
     </Observer>
   ) : (
     <input
-      ref={inputRef}
       type={handler.inputType}
       value={inputValue}
       onChange={handleChange}
-      onKeyDown={handleKeyDown}
+      onKeyDown={onKeyDown}
       className="input"
       data-tooltip={inputValue}
     />
