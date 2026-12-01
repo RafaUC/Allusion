@@ -13,6 +13,7 @@ import {
   ExternalAppMenuItems,
   FileTagMenuItems,
   FileViewerMenuItems,
+  JumpMenuItems,
   MissingFileMenuItems,
   SlideFileViewerMenuItems,
 } from './menu-items';
@@ -168,6 +169,7 @@ export function useCommandHandler(
           <MenuSubItem icon={IconSet.FILTER_NAME_DOWN} text="Sort by...">
             <SortMenuItems />
           </MenuSubItem>
+          <JumpMenuItems />
           <MenuDivider />
           {externalMenu}
         </Menu>,

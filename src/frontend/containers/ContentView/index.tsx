@@ -8,6 +8,7 @@ import { MenuSubItem, Menu, useContextMenu } from 'widgets/menus';
 
 import Placeholder from './Placeholder';
 import Layout from './LayoutSwitcher';
+import { JumpMenuItems } from './menu-items';
 
 import { LayoutMenuItems, SortMenuItems } from '../AppToolbar/Menus';
 import { useTagDnD } from 'src/frontend/contexts/TagDnDContext';
@@ -56,6 +57,7 @@ const Content = observer(() => {
           <MenuSubItem icon={IconSet.FILTER_NAME_DOWN} text="Sort by...">
             <SortMenuItems />
           </MenuSubItem>
+          <JumpMenuItems />
         </Menu>,
       );
     }
