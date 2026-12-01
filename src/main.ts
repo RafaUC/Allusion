@@ -24,6 +24,9 @@ import { IS_DEV, IS_MAC } from '../common/process';
 import { TagDTO, ROOT_TAG_ID } from './api/tag';
 import { MainMessenger } from './ipc/main';
 import { WindowSystemButtonPress } from './ipc/messages';
+import './logger/logger-main';
+import { MainLoggerController } from './logger/logger-main';
+import { LoggerConfig } from './logger/logger-utils';
 
 // sets the userData path to the executables directory if the installation is portable
 const portablePath = process.env.PORTABLE_EXECUTABLE_DIR as string;
@@ -35,6 +38,8 @@ const windowStateFilePath = path.join(basePath, 'windowState.json');
 
 type PreferencesFile = {
   checkForUpdatesOnStartup?: boolean;
+  loggerConsoleEnabled?: boolean;
+  loggerPrivacyActive?: boolean;
 };
 let preferences: PreferencesFile = {};
 const updatePreferences = (prefs: PreferencesFile) => {
@@ -91,7 +96,18 @@ function initialize() {
       fse.mkdirSync(basePath);
     }
     try {
-      preferences = fse.readJSONSync(preferencesFilePath);
+      if (fse.existsSync(preferencesFilePath)) {
+        preferences = fse.readJSONSync(preferencesFilePath);
+        console.log('Recovered preferences:', preferences);
+        if (mainWindow !== null) {
+          MainLoggerController.setLoggerConfig(mainWindow.webContents, {
+            loggerConsoleEnabled: preferences.loggerConsoleEnabled ?? IS_DEV,
+            loggerPrivacyActive: preferences.loggerPrivacyActive ?? false,
+          });
+        }
+      } else {
+        preferences = { checkForUpdatesOnStartup: true };
+      }
     } catch (e) {
       // Auto update enabled by default
       preferences = { checkForUpdatesOnStartup: true };
@@ -791,6 +807,15 @@ MainMessenger.onToggleCheckUpdatesOnStartup(() => {
 });
 
 MainMessenger.onIsCheckUpdatesOnStartupEnabled(() => preferences.checkForUpdatesOnStartup === true);
+
+MainLoggerController.onLoggerConfigChange((updatedConfig: LoggerConfig) => {
+  console.log('Logger config updated:', updatedConfig);
+  updatePreferences({
+    ...preferences,
+    loggerConsoleEnabled: updatedConfig.loggerConsoleEnabled,
+    loggerPrivacyActive: updatedConfig.loggerPrivacyActive,
+  });
+});
 
 // Helper functions and variables/constants
 

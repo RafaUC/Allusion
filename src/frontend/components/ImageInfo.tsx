@@ -10,6 +10,9 @@ import { ClientFile } from '../entities/File';
 import { usePromise } from '../hooks/usePromise';
 import ExternalLink from './ExternalLink';
 import { AppToaster } from './Toaster';
+import { ResizableMarkdownRenderer } from './MarkdownRenderer';
+import { MarkdownTextArea } from './MarkdownTextArea';
+import { Observer } from 'mobx-react-lite';
 
 type CommonMetadata = {
   name: string;
@@ -48,7 +51,6 @@ const exifFields: Record<string, ExifField> = {
       return <ExternalLink url={url}>{url}</ExternalLink>;
     },
   },
-  ImageDescription: { label: 'Description', modifiable: true },
   Parameters: { label: 'Parameters' },
   Copyright: { label: 'Copyright', modifiable: true },
   Make: { label: 'Camera Manufacturer' },
@@ -59,6 +61,7 @@ const exifFields: Record<string, ExifField> = {
   FocalLength: { label: 'Focal Length' },
   GPSLatitude: { label: 'GPS Latitude' },
   GPSLongitude: { label: 'GPS Longitude' },
+  ImageDescription: { label: 'Description', modifiable: true },
 };
 
 const exifTags = Object.keys(exifFields);
@@ -153,6 +156,12 @@ const ImageInfo = ({ file }: ImageInfoProps) => {
     [exifStats, exifTool, file.absolutePath],
   );
 
+  const { uiStore } = useStore();
+  const [markdownValue, setMarkdownValue] = useState('');
+  useEffect(() => {
+    setMarkdownValue(exifStats['ImageDescription'] || '');
+  }, [exifStats]);
+
   // Todo: Would be nice to also add tooltips explaining what these mean (e.g. diff between dimensions & resolution)
   // Or add the units: pixels vs DPI
   return (
@@ -189,41 +198,86 @@ const ImageInfo = ({ file }: ImageInfoProps) => {
           )}
         </Toolbar>
       </header>
-      <table id="file-info">
-        <tbody>
-          {Object.entries(commonMetadataLabels).map(([field, label]) => (
-            <tr key={field}>
-              <th scope="row">{label}</th>
-              <td>{fileStats[field as keyof CommonMetadata]}</td>
-            </tr>
-          ))}
-          {Object.entries(exifFields).map(([key, field]) => {
-            const value = exifStats[key];
-            const isEditingMode = isEditing && field.modifiable;
-            if (!value && !isEditingMode) {
-              return null;
-            }
-            return (
-              <tr key={key}>
-                <th scope="row">{field.label}</th>
 
-                <td>
+      {/* Contenedor principal con estilo de grid desacoplado */}
+      <div className="file-info-grid">
+        {Object.entries(commonMetadataLabels).map(([field, label]) => (
+          <div className="file-info-row" key={field}>
+            <span className="file-info-name">{label}</span>
+            <span className="file-info-value">{fileStats[field as keyof CommonMetadata]}</span>
+          </div>
+        ))}
+
+        {Object.entries(exifFields).map(([key, field]) => {
+          const value = exifStats[key];
+          const isEditingMode = isEditing && field.modifiable;
+          if (!value && !isEditingMode) {
+            return null;
+          }
+
+          if (key === 'ImageDescription') {
+            return (
+              <div className="file-info-row" key={key}>
+                <span className="file-info-name">{field.label}</span>
+                <div className="file-info-value">
                   {!isEditingMode ? (
-                    field.format?.(value || '') || value
+                    <Observer>
+                      {() => (
+                        <ResizableMarkdownRenderer
+                          content={value || ''}
+                          sizeId="exif-description"
+                          zoom={uiStore.markdownFieldZoomFactor}
+                        />
+                      )}
+                    </Observer>
                   ) : (
-                    <input
-                      className="input"
-                      defaultValue={value || ''}
-                      name={key}
-                      onKeyDown={stopPropagation}
-                    />
+                    <Observer>
+                      {() => (
+                        <>
+                          <MarkdownTextArea
+                            value={markdownValue}
+                            sizeId="exif-description"
+                            onChange={(e) => setMarkdownValue(e.target.value)}
+                            onSave={setMarkdownValue}
+                            onKeyDown={(e) => e.stopPropagation()}
+                            zoom={uiStore.markdownFieldZoomFactor}
+                          />
+                          {/* Hidden textarea for form submission */}
+                          <textarea
+                            hidden
+                            value={markdownValue}
+                            name={key}
+                            onChange={(e) => setMarkdownValue(e.target.value)}
+                            onKeyDown={(e) => e.stopPropagation()}
+                          />
+                        </>
+                      )}
+                    </Observer>
                   )}
-                </td>
-              </tr>
+                </div>
+              </div>
             );
-          })}
-        </tbody>
-      </table>
+          }
+
+          return (
+            <div className="file-info-row" key={key}>
+              <span className="file-info-name">{field.label}</span>
+              <div className="file-info-value">
+                {!isEditingMode ? (
+                  field.format?.(value || '') || value
+                ) : (
+                  <input
+                    className="input"
+                    defaultValue={value || ''}
+                    name={key}
+                    onKeyDown={stopPropagation}
+                  />
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
     </form>
   );
 };

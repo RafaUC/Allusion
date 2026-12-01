@@ -42,11 +42,15 @@
 // finds:
 // - automatically update Subject/Keywords when updating HierarchicalSubject: https://exiftool.org/forum/index.php?topic=9208.0
 // Update: only doing an export/import for all images for now, not real-time updates
-import fse from 'fs-extra';
+import * as fse from 'fs-extra';
 import { action, makeObservable, observable, runInAction } from 'mobx';
 import exiftool from 'node-exiftool';
 import { IS_WIN } from './process';
 import { getExtraResourcePath } from './fs';
+// Namespace imports keep these Node builtins working under both webpack and CommonJS (Jest)
+import * as os from 'os';
+import * as path from 'path';
+import * as crypto from 'crypto';
 
 // The exif binary is placed using ElectronBuilder's extraResources:
 const exiftoolRunnable = IS_WIN ? 'exiftool.exe' : 'exiftool.pl';
@@ -201,6 +205,66 @@ class ExifIO {
   //   );
   // }
 
+  /**
+   * Writes metadata values that may contain Markdown text.
+   *
+   * Values with line breaks or control characters cannot be passed as regular arguments:
+   * node-exiftool writes one argument per line to exiftool's stdin, so such a value would be
+   * split into several arguments. They are written to a temporary UTF-8 file and passed with
+   * ExifTool's `-TAG<=file` syntax instead. Array values keep their order: if one item needs
+   * a file, all items of that tag are written to files.
+   */
+  private async writeMetadataWithSafeValues(
+    filepath: string,
+    data: exiftool.IMetadata,
+    args: string[],
+  ): Promise<void> {
+    const tempFiles: string[] = [];
+
+    const needsFile = (value: unknown): value is string =>
+      typeof value === 'string' && /[\r\n\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(value);
+
+    const writeToTempFile = async (value: string): Promise<string> => {
+      const tempPath = path.join(
+        os.tmpdir(),
+        `allusion-exif-${crypto.randomBytes(8).toString('hex')}.txt`,
+      );
+      // without BOM and without final newline: the original text is saved exactly
+      await fse.writeFile(tempPath, value, { encoding: 'utf8' });
+      tempFiles.push(tempPath);
+      // forward slashes work on Windows too and avoid escaping backslashes in the argument
+      return tempPath.replace(/\\/g, '/');
+    };
+
+    try {
+      const safeData: exiftool.IMetadata = {};
+
+      for (const [key, value] of Object.entries(data)) {
+        if (Array.isArray(value)) {
+          const useFiles = value.some(needsFile);
+          safeData[useFiles ? `${key}<` : key] = useFiles
+            ? await Promise.all(value.map((item: unknown) => writeToTempFile(String(item))))
+            : value;
+        } else if (needsFile(value)) {
+          // node-exiftool will use `-${key}=${value}`, so the key 'Tag<' produces `-Tag<=path`
+          safeData[`${key}<`] = await writeToTempFile(value);
+        } else {
+          safeData[key] = value;
+        }
+      }
+
+      const res = await ep.writeMetadata(filepath, safeData, args);
+
+      if (!res.error?.endsWith('1 image files updated')) {
+        console.error('Could not update file metadata', res);
+        throw new Error(res.error || 'Unknown error');
+      }
+    } finally {
+      // cleanup temporal files
+      await Promise.all(tempFiles.map((file) => fse.remove(file).catch(() => undefined)));
+    }
+  }
+
   /** Overwrites the tags of a specific file */
   @action.bound async writeTags(
     filepath: string,
@@ -217,7 +281,9 @@ class ExifIO {
     // Can add and remove simultaneously with `exiftool -keywords+="add this" -keywords-="remove this"`
     // Multiple at once with `-sep ", " -keywords="one, two, three"`
 
-    if (!tagNameHierarchy.length) {
+    // Extra properties may be exported for files without tags, so don't bail out just because
+    // the tag hierarchy is empty.
+    if (!tagNameHierarchy.length && !extraPropertiesJson) {
       return;
     }
 
@@ -226,7 +292,10 @@ class ExifIO {
     console.debug('Writing', tagNameHierarchy.join(', '), 'to', filepath);
     console.debug('Writing extra properties', extraPropertiesJson, 'to', filepath);
 
-    const res = await ep.writeMetadata(
+    // 'charset exif=utf8' allows saving emojis/accents in metadata text (e.g. Markdown values)
+    const args = [...defaultWriteArgs, 'charset exif=utf8', ...this.extraArgs];
+
+    await this.writeMetadataWithSafeValues(
       filepath,
       {
         HierarchicalSubject: tagNameHierarchy.map((hierarchy) =>
@@ -237,12 +306,8 @@ class ExifIO {
         // History: {},
         'XMP-xmp:ExtraProperties': extraPropertiesJson,
       },
-      [...defaultWriteArgs, ...this.extraArgs],
+      args,
     );
-    if (!res.error?.endsWith('1 image files updated')) {
-      console.error('Could not update file tags metadata', res);
-      throw new Error(res.error || 'Unknown error');
-    }
   }
 
   /** Can be used to write arbitrary metadata. For "Subject" data (the "tags" in Allusion), use writeTags! */
@@ -256,7 +321,9 @@ class ExifIO {
   ): Promise<void> {
     console.debug('Writing', data, 'to', filepath);
 
-    const args = [...defaultWriteArgs, ...this.extraArgs];
+    // 'charset exif=utf8' allows saving emojis/accents in EXIF tags (ImageDescription, etc.)
+    // Without this, ExifTool encodes them as Latin and discards what doesn't fit.
+    const args = [...defaultWriteArgs, 'charset exif=utf8', ...this.extraArgs];
 
     let finalData = data;
 
@@ -264,10 +331,6 @@ class ExifIO {
       const keys = Object.keys(data);
       const existingData = await this.readExifTags(filepath, keys);
 
-      // Filter out keys from data that are already set
-      // TODO: this probably doesn't work when writing multiple fields at once
-      // exiftool has a built-in option for this but can't get it to work
-      // https://exiftool.org/forum/index.php?topic=6519.0
       const fieldsToWrite = existingData
         .filter((value) => !value || (Array.isArray(value) && value.length === 0))
         .map((_, index) => keys[index]);
@@ -282,12 +345,8 @@ class ExifIO {
       });
     }
 
-    const res = await ep.writeMetadata(filepath, finalData, args);
-
-    if (!res.error?.endsWith('1 image files updated')) {
-      console.error('Could not update file metadata', res);
-      throw new Error(res.error || 'Unknown error');
-    }
+    // Markdown values may contain line breaks or control characters: handle them like writeTags
+    await this.writeMetadataWithSafeValues(filepath, finalData, args);
   }
 
   /** Reads metadata from a file and organizes it into a nested object structure */
