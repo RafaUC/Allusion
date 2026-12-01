@@ -10,6 +10,29 @@ const pathRegex =
 const logLevels = ['log', 'info', 'warn', 'error', 'debug'] as const;
 type LogLevel = (typeof logLevels)[number];
 
+function isLogLevel(value: unknown): value is LogLevel {
+  return logLevels.some((level) => level === value);
+}
+
+// Use static calls so a renderer cannot select an arbitrary log method.
+function writeLog(level: LogLevel, args: any[]) {
+  switch (level) {
+    case 'log':
+    case 'info':
+      log.info(...args);
+      break;
+    case 'warn':
+      log.warn(...args);
+      break;
+    case 'error':
+      log.error(...args);
+      break;
+    case 'debug':
+      log.debug(...args);
+      break;
+  }
+}
+
 // Initialize loger to be availible in renderer
 log.initialize();
 log.info('Main process: Logger initialized');
@@ -121,23 +144,27 @@ ipcMain.handle('update-logger-config', (event, newConfig: Partial<LoggerConfig>)
 });
 
 // IPC channel receiving sanitized logs from the Renderer process
-ipcMain.on('renderer-log-message', (event, { level, args }: { level: LogLevel; args: any[] }) => {
-  const safeArgs = args.map((arg) => {
-    // Check if the arg is string and contains a path-like pattern, then obfuscate it if privacy is active
-    if (typeof arg === 'string') {
-      if (loggerConfig.loggerPrivacyActive && pathRegex.test(arg)) {
-        return arg.replace(pathRegex, (match: string) => String(secureHash(match, 'PATH')));
-      }
-      return arg; // return the original string if no path-like pattern is found
+ipcMain.on(
+  'renderer-log-message',
+  (event, payload: { level?: unknown; args?: unknown } | undefined) => {
+    if (!payload || !isLogLevel(payload.level) || !Array.isArray(payload.args)) {
+      return;
     }
-    // If it's a configuration or response object, recursively inspect its private keys
-    return loggerConfig.loggerPrivacyActive ? applyPrivacyFilter(arg) : arg;
-  });
-  const targetMethod = level === 'log' ? 'info' : level;
-  if (typeof log[targetMethod] === 'function') {
-    (log[targetMethod] as (...args: any[]) => void)(...safeArgs);
-  }
-});
+
+    const safeArgs = payload.args.map((arg) => {
+      // Check if the arg is string and contains a path-like pattern, then obfuscate it if privacy is active
+      if (typeof arg === 'string') {
+        if (loggerConfig.loggerPrivacyActive && pathRegex.test(arg)) {
+          return arg.replace(pathRegex, (match: string) => String(secureHash(match, 'PATH')));
+        }
+        return arg; // return the original string if no path-like pattern is found
+      }
+      // If it's a configuration or response object, recursively inspect its private keys
+      return loggerConfig.loggerPrivacyActive ? applyPrivacyFilter(arg) : arg;
+    });
+    writeLog(payload.level, safeArgs);
+  },
+);
 
 // Monkey-patch and intercept the Main process native console functions
 // Store native console references safely with clear indexable signatures
@@ -151,8 +178,6 @@ const originalMainConsole: Record<string, (...args: any[]) => void> = {
 
 // Monkey-patch and intercept the Main process native console functions
 logLevels.forEach((level) => {
-  const targetMethod = level === 'log' ? 'info' : level;
-
   console[level] = (...args: any[]) => {
     if (!loggerConfig.loggerConsoleEnabled) {
       return;
@@ -165,9 +190,7 @@ logLevels.forEach((level) => {
     const safeArgs = args.map((arg) =>
       loggerConfig.loggerPrivacyActive ? applyPrivacyFilter(arg) : arg,
     );
-    if (typeof log[targetMethod] === 'function') {
-      (log[targetMethod] as (...args: any[]) => void)(...safeArgs);
-    }
+    writeLog(level, safeArgs);
   };
 });
 
