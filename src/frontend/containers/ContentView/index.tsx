@@ -4,10 +4,11 @@ import { observer } from 'mobx-react-lite';
 import { useStore } from '../../contexts/StoreContext';
 
 import { IconSet } from 'widgets';
-import { MenuItem, MenuSubItem, Menu, useContextMenu } from 'widgets/menus';
+import { MenuSubItem, Menu, useContextMenu } from 'widgets/menus';
 
 import Placeholder from './Placeholder';
 import Layout from './LayoutSwitcher';
+import { JumpMenuItems } from './menu-items';
 
 import { LayoutMenuItems, SortMenuItems } from '../AppToolbar/Menus';
 import { useTagDnD } from 'src/frontend/contexts/TagDnDContext';
@@ -56,16 +57,7 @@ const Content = observer(() => {
           <MenuSubItem icon={IconSet.FILTER_NAME_DOWN} text="Sort by...">
             <SortMenuItems />
           </MenuSubItem>
-          <MenuItem
-            icon={IconSet.ARROW_UP}
-            text="Jump to top"
-            onClick={() => fileStore.jumpToFirst()}
-          />
-          <MenuItem
-            icon={IconSet.ARROW_DOWN}
-            text="Jump to bottom"
-            onClick={() => fileStore.jumpToLast()}
-          />
+          <JumpMenuItems />
         </Menu>,
       );
     }

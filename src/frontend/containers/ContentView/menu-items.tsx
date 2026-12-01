@@ -41,6 +41,17 @@ export const MissingFileMenuItems = observer(() => {
   );
 });
 
+/** Jump to the first or last file of the current gallery page. */
+export const JumpMenuItems = () => {
+  const { fileStore } = useStore();
+  return (
+    <>
+      <MenuItem onClick={fileStore.jumpToFirst} text="Jump to top" icon={IconSet.ARROW_UP} />
+      <MenuItem onClick={fileStore.jumpToLast} text="Jump to bottom" icon={IconSet.ARROW_DOWN} />
+    </>
+  );
+};
+
 export const FileViewerMenuItems = ({ file }: { file: ClientFile }) => {
   const { uiStore, locationStore, fileStore } = useStore();
 
