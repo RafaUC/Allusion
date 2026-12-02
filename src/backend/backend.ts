@@ -68,7 +68,8 @@ import { IS_DEV } from 'common/process';
 import { UpdateObject } from 'kysely/dist/cjs/parser/update-set-parser';
 import { TagPaletteDTO } from 'src/api/tagPalette';
 
-const SQLite = require('better-sqlite3'); // this is really bad, we should be moving it out of the renderer
+const nodeRequire: NodeJS.Require = require;
+const SQLite = nodeRequire('better-sqlite3'); // this is really bad, we should be moving it out of the renderer
 // Use to debug perfomance.
 const USE_TIMING_PROXY = IS_DEV;
 const USE_QUERY_LOGGER = false ? IS_DEV : false;

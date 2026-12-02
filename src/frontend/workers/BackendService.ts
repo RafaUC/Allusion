@@ -20,7 +20,9 @@ export class BackendService {
 
     console.log('BackendService: Creating worker...');
 
-    const worker = new Worker(new URL('src/frontend/workers/Backend.worker', import.meta.url), {
+    // Relative, literal path so Vite can bundle this worker for both dev and build.
+    // Absolute `/src/...` URLs only resolve against the dev server.
+    const worker = new Worker(new URL('./Backend.worker.ts', import.meta.url), {
       type: 'module',
     });
     const WorkerClass = wrap<typeof Backend>(worker);

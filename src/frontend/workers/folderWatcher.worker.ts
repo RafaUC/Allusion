@@ -2,20 +2,31 @@ import { expose } from 'comlink';
 import { statSync } from 'fs';
 import SysPath from 'path';
 import { FileStats, IMG_EXTENSIONS_TYPE } from 'src/api/file';
-import * as parcelWatcher from '@parcel/watcher';
+import type { AsyncSubscription, BackendType, Event as WatcherEvent } from '@parcel/watcher';
 import { initializeWorkerLogger } from 'src/logger/logger-worker';
 
 initializeWorkerLogger();
+
+// @parcel/watcher is a native CommonJS addon. Inside a Vite module worker an ESM
+// `import` makes Electron resolve its internal `require('./wrapper')` against the
+// served URL instead of the package directory, which throws
+// "Cannot find module './wrapper'" and leaves the worker dead (comlink then waits
+// forever). Loading it with `require` makes Node resolve the real package path,
+// the same way src/backend/backend.ts loads better-sqlite3.
+// Captured in a local so ESLint/TS do not suggest converting this call to an import.
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const nodeRequire: NodeJS.Require = require;
+const parcelWatcher = nodeRequire('@parcel/watcher');
 
 const ctx: Worker = self as any;
 const LOG_SCOPE = '[FolderWatcherWorker]';
 
 export class FolderWatcherWorker {
-  private watcher?: parcelWatcher.AsyncSubscription;
+  private watcher?: AsyncSubscription;
   private isCancelled = false;
   private directory?: string;
   private snapshotFilePath?: string;
-  private backend?: parcelWatcher.BackendType;
+  private backend?: BackendType;
 
   cancel() {
     this.isCancelled = true;
@@ -45,7 +56,7 @@ export class FolderWatcherWorker {
     directory: string,
     extensions: IMG_EXTENSIONS_TYPE[],
     snapshotFilePath: string,
-    backend: parcelWatcher.BackendType,
+    backend: BackendType,
   ): Promise<void> {
     this.isCancelled = false;
     this.backend = backend;
@@ -68,7 +79,7 @@ export class FolderWatcherWorker {
     // watch for this https://github.com/parcel-bundler/watcher/pull/207
 
     const handleEvents = // Small indentation hack to avoid affecting git blame
-      async (events: parcelWatcher.Event[], extensions: IMG_EXTENSIONS_TYPE[]) => {
+      async (events: WatcherEvent[], extensions: IMG_EXTENSIONS_TYPE[]) => {
         let createCount = 0;
         let updateCount = 0;
         let deleteCount = 0;
@@ -160,7 +171,7 @@ export class FolderWatcherWorker {
 
     this.watcher = await parcelWatcher.subscribe(
       directory,
-      (err, events) => {
+      (err: Error | null, events: WatcherEvent[]) => {
         if (err) {
           console.error(`${LOG_SCOPE} watch:subscription-error`, { directory, error: err });
           ctx.postMessage({ type: 'error', value: err });
