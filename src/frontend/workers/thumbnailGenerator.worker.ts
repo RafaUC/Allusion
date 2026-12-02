@@ -33,7 +33,7 @@ const generateThumbnailData = async (
       img = await createImageBitmap(data);
     } else {
       inputBuffer = await fse.readFile(filePath);
-      inputBlob = new Blob([inputBuffer]);
+      inputBlob = new Blob([inputBuffer as BlobPart]);
       img = await createImageBitmap(inputBlob);
     }
 

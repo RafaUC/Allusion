@@ -1,0 +1,15 @@
+# pnpm 12 replaced `onlyBuiltDependencies` / `ignoredBuiltDependencies` with a
+# per-package allow list, and now treats a package with a skipped build script
+# as an install error (`ERR_PNPM_IGNORED_BUILDS`) instead of a warning.
+#
+# - electron: its postinstall downloads the Electron binary into dist/.
+# - esbuild: ensures the platform binary is present and validated.
+# - @parcel/watcher / better-sqlite3: skipped on purpose. The root `postinstall`
+#   (`electron-builder install-app-deps`) compiles them against Electron's ABI,
+#   which is the only build the app actually loads.
+allowBuilds:
+  '@parcel/watcher': false
+  better-sqlite3: false
+  electron: true
+  electron-winstaller: true
+  esbuild: true

@@ -21,7 +21,6 @@ import {
   TagPalettes,
   TagPaletteItems,
 } from './schemaTypes';
-import SQLite from 'better-sqlite3';
 import {
   Kysely,
   SqliteDialect,
@@ -69,6 +68,7 @@ import { IS_DEV } from 'common/process';
 import { UpdateObject } from 'kysely/dist/cjs/parser/update-set-parser';
 import { TagPaletteDTO } from 'src/api/tagPalette';
 
+const SQLite = require('better-sqlite3'); // this is really bad, we should be moving it out of the renderer
 // Use to debug perfomance.
 const USE_TIMING_PROXY = IS_DEV;
 const USE_QUERY_LOGGER = false ? IS_DEV : false;
@@ -79,8 +79,6 @@ export default class Backend implements DataStorage {
   #dbPath!: string;
   #notifyChange!: () => void;
   #restoreEmpty!: () => Promise<void>;
-  /** State variable that indicates if we need to recompute preAggregateJSON */
-  #isQueryDirty: boolean = true;
   // Seed used to have deterministic order when order by random
   #seed: number = generateSeed();
 
@@ -188,7 +186,7 @@ export default class Backend implements DataStorage {
         .execute();
     }
 
-    await this.preAggregateJSON();
+    await this.initAggregates();
   }
 
   async setSeed(seed?: number): Promise<void> {
@@ -243,57 +241,98 @@ export default class Backend implements DataStorage {
     return tags;
   }
 
-  // Original implementation by Pianissi
-  // Because creating the jsons takes a lot of time, let's preaggregate them everytime we save our files.
-  async preAggregateJSON(): Promise<void> {
-    console.info('SQLite: Updating temp aggregates...');
+  private async initAggregates(): Promise<void> {
+    console.info('SQLite: Initializing aggregate temp tables...');
     await sql`
-      DROP TABLE IF EXISTS file_tag_aggregates_temp;
+      CREATE TEMP TABLE IF NOT EXISTS file_tag_aggregates_temp (
+        file_id TEXT PRIMARY KEY,
+        tags TEXT NOT NULL
+      )
     `.execute(this.#db);
     await sql`
-      DROP TABLE IF EXISTS file_ep_aggregates_temp;
+      CREATE TEMP TABLE IF NOT EXISTS file_ep_aggregates_temp (
+        file_id TEXT PRIMARY KEY,
+        extra_properties TEXT NOT NULL
+      )
     `.execute(this.#db);
+    await this.ensureAggregateIndexes();
+  }
 
+  private async updateAggregatesForFiles(fileIds: ID[]): Promise<void> {
+    if (fileIds.length === 0) {
+      return;
+    }
+    const BATCH_SIZE = this.MAX_VARS;
+    for (let i = 0; i < fileIds.length; i += BATCH_SIZE) {
+      const batch = fileIds.slice(i, i + BATCH_SIZE);
+      const idList = sql.join(batch.map((id) => sql.lit(id)));
+      await this.deleteAggregatesForBatch(idList);
+      await this.populateTagAggregates(idList);
+      await this.populateEpAggregates(idList);
+    }
+  }
+
+  private async deleteAggregatesForFiles(fileIds: ID[]): Promise<void> {
+    if (fileIds.length === 0) {
+      return;
+    }
+    const BATCH_SIZE = this.MAX_VARS;
+    for (let i = 0; i < fileIds.length; i += BATCH_SIZE) {
+      const batch = fileIds.slice(i, i + BATCH_SIZE);
+      const idList = sql.join(batch.map((id) => sql.lit(id)));
+      await this.deleteAggregatesForBatch(idList);
+    }
+  }
+
+  private async deleteAggregatesForBatch(idList: ReturnType<typeof sql.join>): Promise<void> {
+    await sql`DELETE FROM file_tag_aggregates_temp WHERE file_id IN (${idList})`.execute(this.#db);
+    await sql`DELETE FROM file_ep_aggregates_temp WHERE file_id IN (${idList})`.execute(this.#db);
+  }
+
+  private async populateTagAggregates(idList?: ReturnType<typeof sql.join>): Promise<void> {
+    const filter = idList ? sql` WHERE file_id IN (${idList})` : sql``;
+    const fileFilter = idList ? sql` WHERE f.id IN (${idList})` : sql``;
     await sql`
-      CREATE TEMPORARY TABLE IF NOT EXISTS file_tag_aggregates_temp AS
+      INSERT INTO file_tag_aggregates_temp (file_id, tags)
+      SELECT file_id, json_group_array(tag_id) AS tags
+      FROM (
+        SELECT file_id, tag_id FROM file_tags${filter}
+        UNION ALL
+        SELECT f.id AS file_id, l.id AS tag_id
+        FROM files f
+        INNER JOIN location_nodes l ON l.path = f.directory_path${fileFilter}
+      )
+      GROUP BY file_id
+    `.execute(this.#db);
+  }
+
+  private async populateEpAggregates(idList?: ReturnType<typeof sql.join>): Promise<void> {
+    const filter = idList ? sql` WHERE file_id IN (${idList})` : sql``;
+    await sql`
+      INSERT INTO file_ep_aggregates_temp (file_id, extra_properties)
       SELECT
         file_id,
-        json_group_array(tag_id) AS tags
-      FROM (
-        -- Source A: Explicit tags
-        SELECT file_id, tag_id FROM file_tags
-        UNION ALL
-        -- Source B: Virtual location tags driven by the directory_path index
-        SELECT 
-          f.id AS file_id,
-          l.id AS tag_id
-        FROM files f
-        INNER JOIN location_nodes l ON l.path = f.directory_path
-      )
-      GROUP BY file_id;
-    `.execute(this.#db);
-    await sql`
-      CREATE TEMPORARY TABLE IF NOT EXISTS file_ep_aggregates_temp AS
-      SELECT 
-        file_id,
         json_group_array(json_object(
-          'file_id', file_id, 
-          'ep_id', ep_id, 
-          'text_value', text_value, 
-          'number_value', number_value, 
-          'timestamp_value', timestamp_value)) 
-        as extra_properties
-      FROM ep_values
-      GROUP BY file_id;
+          'file_id', file_id,
+          'ep_id', ep_id,
+          'text_value', text_value,
+          'number_value', number_value,
+          'timestamp_value', timestamp_value
+        )) AS extra_properties
+      FROM ep_values${filter}
+      GROUP BY file_id
     `.execute(this.#db);
+  }
 
-    await sql`
-      CREATE INDEX IF NOT EXISTS idx_file_tag_aggregates_temp_file ON file_tag_aggregates_temp(file_id);
-    `.execute(this.#db);
-    await sql`
-      CREATE INDEX IF NOT EXISTS idx_file_ep_aggregates_temp_file ON file_ep_aggregates_temp(file_id);
-    `.execute(this.#db);
-    this.#isQueryDirty = false;
+  private ensureAggregateIndexes(): Promise<void> {
+    return Promise.all([
+      sql`CREATE INDEX IF NOT EXISTS idx_file_tag_aggregates_temp_file ON file_tag_aggregates_temp(file_id)`.execute(
+        this.#db,
+      ),
+      sql`CREATE INDEX IF NOT EXISTS idx_file_ep_aggregates_temp_file ON file_ep_aggregates_temp(file_id)`.execute(
+        this.#db,
+      ),
+    ]).then(() => {});
   }
 
   async queryFiles<Q extends SelectQueryBuilder<any, any, any>>(
@@ -302,9 +341,6 @@ export default class Backend implements DataStorage {
     modifyQuery?: (qb: Q) => Q,
   ): Promise<FileDTO[]> {
     pagOptions.seed = this.#seed;
-    if (this.#isQueryDirty) {
-      await this.preAggregateJSON();
-    }
     const dbWithTemp = this.#db.withTables<{
       fileTagAggregatesTemp: {
         fileId: ID;
@@ -329,7 +365,16 @@ export default class Backend implements DataStorage {
       query = modifyQuery(query as any);
     }
 
-    const files = (await query.execute()).map(mapToDTO);
+    let rawResults = await query.execute();
+    const missIds = rawResults
+      .filter((r: any) => r.tags === null || r.extraProperties === null)
+      .map((r: any) => r.id as ID);
+    if (missIds.length > 0) {
+      await this.updateAggregatesForFiles(missIds);
+      rawResults = await query.execute();
+    }
+
+    const files = rawResults.map(mapToDTO);
     const shouldReverse = pagOptions.pagination === 'before' && pagOptions.cursor !== undefined;
     return shouldReverse ? files.reverse() : files;
   }
@@ -625,7 +670,6 @@ export default class Backend implements DataStorage {
         }
       }
     });
-    this.#isQueryDirty = true;
     this.#notifyChange();
     console.info('SQLite: Files created successfully', { path, count: filesDTO.length });
   }
@@ -750,7 +794,7 @@ export default class Backend implements DataStorage {
         }
         // Transfer from temp tables
         // Upsert FILES
-        upsertTable(
+        await upsertTable(
           this.MAX_VARS,
           trx,
           'files',
@@ -773,15 +817,14 @@ export default class Backend implements DataStorage {
           SELECT * FROM ${sql.id(tempEpValues)}
         `.execute(trx);
         }
-        this.#isQueryDirty = true;
         console.info('SQLite: Files saved successfully');
       } finally {
-        // Clean temp table.
         await sql`DROP TABLE IF EXISTS ${sql.id(tempFiles)}`.execute(trx);
         await sql`DROP TABLE IF EXISTS ${sql.id(tempFileTags)}`.execute(trx);
         await sql`DROP TABLE IF EXISTS ${sql.id(tempEpValues)}`.execute(trx);
       }
     });
+    await this.deleteAggregatesForFiles(fileIds);
     this.#notifyChange();
   }
 
@@ -884,6 +927,33 @@ export default class Backend implements DataStorage {
   async mergeTags(tagToBeRemoved: ID, tagToMergeWith: ID): Promise<void> {
     console.info('SQLite: Merging tags...', { tagToBeRemoved, tagToMergeWith });
 
+    const affectedFileIds = new Set<ID>();
+
+    const tagFiles = await this.#db
+      .selectFrom('fileTags')
+      .select('fileId')
+      .where('tagId', 'in', [tagToBeRemoved, tagToMergeWith])
+      .distinct()
+      .execute();
+    tagFiles.forEach((f) => affectedFileIds.add(f.fileId));
+
+    const locationNodeIds = await this.#db
+      .selectFrom('locationTags')
+      .select('nodeId')
+      .where('tagId', 'in', [tagToBeRemoved, tagToMergeWith])
+      .distinct()
+      .execute();
+    if (locationNodeIds.length > 0) {
+      const locNodeIds = locationNodeIds.map((n) => n.nodeId);
+      const locFiles = await this.#db
+        .selectFrom('files as f')
+        .innerJoin('locationNodes as l', (join) => join.onRef('l.path', '=', 'f.directoryPath'))
+        .select('f.id')
+        .where('l.id', 'in', locNodeIds)
+        .execute();
+      locFiles.forEach((f) => affectedFileIds.add(f.id));
+    }
+
     await this.#db.transaction().execute(async (trx) => {
       // Merge in FileTags
       // first delete the records that would make a duplicate
@@ -917,27 +987,60 @@ export default class Backend implements DataStorage {
       // delete the tag
       await trx.deleteFrom('tags').where('id', '=', tagToBeRemoved).execute();
     });
+    await this.deleteAggregatesForFiles(Array.from(affectedFileIds));
     this.#notifyChange();
   }
 
   async removeTags(tags: ID[]): Promise<void> {
     console.info('SQLite: Removing tags...', { tags });
-    // Cascade delte in other tables deleting from tags table.
-    await this.#db.deleteFrom('tags').where('id', 'in', tags).execute();
+
+    const affectedFiles = await this.#db
+      .selectFrom('fileTags')
+      .select('fileId')
+      .where('tagId', 'in', tags)
+      .distinct()
+      .execute();
+    await this.#db.transaction().execute(async (trx) => {
+      // Cascade delete in other tables deleting from tags table.
+      await trx.deleteFrom('tags').where('id', 'in', tags).execute();
+    });
+
+    const affectedFileIds = affectedFiles.map((f) => f.fileId);
+    await this.deleteAggregatesForFiles(affectedFileIds);
     this.#notifyChange();
   }
 
   async removeFiles(files: ID[]): Promise<void> {
     console.info('SQLite: Removing files...', { files });
-    // Cascade delte in other tables deleting from files table.
+    // Cascade delete in other tables deleting from files table.
     await this.#db.deleteFrom('files').where('id', 'in', files).execute();
+    await this.deleteAggregatesForFiles(files);
     this.#notifyChange();
   }
 
   async removeLocation(location: ID): Promise<void> {
     console.info('SQLite: Removing location...', { location });
-    // Cascade delte in other tables deleting from locationNodes table.
+    const locNode = await this.#db
+      .selectFrom('locationNodes')
+      .select('path')
+      .where('id', '=', location)
+      .executeTakeFirst();
+    const affectedFiles = locNode
+      ? await this.#db
+          .selectFrom('files')
+          .select('id')
+          .where((eb) =>
+            eb.or([
+              eb('directoryPath', '=', locNode.path),
+              eb('directoryPath', 'like', locNode.path + '/%'),
+            ]),
+          )
+          .execute()
+      : [];
+    const affectedFileIds = affectedFiles.map((f) => f.id);
+    // Cascade delete in other tables deleting from locationNodes table.
     await this.#db.deleteFrom('locationNodes').where('id', '=', location).execute();
+    await this.deleteAggregatesForFiles(affectedFileIds);
     // Run VACUUM to free disk space after large deletions.
     await sql`VACUUM;`.execute(this.#db);
     this.#notifyChange();
@@ -959,8 +1062,18 @@ export default class Backend implements DataStorage {
 
   async removeExtraProperties(extraPropertyIDs: ID[]): Promise<void> {
     console.info('SQLite: Removing extra properties...', { extraPropertyIDs });
-    // Cascade delte in other tables deleting from extraProperties table.
-    await this.#db.deleteFrom('extraProperties').where('id', 'in', extraPropertyIDs).execute();
+    await this.#db.transaction().execute(async (trx) => {
+      const affectedFiles = await trx
+        .selectFrom('epValues')
+        .select('fileId')
+        .where('epId', 'in', extraPropertyIDs)
+        .distinct()
+        .execute();
+      // Cascade delete in other tables deleting from extraProperties table.
+      await trx.deleteFrom('extraProperties').where('id', 'in', extraPropertyIDs).execute();
+      const affectedFileIds = affectedFiles.map((f) => f.fileId);
+      await this.deleteAggregatesForFiles(affectedFileIds);
+    });
     this.#notifyChange();
   }
 
@@ -971,55 +1084,68 @@ export default class Backend implements DataStorage {
     this.#notifyChange();
   }
 
+  private async fetchFilteredFileIds(criteria?: ConditionGroupDTO<FileDTO>): Promise<ID[]> {
+    let query = this.#db.selectFrom('files').select('files.id as fileId');
+    query = applyFileFilters(query, criteria);
+    const rows = await query.execute();
+    return rows.map((r) => r.fileId);
+  }
+
   async addTagsToFiles(tagIds: ID[], criteria?: ConditionGroupDTO<FileDTO>): Promise<void> {
     console.info('SQLite: Add tags to filtered files...', { criteria, tagIds });
-    // Subquery tipado correctamente
-    let fileSubquery = this.#db.selectFrom('files').select('files.id as fileId');
-    fileSubquery = applyFileFilters(fileSubquery, criteria);
 
-    // Crear valores de tags como CTE o subquery
-    await this.#db
-      .insertInto('fileTags')
-      .columns(['fileId', 'tagId'])
-      .expression(() => {
-        // Usar raw SQL para el cross join con los valores
-        const tagValues = tagIds.map((id) => `SELECT '${id}' as tag_id`).join(' UNION ALL ');
+    const matchedFileIds = await this.fetchFilteredFileIds(criteria);
+    if (matchedFileIds.length === 0) {
+      return;
+    }
 
-        return this.#db
-          .selectFrom(fileSubquery.as('matchedFiles'))
-          .crossJoin(sql`(${sql.raw(tagValues)})`.as('tagValues'))
-          .select(['matchedFiles.fileId', sql<number>`tag_values.tag_id`.as('tagId')])
-          .where(sql<SqlBool>`true`);
-      })
-      .onConflict((oc) => oc.doNothing())
-      .execute();
+    const fileValues = sql.join(
+      matchedFileIds.map((id) => sql`SELECT ${id} as file_id`),
+      sql` UNION ALL `,
+    );
+    const tagValues = sql.join(
+      tagIds.map((id) => sql`SELECT ${id} as tag_id`),
+      sql` UNION ALL `,
+    );
 
-    this.#isQueryDirty = true;
+    await sql`
+      INSERT INTO file_tags (file_id, tag_id)
+      SELECT fv.file_id, tv.tag_id
+      FROM (${fileValues}) AS fv
+      CROSS JOIN (${tagValues}) AS tv
+      ON CONFLICT DO NOTHING
+    `.execute(this.#db);
+
+    await this.deleteAggregatesForFiles(matchedFileIds);
+    this.#notifyChange();
   }
 
   async removeTagsFromFiles(tagIds: ID[], criteria?: ConditionGroupDTO<FileDTO>): Promise<void> {
     console.info('SQLite: Remove tags from filtered files...', { criteria, tagIds });
 
-    let fileSubquery = this.#db.selectFrom('files').select('files.id');
-    fileSubquery = applyFileFilters(fileSubquery, criteria);
+    const fileIds = await this.fetchFilteredFileIds(criteria);
+    if (fileIds.length > 0) {
+      await this.#db
+        .deleteFrom('fileTags')
+        .where('fileId', 'in', fileIds)
+        .where('tagId', 'in', tagIds)
+        .execute();
+    }
 
-    await this.#db
-      .deleteFrom('fileTags')
-      .where('fileId', 'in', fileSubquery)
-      .where('tagId', 'in', tagIds)
-      .execute();
-
-    this.#isQueryDirty = true;
+    await this.deleteAggregatesForFiles(fileIds);
+    this.#notifyChange();
   }
 
   async clearTagsFromFiles(criteria?: ConditionGroupDTO<FileDTO>): Promise<void> {
     console.info('SQLite: Clear tags from filtered files...', { criteria });
-    let fileSubquery = this.#db.selectFrom('files').select('files.id');
-    fileSubquery = applyFileFilters(fileSubquery, criteria);
 
-    await this.#db.deleteFrom('fileTags').where('fileId', 'in', fileSubquery).execute();
+    const fileIds = await this.fetchFilteredFileIds(criteria);
+    if (fileIds.length > 0) {
+      await this.#db.deleteFrom('fileTags').where('fileId', 'in', fileIds).execute();
+    }
 
-    this.#isQueryDirty = true;
+    await this.deleteAggregatesForFiles(fileIds);
+    this.#notifyChange();
   }
 
   async countFiles(
@@ -1228,7 +1354,7 @@ export default class Backend implements DataStorage {
 
     // Compare metadata of two files to determine whether the files are (likely to be) identical
     // same logic as areFilesIdenticalBesidesName but in DB for optimization to trasverse all files.
-    const matches = await dbWithTemp
+    let matchesQuery = dbWithTemp
       .selectFrom(tempMissingFiles)
       .innerJoin('files', (join) =>
         join
@@ -1250,8 +1376,16 @@ export default class Backend implements DataStorage {
       .select(['ft.tags', 'fe.extraProperties', 'tempMissingFiles.id as missingSourceId'])
       // prioritize matches by name first, then by id to have a stable order
       .orderBy('tempMissingFiles.id')
-      .orderBy(sql`CASE WHEN files.name = ${sql.ref('tempMissingFiles.name')} THEN 0 ELSE 1 END`)
-      .execute();
+      .orderBy(sql`CASE WHEN files.name = ${sql.ref('tempMissingFiles.name')} THEN 0 ELSE 1 END`);
+
+    let matches = await matchesQuery.execute();
+    const missIds = matches
+      .filter((r: any) => r.tags === null || r.extraProperties === null)
+      .map((r: any) => r.id as ID);
+    if (missIds.length > 0) {
+      await this.updateAggregatesForFiles(missIds);
+      matches = await matchesQuery.execute();
+    }
 
     // clean temp table
     await sql`DROP TABLE IF EXISTS ${sql.id(tempMissingName)}`.execute(this.#db);

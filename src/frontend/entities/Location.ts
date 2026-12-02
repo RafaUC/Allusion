@@ -616,7 +616,8 @@ export class ClientLocation {
       backend: this.store.PARCEL_WATCHER_BACKEND,
     });
     const worker = new Worker(
-      new URL('src/frontend/workers/folderWatcher.worker', import.meta.url),
+      new URL('/src/frontend/workers/folderWatcher.worker.ts', import.meta.url),
+      { type: 'module' },
     );
     RendererLoggerController.registerWorker(worker, 'FolderWatcherWorker');
     worker.onmessage = ({
