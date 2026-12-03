@@ -1,3 +1,8 @@
+/// <reference types="vite-plugin-svgr/client" />
+
+// Injected by Vite's `define` in electron.vite.config.ts (main and renderer builds)
+declare const __PROJECT_ROOT__: string;
+
 declare module '*.scss';
 declare module '*.svg' {
   import React = require('react');
