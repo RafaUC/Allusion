@@ -1,3 +1,4 @@
+import './app-paths';
 import {
   app,
   BrowserWindow,
@@ -29,14 +30,6 @@ import { WindowSystemButtonPress } from './ipc/messages';
 import './logger/logger-main';
 import { MainLoggerController } from './logger/logger-main';
 import { LoggerConfig } from './logger/logger-utils';
-
-// sets the userData path to the executables directory if the installation is portable
-const portablePath = process.env.PORTABLE_EXECUTABLE_DIR as string;
-portablePath && app.setPath('userData', path.join(portablePath, 'Allusion'));
-
-if (IS_DEV) {
-  app.setPath('userData', path.join(app.getPath('appData'), 'AllusionDev'));
-}
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'app', privileges: { secure: true, standard: true, supportFetchAPI: true } },
@@ -337,7 +330,8 @@ function createWindow() {
       {
         label: 'Refresh',
         accelerator: 'F5',
-        click: (_, win) => (win ? MainMessenger.f5Reload(win.webContents, true) : undefined),
+        click: (_, win) =>
+          win instanceof BrowserWindow ? MainMessenger.f5Reload(win.webContents, true) : undefined,
       },
       { role: 'toggleDevTools' },
       { type: 'separator' },
@@ -345,7 +339,7 @@ function createWindow() {
         label: 'Actual Size',
         accelerator: 'CommandOrControl+0',
         click: (_, browserWindow) => {
-          if (browserWindow) {
+          if (browserWindow instanceof BrowserWindow) {
             MainMessenger.setZoomFactor(browserWindow.webContents, 1);
           }
         },
@@ -355,7 +349,7 @@ function createWindow() {
         // TODO: Fix by using custom solution...
         accelerator: 'CommandOrControl+=',
         click: (_, browserWindow) => {
-          if (browserWindow !== undefined) {
+          if (browserWindow instanceof BrowserWindow) {
             MainMessenger.setZoomFactor(
               browserWindow.webContents,
               Math.min(browserWindow.webContents.zoomFactor + 0.1, MAX_ZOOM_FACTOR),
@@ -367,7 +361,7 @@ function createWindow() {
         label: 'Zoom Out',
         accelerator: 'CommandOrControl+-',
         click: (_, browserWindow) => {
-          if (browserWindow !== undefined) {
+          if (browserWindow instanceof BrowserWindow) {
             MainMessenger.setZoomFactor(
               browserWindow.webContents,
               Math.max(browserWindow.webContents.zoomFactor - 0.1, MIN_ZOOM_FACTOR),
