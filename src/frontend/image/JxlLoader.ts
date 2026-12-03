@@ -45,8 +45,11 @@ class JxlLoader implements Loader {
   }
 
   decode(buffer: Buffer): Promise<ImageData> {
-    // Copy into a standalone ArrayBuffer: a Node Buffer may be a view into a larger shared pool
-    return decodeJxl(buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength));
+    // Copy into a standalone ArrayBuffer: a Node Buffer may be a view into a larger
+    // (possibly shared) pool, and the decoder only accepts an `ArrayBuffer`.
+    const bytes = new Uint8Array(buffer.byteLength);
+    bytes.set(buffer);
+    return decodeJxl(bytes.buffer);
   }
 }
 

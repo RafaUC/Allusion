@@ -4,12 +4,14 @@ import path from 'path';
 import Backend from './backend';
 import { AUTO_BACKUP_TIMEOUT, DB_TO_IMPORT_NAME, NUM_AUTO_BACKUPS } from './config';
 import { DataBackup } from 'src/api/data-backup';
-const SQLite = require('better-sqlite3');
+import type BetterSqlite3 from 'better-sqlite3';
+const nodeRequire: NodeJS.Require = require;
+const SQLite = nodeRequire('better-sqlite3') as typeof BetterSqlite3;
 import { debounce } from 'common/timeout';
 import { getToday, getWeekStart } from 'common/core';
 
 export default class BackupScheduler implements DataBackup {
-  #db!: SQLite.Database;
+  #db!: BetterSqlite3.Database;
   #backupDirectory: string | undefined = undefined;
   #databaseDirectory: string | undefined = undefined;
   #lastBackupIndex: number = 0;
