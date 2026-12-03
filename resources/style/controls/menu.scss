@@ -135,7 +135,11 @@ a[role='menuitem'] {
     width: 100%;
     > input {
       width: 100%;
-      border-radius: 2px;  
+      border-radius: 2px;
+      // Match the Settings sliders: tint the native range control with the app accent
+      // instead of relying on the ignored `::-webkit-slider-thumb` background.
+      accent-color: var(--accent-color);
+      cursor: pointer;
       &:focus {
         &::-webkit-slider-thumb {
           filter: brightness(1.1);

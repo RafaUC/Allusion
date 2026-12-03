@@ -1,6 +1,7 @@
 import fse from 'fs-extra';
 import { action } from 'mobx';
 import path from 'path';
+import { webUtils } from 'electron';
 
 import { retainArray } from 'common/core';
 import { timeoutPromise } from 'common/timeout';
@@ -14,18 +15,26 @@ import FileStore from '../../../stores/FileStore';
 
 const ALLOWED_FILE_DROP_TYPES = IMG_EXTENSIONS.map((ext) => `image/${ext}`);
 
+/**
+ * Electron 32 removed the `File.path` augmentation. `webUtils.getPathForFile` is the
+ * supported replacement; it returns an empty string for files that are not backed by
+ * a file on disk (e.g. files constructed from Blobs or dropped from a browser).
+ */
+const getFilePath = (file: File): string | undefined => webUtils.getPathForFile(file) || undefined;
+
 export const isAcceptableType = (e: React.DragEvent) =>
   e.dataTransfer.types.some((type) => ALLOWED_DROP_TYPES.includes(type));
 
 /** Returns the IDs of the files that match those in Allusion given dropData. Returns false if one or files has no matches */
 export const findDroppedFileMatches = action(
   (dropData: (File | string)[], fs: FileStore): ClientFile[] | false => {
-    const matches = dropData.map(
-      (file) =>
-        typeof file !== 'string' &&
-        file.path &&
-        fs.fileList.find((f) => f && f.absolutePath === file.path),
-    );
+    const matches = dropData.map((file) => {
+      if (typeof file === 'string') {
+        return false;
+      }
+      const filePath = getFilePath(file);
+      return filePath ? fs.fileList.find((f) => f && f.absolutePath === filePath) : false;
+    });
     return matches.every((m): m is ClientFile => m instanceof ClientFile) ? matches : false;
   },
 );
@@ -66,10 +75,11 @@ export async function storeDroppedImage(dropData: (string | File)[], directory: 
 
     // Store file -> detected by watching the directory -> automatically imported
     if (dataItem instanceof File) {
-      const buffer = dataItem.path ? await fse.readFile(dataItem.path) : dataItem;
+      const filePath = getFilePath(dataItem);
+      const buffer = filePath ? await fse.readFile(filePath) : dataItem;
       fileData = {
         directory,
-        filenameWithExt: path.basename(dataItem.path),
+        filenameWithExt: path.basename(filePath ?? dataItem.name),
         imgBase64: buffer.toString('base64'),
       };
     } else if (typeof dataItem === 'string') {

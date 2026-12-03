@@ -8,7 +8,12 @@
     width: 100%;
     > input {
       width: 100%;
-      border-radius: 2px;  
+      border-radius: 2px;
+      // Tint the native range control with the app accent. Electron 40 (Chromium 145)
+      // no longer applies `::-webkit-slider-thumb` background without an appearance
+      // reset, so the slider fell back to the OS default instead of the app colours.
+      accent-color: var(--accent-color);
+      cursor: pointer;
       &:focus {
         &::-webkit-slider-thumb {
           filter: brightness(1.1);
