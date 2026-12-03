@@ -48,8 +48,19 @@ You need to have [NodeJS](https://nodejs.org/en/download/) and a package manager
 Then run the following commands to get started:
 
 1. Run `pnpm install` to install or update all necessary dependencies.
-2. Run `pnpm dev` to build the project files to the `/build` directory. This will keep running to immediately build changed files when they are updated.
-3. In a second terminal, run `pnpm start` to start the application. Refresh the window (Ctrl/Cmd + R) after modifying a file to load the updated build files.
+2. Run `pnpm dev` to start the Vite dev server and launch the application. Changed files are rebuilt and reloaded automatically.
+
+### Application Logs
+
+During development the terminal is reserved for build output, so application logs from the main, renderer and worker processes are written to the development profile log file instead. Follow them in a second terminal with:
+
+```bash
+pnpm logs
+```
+
+The script resolves the log path for Windows, macOS and Linux, prints the latest lines and keeps following the file as it grows, including log rotation. Pass a different file with `pnpm logs -- <path>`, or open the folder from **Settings → Logging → logs directory**.
+
+If you want the application logs echoed to the dev terminal again, set `ALLUSION_TERMINAL_LOGS=1` when starting the app (`$env:ALLUSION_TERMINAL_LOGS = '1'; pnpm dev` in PowerShell).
 
 ### Release Build
 

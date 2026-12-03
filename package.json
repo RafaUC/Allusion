@@ -6,6 +6,7 @@
   "main": "build/main/main.js",
   "scripts": {
     "dev": "electron-vite dev",
+    "logs": "node scripts/logs.mjs",
     "preview": "electron-vite preview",
     "lint": "eslint src/**/*{ts,tsx} widgets/**/*{ts,tsx} --fix",
     "test": "jest",
