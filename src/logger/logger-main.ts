@@ -10,6 +10,10 @@ const pathRegex =
 const logLevels = ['log', 'info', 'warn', 'error', 'debug'] as const;
 type LogLevel = (typeof logLevels)[number];
 
+// Echoing logs to the terminal is opt-in during development so Vite's build output
+// stays readable. Packaged builds keep the previous behaviour (usually no TTY anyway).
+const TERMINAL_LOGS_ENABLED = process.env.ALLUSION_TERMINAL_LOGS === '1' || !IS_DEV;
+
 function isLogLevel(value: unknown): value is LogLevel {
   return logLevels.some((level) => level === value);
 }
@@ -33,16 +37,26 @@ function writeLog(level: LogLevel, args: any[]) {
   }
 }
 
-// Initialize loger to be availible in renderer
-log.initialize();
-log.info('Main process: Logger initialized');
-
 // Default production configuration fallback state
 let loggerConfig: LoggerConfig = {
   loggerConsoleEnabled: IS_DEV,
   loggerPrivacyActive: false,
   obfuscateKeys: ['name', 'directory', 'path', 'user'],
 };
+
+// Keep the file transport and the terminal echo independent: the Settings toggle
+// controls application logging, while the terminal transport is opt-in in development.
+function applyTransportLevels() {
+  const loggingEnabled = loggerConfig.loggerConsoleEnabled;
+  log.transports.file.level = loggingEnabled ? 'debug' : false;
+  log.transports.console.level = loggingEnabled && TERMINAL_LOGS_ENABLED ? 'debug' : false;
+}
+
+// Initialize logger to be available in renderer
+log.initialize();
+log.transports.file.maxSize = 1024 * 1024 * 2;
+applyTransportLevels();
+log.info('Main process: Logger initialized');
 
 // Internal placeholder for the external persistence subscriber callback
 let configChangeCallback: ((config: LoggerConfig) => void) | null = null;
@@ -127,16 +141,10 @@ function applyPrivacyFilter(obj: any): any {
   return sanitized;
 }
 
-// Sync electron-log initial transports configuration
-log.transports.file.level = loggerConfig.loggerConsoleEnabled ? 'debug' : false;
-log.transports.file.maxSize = 1024 * 1024 * 2;
-log.transports.console.level = loggerConfig.loggerConsoleEnabled ? 'debug' : false;
-
 // IPC handler to dynamically alter logging configurations at runtime
 ipcMain.handle('update-logger-config', (event, newConfig: Partial<LoggerConfig>) => {
   loggerConfig = { ...loggerConfig, ...newConfig };
-  log.transports.console.level = loggerConfig.loggerConsoleEnabled ? 'debug' : false;
-  log.transports.file.level = loggerConfig.loggerConsoleEnabled ? 'debug' : false;
+  applyTransportLevels();
   if (configChangeCallback) {
     configChangeCallback(loggerConfig);
   }
@@ -166,27 +174,15 @@ ipcMain.on(
   },
 );
 
-// Monkey-patch and intercept the Main process native console functions
-// Store native console references safely with clear indexable signatures
-const originalMainConsole: Record<string, (...args: any[]) => void> = {
-  log: console.log.bind(console),
-  info: console.info.bind(console),
-  warn: console.warn.bind(console),
-  error: console.error.bind(console),
-  debug: console.debug.bind(console),
-};
-
-// Monkey-patch and intercept the Main process native console functions
+// Monkey-patch and intercept the Main process native console functions.
+// The electron-log console transport performs the terminal echo (and decides
+// whether it is enabled), so calling the native console here would print twice.
 logLevels.forEach((level) => {
   console[level] = (...args: any[]) => {
     if (!loggerConfig.loggerConsoleEnabled) {
       return;
     }
-    // Execute standard terminal print if console output is explicitly enabled
-    if (typeof originalMainConsole[level] === 'function') {
-      originalMainConsole[level].apply(console, args);
-    }
-    // Process privacy filters and persist to the secure log file
+    // Process privacy filters and persist through the configured transports
     const safeArgs = args.map((arg) =>
       loggerConfig.loggerPrivacyActive ? applyPrivacyFilter(arg) : arg,
     );
@@ -202,8 +198,7 @@ export class MainLoggerController {
     console.log('Recovered / Set Main Logger options:', config);
     loggerConfig = { ...loggerConfig, ...config };
     // Keep live electron-log transport streams synchronized immediately
-    log.transports.console.level = loggerConfig.loggerConsoleEnabled ? 'debug' : false;
-    log.transports.file.level = loggerConfig.loggerConsoleEnabled ? 'debug' : false;
+    applyTransportLevels();
     if (!wc.isDestroyed()) {
       wc.send('update-logger-config', config);
     }
