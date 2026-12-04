@@ -30,9 +30,62 @@ import { WindowSystemButtonPress } from './ipc/messages';
 import './logger/logger-main';
 import { MainLoggerController } from './logger/logger-main';
 import { LoggerConfig } from './logger/logger-utils';
+import {
+  APP_HOST,
+  APP_PROTOCOL,
+  getContentType,
+  getRendererFilePath,
+  isAllowedAppProtocolMethod,
+} from './protocol';
+
+const RENDERER_DIR = path.join(__dirname, '..', 'renderer');
+
+function getRendererUrl(pathname: string, search = ''): string {
+  const rendererUrl = process.env['ELECTRON_RENDERER_URL'];
+  if (rendererUrl) {
+    const url = new URL(rendererUrl);
+    url.pathname = pathname;
+    url.search = search;
+    url.hash = '';
+    return url.toString();
+  }
+  return `${APP_PROTOCOL}://${APP_HOST}${pathname}${search}`;
+}
+
+let rendererProtocolRegistered = false;
+
+function registerRendererProtocol(): void {
+  if (rendererProtocolRegistered) {
+    return;
+  }
+  rendererProtocolRegistered = true;
+  protocol.handle(APP_PROTOCOL, async (request) => {
+    if (!isAllowedAppProtocolMethod(request.method)) {
+      return new Response('Method Not Allowed', { status: 405 });
+    }
+
+    const filePath = getRendererFilePath(request.url, RENDERER_DIR);
+    if (filePath === null) {
+      return new Response('Forbidden', { status: 403 });
+    }
+
+    try {
+      const data = await fs.promises.readFile(filePath);
+      return new Response(data, {
+        headers: {
+          'Content-Type': getContentType(filePath),
+          'Cross-Origin-Opener-Policy': 'same-origin',
+          'Cross-Origin-Embedder-Policy': 'credentialless',
+        },
+      });
+    } catch {
+      return new Response('Not Found', { status: 404 });
+    }
+  });
+}
 
 protocol.registerSchemesAsPrivileged([
-  { scheme: 'app', privileges: { secure: true, standard: true, supportFetchAPI: true } },
+  { scheme: APP_PROTOCOL, privileges: { secure: true, standard: true, supportFetchAPI: true } },
 ]);
 
 const basePath = app.getPath('userData');
@@ -143,43 +196,11 @@ function initialize() {
     }
   });
 
-  if (!process.env['ELECTRON_RENDERER_URL']) {
-    const rendererDir = path.join(__dirname, '..', 'renderer');
-    const contentTypes: Record<string, string> = {
-      '.html': 'text/html',
-      '.js': 'text/javascript',
-      '.css': 'text/css',
-      '.wasm': 'application/wasm',
-      '.png': 'image/png',
-      '.jpg': 'image/jpeg',
-      '.jpeg': 'image/jpeg',
-      '.gif': 'image/gif',
-      '.svg': 'image/svg+xml',
-      '.json': 'application/json',
-      '.ico': 'image/x-icon',
-      '.icns': 'image/x-icns',
-      '.woff': 'font/woff',
-      '.woff2': 'font/woff2',
-      '.ttf': 'font/ttf',
-    };
-    protocol.handle('app', async (request) => {
-      const urlPath = decodeURIComponent(new URL(request.url).pathname);
-      const filePath = path.join(rendererDir, urlPath === '/' ? 'index.html' : urlPath);
-      try {
-        const data = await fs.promises.readFile(filePath);
-        const ext = path.extname(filePath);
-        return new Response(data, {
-          headers: {
-            'Content-Type': contentTypes[ext] || 'application/octet-stream',
-            'Cross-Origin-Opener-Policy': 'same-origin',
-            'Cross-Origin-Embedder-Policy': 'credentialless',
-          },
-        });
-      } catch {
-        return new Response('Not Found', { status: 404 });
-      }
-    });
-  }
+  // The app:// handler must be registered before any window is created. In
+  // packaged builds it serves the renderer; in development the renderer is
+  // loaded from ELECTRON_RENDERER_URL, but the handler stays active so preview
+  // windows and security checks remain consistent.
+  registerRendererProtocol();
 
   createWindow();
   // TODO: During DB backup import, initializing a second window at the same time
@@ -234,7 +255,7 @@ function createWindow() {
       nodeIntegrationInSubFrames: true,
       contextIsolation: false,
       spellcheck: false,
-      webSecurity: false, // TODO: remove when we fix backend
+      webSecurity: false, // TODO(task follow-up): remove when backend/file access no longer needs it; tracked in Phase 2.3 notes.
     },
     minWidth: MIN_WINDOW_WIDTH,
     minHeight: MIN_WINDOW_HEIGHT,
@@ -438,11 +459,7 @@ function createWindow() {
   Menu.setApplicationMenu(menu);
 
   // and load the index.html of the app.
-  if (process.env['ELECTRON_RENDERER_URL']) {
-    mainWindow.loadURL(process.env['ELECTRON_RENDERER_URL']);
-  } else {
-    mainWindow.loadURL('app://localhost/index.html');
-  }
+  mainWindow.loadURL(getRendererUrl('/index.html'));
   // then maximize the window if it was previously
   if (previousWindowState.isMaximized) {
     mainWindow.maximize();
@@ -532,7 +549,7 @@ function createPreviewWindow() {
       nodeIntegrationInSubFrames: true,
       contextIsolation: false,
       spellcheck: false,
-      webSecurity: false, // TODO: remove when we fix backend
+      webSecurity: false, // TODO(task follow-up): remove when backend/file access no longer needs it; tracked in Phase 2.3 notes.
     },
     minWidth: 224,
     minHeight: 224,
@@ -544,7 +561,7 @@ function createPreviewWindow() {
     show: false, // invis by default
   });
   previewWindow.setMenuBarVisibility(false);
-  previewWindow.loadURL('app://localhost/index.html?preview=true');
+  previewWindow.loadURL(getRendererUrl('/index.html', '?preview=true'));
   previewWindow.on('close', (e) => {
     // Prevent close, hide the window instead, for faster launch next time
     if (mainWindow !== null) {
