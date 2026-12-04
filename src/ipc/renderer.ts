@@ -34,6 +34,8 @@ import {
   RECEIEVE_PREVIEW_FILES,
   RECEIVE_TAGS,
   RELOAD,
+  RECREATE_WINDOW,
+  RECREATE_RENDERER,
   SEND_PREVIEW_FILES,
   SET_CLIP_SERVER_ENABLED,
   SET_CLIP_SERVER_IMPORT_LOCATION,
@@ -67,6 +69,10 @@ export class RendererMessenger {
 
   static onf5Reload = (cb: (frontEndOnly?: boolean) => void) =>
     ipcRenderer.on(RELOAD, (_, frontEndOnly) => cb(frontEndOnly));
+
+  static recreateWindow = () => ipcRenderer.send(RECREATE_WINDOW);
+
+  static onRecreateRenderer = (cb: () => void) => ipcRenderer.on(RECREATE_RENDERER, cb);
 
   static showOpenDialog = (
     options: Electron.OpenDialogOptions,

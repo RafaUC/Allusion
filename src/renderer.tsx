@@ -133,6 +133,50 @@ async function runMainApp(dbPath: string, dbDirectory: string, root: Root): Prom
   // Messaging with the main process
   // -------------------------------------------
   let f5Reload: boolean | undefined = undefined;
+  let isRecreatingWindow = false;
+
+  // In development a full reload must not reuse the renderer process: with Node
+  // integration enabled, reloading in place reuses Node's async-hooks bookkeeping
+  // and repeated reloads corrupt it ("async hook stack has become corrupted").
+  // Instead, close the native resources and ask main to recreate the window, which
+  // gives the renderer a fresh process while the Vite dev server keeps running.
+  async function recreateRendererWindow(): Promise<void> {
+    if (isRecreatingWindow) {
+      return;
+    }
+    isRecreatingWindow = true;
+    try {
+      // Close file watchers and the exiftool child process so the teardown below
+      // does not orphan them. Bounded so a stuck close cannot block the reload.
+      await Promise.race([
+        Promise.all([rootStore.locationStore.close(), rootStore.exifTool.close()]),
+        new Promise<void>((resolve) => setTimeout(resolve, 3000)),
+      ]);
+    } catch (error) {
+      console.error('Error while closing stores before recreating the window', error);
+    }
+    RendererMessenger.recreateWindow();
+  }
+
+  // The dev server emits this custom event (see electron.vite.config.ts) when a
+  // renderer module has no HMR boundary and Vite would otherwise reload the page
+  // in place. Recreate the window instead so the renderer gets a fresh process.
+  // (location.reload cannot be overridden here: the property is read-only.)
+  (
+    import.meta as ImportMeta & {
+      hot?: { on: (event: string, cb: (data: unknown) => void) => void };
+    }
+  ).hot?.on('allusion:recreate-window', () => {
+    void recreateRendererWindow();
+  });
+
+  // Ctrl+R / View → Reload in development routes here, through the same recreate
+  // pipeline as the Vite full reload above.
+  RendererMessenger.onRecreateRenderer(() => {
+    void recreateRendererWindow();
+  });
+
+  // F5 / View → Refresh keeps the normal in-place renderer reload.
   RendererMessenger.onf5Reload((frontendOnly?: boolean) => {
     f5Reload = frontendOnly;
     RendererMessenger.reload(frontendOnly);

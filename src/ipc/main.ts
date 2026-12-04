@@ -33,6 +33,8 @@ import {
   RECEIEVE_PREVIEW_FILES,
   RECEIVE_TAGS,
   RELOAD,
+  RECREATE_WINDOW,
+  RECREATE_RENDERER,
   SEND_PREVIEW_FILES,
   SET_CLIP_SERVER_ENABLED,
   SET_CLIP_SERVER_IMPORT_LOCATION,
@@ -68,6 +70,11 @@ export class MainMessenger {
 
   static onReload = (cb: (frontEndOnly?: boolean) => void) =>
     ipcMain.on(RELOAD, (_, frontEndOnly) => cb(frontEndOnly));
+
+  static onRecreateWindow = (cb: () => void) => ipcMain.on(RECREATE_WINDOW, cb);
+
+  // Asks the renderer to run its recreate pipeline (close stores, then recreate).
+  static recreateRenderer = (wc: WebContents) => wc.send(RECREATE_RENDERER);
 
   static onOpenDialog = (dialog: Electron.Dialog) =>
     ipcMain.handle(OPEN_DIALOG, (e, options) => {
