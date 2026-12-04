@@ -37,6 +37,34 @@ protocol.registerSchemesAsPrivileged([
 
 const basePath = app.getPath('userData');
 
+// True when `copyDir` holds every file of `sourceDir` with the same relative
+// path and size. Used to verify a database copy before deleting the legacy
+// directory.
+function databaseCopyIsComplete(sourceDir: string, copyDir: string): boolean {
+  if (!fse.pathExistsSync(sourceDir) || !fse.pathExistsSync(copyDir)) {
+    return false;
+  }
+  const listFiles = (dir: string, prefix = ''): string[] =>
+    fse.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const relative = prefix ? path.join(prefix, entry.name) : entry.name;
+      if (entry.isDirectory()) {
+        return listFiles(path.join(dir, entry.name), relative);
+      }
+      return entry.isFile() ? [relative] : [];
+    });
+  const sourceFiles = listFiles(sourceDir).sort();
+  const copyFiles = listFiles(copyDir).sort();
+  return (
+    sourceFiles.length === copyFiles.length &&
+    sourceFiles.every(
+      (file, index) =>
+        file === copyFiles[index] &&
+        fse.statSync(path.join(sourceDir, file)).size ===
+          fse.statSync(path.join(copyDir, file)).size,
+    )
+  );
+}
+
 // Migrate database from old 'databases/' directory to 'db/'.
 // Must run before BrowserWindow creation: Chromium (Electron 32+) auto-deletes
 // any 'databases' directory inside userData on startup (leftover from removed WebSQL).
@@ -44,8 +72,22 @@ const basePath = app.getPath('userData');
   const OLD_DB_DIR = path.join(basePath, 'databases');
   const NEW_DB_DIR = path.join(basePath, 'db');
   if (fse.pathExistsSync(OLD_DB_DIR) && !fse.pathExistsSync(NEW_DB_DIR)) {
-    fse.moveSync(OLD_DB_DIR, NEW_DB_DIR);
-  } else if (fse.pathExistsSync(OLD_DB_DIR)) {
+    // Copy first and delete the legacy directory only after the copy is verified,
+    // so an interrupted migration never loses the original database.
+    try {
+      fse.copySync(OLD_DB_DIR, NEW_DB_DIR);
+      if (databaseCopyIsComplete(OLD_DB_DIR, NEW_DB_DIR)) {
+        fse.removeSync(OLD_DB_DIR);
+      } else {
+        fse.removeSync(NEW_DB_DIR);
+        console.warn('Database migration copy could not be verified; keeping databases/.');
+      }
+    } catch (error) {
+      fse.removeSync(NEW_DB_DIR);
+      console.warn('Database migration failed; keeping databases/.', error);
+    }
+  } else if (fse.pathExistsSync(OLD_DB_DIR) && databaseCopyIsComplete(OLD_DB_DIR, NEW_DB_DIR)) {
+    // Both directories exist: only drop the legacy one when db/ is a complete copy.
     fse.removeSync(OLD_DB_DIR);
   }
 }
