@@ -48,7 +48,15 @@ You need to have [NodeJS](https://nodejs.org/en/download/) and a package manager
 Then run the following commands to get started:
 
 1. Run `pnpm install` to install or update all necessary dependencies.
-2. Run `pnpm dev` to start the Vite dev server and launch the application. Changed files are rebuilt and reloaded automatically.
+2. Run `pnpm dev` to start the Vite dev server and launch the application. Main and preload changes rebuild and restart Electron automatically because the dev script uses `electron-vite dev --watch`.
+
+### Development Workflow
+
+`pnpm dev` runs with `electron-vite dev --watch`, but reload behavior depends on what you changed:
+
+- **Renderer/UI** (components, styles): hot-reload in place.
+- **Anything else** (stores, entities, classes, `*.worker.ts`, `src/backend/*`): Vite cannot hot-swap these, so a save recreates the renderer window in a fresh process. UI state resets, but the Vite dev server keeps running. In development `Ctrl+R` (**View → Reload**) does the same recreate; `F5` (**View → Refresh**) is the normal in-place reload.
+- **Main/preload** (`src/main.ts`, preload): rebuild and restart Electron automatically.
 
 ### Application Logs
 

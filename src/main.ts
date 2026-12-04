@@ -67,6 +67,10 @@ let mainWindow: BrowserWindow | null = null;
 let previewWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let clipServer: ClipServer | null = null;
+// True while the main window is being torn down and recreated (dev full reload).
+// Prevents window-all-closed from quitting and the old window's 'closed' handler
+// from dereferencing the replacement window.
+let isRecreatingWindow = false;
 
 function initialize() {
   console.log('Initializing Allusion...');
@@ -325,7 +329,20 @@ function createWindow() {
       {
         label: 'Reload',
         accelerator: 'CommandOrControl+R',
-        click: forceRelaunch,
+        click: (_, win) => {
+          // In development, Ctrl+R recreates the window through the same pipeline
+          // Vite uses for a full reload (the renderer closes its stores, then main
+          // tears down and rebuilds the window). A full app.relaunch() would tear
+          // down the electron-vite process and leave the next launch with
+          // ERR_CONNECTION_REFUSED. Packaged builds keep the relaunch.
+          if (IS_DEV) {
+            if (win instanceof BrowserWindow) {
+              MainMessenger.recreateRenderer(win.webContents);
+            }
+            return;
+          }
+          forceRelaunch();
+        },
       },
       {
         label: 'Refresh',
@@ -394,12 +411,18 @@ function createWindow() {
     mainWindow.webContents.openDevTools();
   }
 
+  const window = mainWindow;
+
   // Emitted when the window is closed.
-  mainWindow.on('closed', () => {
+  window.on('closed', () => {
     // Dereference the window object, usually you would store windows
     // in an array if your app supports multi windows, this is the time
-    // when you should delete the corresponding element.
-    mainWindow = null;
+    // when you should delete the corresponding element. Only clear the global
+    // if it still points at this window: during a dev reload a replacement
+    // window is created before this old window's 'closed' event fires.
+    if (mainWindow === window) {
+      mainWindow = null;
+    }
     if (previewWindow !== null && !previewWindow.isDestroyed()) {
       previewWindow.close();
     }
@@ -519,6 +542,9 @@ function createTrayMenu() {
 
 // Quit when all windows are closed.
 app.on('window-all-closed', () => {
+  if (isRecreatingWindow) {
+    return;
+  }
   if (clipServer === null || !clipServer.isRunInBackgroundEnabled()) {
     // On OS X it is common for applications and their menu bar
     // to stay active until the user quits explicitly with Cmd + Q
@@ -813,9 +839,27 @@ MainMessenger.onClearDatabase(forceRelaunch);
 
 MainMessenger.onToggleDevTools(() => mainWindow?.webContents.toggleDevTools());
 
-MainMessenger.onReload((frontEndOnly) =>
-  frontEndOnly ? mainWindow?.webContents.reload() : forceRelaunch(),
-);
+MainMessenger.onReload((frontEndOnly) => {
+  if (frontEndOnly) {
+    // F5 / View → Refresh: the normal in-place renderer reload (with the
+    // beforeunload graceful close). Deliberate and occasional, so it does not
+    // hit the repeated-reload async-hooks corruption.
+    mainWindow?.webContents.reload();
+    return;
+  }
+  if (IS_DEV) {
+    // Renderer-requested reload with no flag (error boundary / settings buttons):
+    // recreate the window instead of relaunching, so the dev server stays alive.
+    recreateMainWindow();
+    return;
+  }
+  forceRelaunch();
+});
+
+// Development only: the renderer asks for a fresh BrowserWindow instead of an
+// in-process page reload. Reusing the renderer process with Node integration
+// corrupts Node's async-hooks state over repeated reloads.
+MainMessenger.onRecreateWindow(recreateMainWindow);
 
 MainMessenger.onOpenDialog(dialog);
 
@@ -971,6 +1015,28 @@ function saveWindowState() {
 function forceRelaunch() {
   app.relaunch();
   app.exit();
+}
+
+/**
+ * Tear down the current main window and create a fresh one in the same process.
+ * Used in development so a renderer full reload gets a brand-new renderer process
+ * (and Node state) while the Vite dev server and --watch keep running.
+ */
+function recreateMainWindow() {
+  if (!IS_DEV) {
+    return;
+  }
+  isRecreatingWindow = true;
+  const oldWindow = mainWindow;
+  if (oldWindow !== null && !oldWindow.isDestroyed()) {
+    // Detach the global first so the old window's 'closed' handler does not
+    // dereference the replacement window.
+    mainWindow = null;
+    // destroy() skips beforeunload: the renderer already cleaned up its stores.
+    oldWindow.destroy();
+  }
+  createWindow();
+  isRecreatingWindow = false;
 }
 
 function getVersion(): string {
