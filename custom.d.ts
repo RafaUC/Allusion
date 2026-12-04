@@ -1,4 +1,5 @@
 /// <reference types="vite-plugin-svgr/client" />
+/// <reference types="electron-vite/node" />
 
 // Injected by Vite's `define` in electron.vite.config.ts (main and renderer builds)
 declare const __PROJECT_ROOT__: string;

@@ -18,9 +18,9 @@ import path from 'path';
 import fs from 'fs';
 import fse from 'fs-extra';
 import { autoUpdater, UpdateInfo } from 'electron-updater';
-import TrayIcon from '../resources/logo/png/full-color/allusion-logomark-fc-256x256.png';
-import AppIcon from '../resources/logo/png/full-color/allusion-logomark-fc-512x512.png';
-import TrayIconMac from '../resources/logo/png/black/allusionTemplate@2x.png'; // filename convention: https://www.electronjs.org/docs/api/native-image#template-image
+import TrayIcon from '../resources/logo/png/full-color/allusion-logomark-fc-256x256.png?asset';
+import AppIcon from '../resources/logo/png/full-color/allusion-logomark-fc-512x512.png?asset';
+import TrayIconMac from '../resources/logo/png/black/allusionTemplate@2x.png?asset'; // filename convention: https://www.electronjs.org/docs/api/native-image#template-image
 import ClipServer, { IImportItem } from './clipper/server';
 import { createBugReport, githubUrl } from '../common/config';
 import { IS_DEV, IS_MAC } from '../common/process';
@@ -259,7 +259,7 @@ function createWindow() {
     },
     minWidth: MIN_WINDOW_WIDTH,
     minHeight: MIN_WINDOW_HEIGHT,
-    icon: `${__dirname}/${AppIcon}`,
+    icon: AppIcon,
     // Should be same as body background: Only for split second before css is loaded
     backgroundColor: '#1c1e23',
     title: 'Allusion',
@@ -307,7 +307,7 @@ function createWindow() {
       action: 'allow',
       overrideBrowserWindowOptions: {
         ...bounds,
-        icon: `${__dirname}/${AppIcon}`,
+        icon: AppIcon,
         // Should be same as body background: Only for split second before css is loaded
         backgroundColor: '#1c1e23',
         parent: mainWindow,
@@ -554,7 +554,7 @@ function createPreviewWindow() {
     minWidth: 224,
     minHeight: 224,
     ...bounds,
-    icon: `${__dirname}/${AppIcon}`,
+    icon: AppIcon,
     // Should be same as body background: Only for split second before css is loaded
     backgroundColor: '#14181a',
     title: 'Allusion Quick View',
@@ -581,7 +581,7 @@ function createTrayMenu() {
     const onTrayClick = () =>
       mainWindow === null || mainWindow.isDestroyed() ? initialize() : mainWindow.focus();
 
-    tray = new Tray(`${__dirname}/${IS_MAC ? TrayIconMac : TrayIcon}`);
+    tray = new Tray(IS_MAC ? TrayIconMac : TrayIcon);
     const trayMenu = Menu.buildFromTemplate([
       {
         label: 'Open',
@@ -873,8 +873,7 @@ async function getPreviewIcon(absolutePath: string) {
     icon = await tryCreateIcon(absolutePath, 'FromPath', 'fallback resized icon');
   }
   if (!icon) {
-    const fallbackIconPath = path.join(__dirname, TrayIcon);
-    icon = await tryCreateIcon(fallbackIconPath, 'FromPath', 'fallback tray icon');
+    icon = await tryCreateIcon(TrayIcon, 'FromPath', 'fallback tray icon');
   }
   return icon || nativeImage.createEmpty();
 }
