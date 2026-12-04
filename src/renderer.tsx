@@ -193,7 +193,10 @@ async function runMainApp(dbPath: string, dbDirectory: string, root: Root): Prom
     await addTagsToFile(item.filePath, item.tagNames);
   });
 
-  RendererMessenger.onGetTags(async () => ({ tags: (await backend.fetchTags()) ?? [] }));
+  // `backend` is initialized before this handler is registered, so the optional
+  // calls are defensive only: they keep the IPC safe if registration ever moves
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+  RendererMessenger.onGetTags(async () => ({ tags: (await backend?.fetchTags()) ?? [] }));
 
   RendererMessenger.onFullScreenChanged((val) => rootStore.uiStore.setFullScreen(val));
 

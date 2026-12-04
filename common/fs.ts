@@ -131,6 +131,9 @@ export function resolveExtraResourcePath(
 export function getExtraResourcePath(resourcePath: string): string {
   // `__PROJECT_ROOT__` is injected by Vite's `define`; it does not exist when
   // this module runs unbundled (unit tests, plain Node).
+  // it is the only reliable development root for both the main and the
+  // renderer bundles, and packaged builds never read it because they resolve
+  // from `process.resourcesPath` instead.
   const projectRoot = typeof __PROJECT_ROOT__ !== 'undefined' ? __PROJECT_ROOT__ : process.cwd();
   return resolveExtraResourcePath(resourcePath, {
     // Outside Electron there is no `resourcesPath`; use the source layout so
