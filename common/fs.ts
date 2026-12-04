@@ -85,19 +85,58 @@ function hashString(s: string) {
   return hash;
 }
 
+/** Runtime layout used to resolve a resource declared in `build.extraResources`. */
+export type ExtraResourceLayout = {
+  /** True when the app runs from source (electron-vite dev). */
+  isDev: boolean;
+  /** Project root; only used for the development layout. */
+  projectRoot: string;
+  /** Electron's `process.resourcesPath`; required for the packaged layout. */
+  resourcesPath?: string;
+};
+
 /**
- * Gets the path to a resource set up in `"extraResources`" in the package.json.
+ * Resolves a path inside the `extraResources` tree for a given runtime layout.
+ *
+ * electron-builder copies every `extraResources` entry preserving its path
+ * relative to the project root, so `resources/themes` ends up at
+ * `<process.resourcesPath>/resources/themes`, and
+ * `resources/exiftool/exiftool.exe` at
+ * `<process.resourcesPath>/resources/exiftool/exiftool.exe`. The resolver must
+ * not fall back to a build-machine path: a missing packaged resource has to
+ * stay missing (and be reported), not resolve under the source tree.
+ *
+ * Pure by design so both layouts can be unit-tested without Electron.
+ */
+export function resolveExtraResourcePath(
+  resourcePath: string,
+  { isDev, projectRoot, resourcesPath }: ExtraResourceLayout,
+): string {
+  if (isDev) {
+    return path.join(projectRoot, 'resources', resourcePath);
+  }
+  if (!resourcesPath) {
+    throw new Error(
+      `Cannot resolve extra resource "${resourcePath}" outside Electron: process.resourcesPath is not available.`,
+    );
+  }
+  return path.join(resourcesPath, 'resources', resourcePath);
+}
+
+/**
+ * Gets the path to a resource set up in `"extraResources"` in the package.json.
  * See https://www.electron.build/configuration/contents#extraresources
- * Could look into process.resourcesPath, but that doesn't seem to work in dev mode
- * @param resourcePath The from from the resources directory, e.g. `"themes/myTheme.css"`
+ * @param resourcePath Path relative to the `resources/` directory, e.g. `"themes/myTheme.css"`
  */
 export function getExtraResourcePath(resourcePath: string): string {
-  // when app is packaged and not in preview process.defaultApp is undefined/false
-  if (!IS_DEV) {
-    const resultPath = path.join(process.resourcesPath, resourcePath);
-    if (fse.existsSync(resultPath)) {
-      return resultPath;
-    }
-  }
-  return path.join(__PROJECT_ROOT__, '/resources', resourcePath);
+  // `__PROJECT_ROOT__` is injected by Vite's `define`; it does not exist when
+  // this module runs unbundled (unit tests, plain Node).
+  const projectRoot = typeof __PROJECT_ROOT__ !== 'undefined' ? __PROJECT_ROOT__ : process.cwd();
+  return resolveExtraResourcePath(resourcePath, {
+    // Outside Electron there is no `resourcesPath`; use the source layout so
+    // unit tests can still import consumers such as ExifIO.
+    isDev: IS_DEV || !process.resourcesPath,
+    projectRoot,
+    resourcesPath: process.resourcesPath,
+  });
 }
