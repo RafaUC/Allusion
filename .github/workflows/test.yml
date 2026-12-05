@@ -18,28 +18,38 @@ jobs:
 
     steps:
       - name: Check out Git repository
-        uses: actions/checkout@v1
+        uses: actions/checkout@v7
 
-      - name: Install Node.js, NPM and pnpm
-        uses: actions/setup-node@v1
+      # pnpm version is read from package.json "packageManager".
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Install Node.js
+        uses: actions/setup-node@v7
         with:
           node-version: 22
 
-      - name: Get pnpm cache directory path
-        id: pnpm-cache-dir-path
-        run: echo "::set-output name=dir::$(pnpm cache dir)"
+      - name: Get pnpm store directory
+        id: pnpm-store
+        shell: bash
+        run: echo "dir=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
 
-      - name: Cache node modules
-        uses: actions/cache@v2
-        id: pnpm-cache
+      - name: Cache pnpm store
+        uses: actions/cache@v6
         with:
-          path: ${{ steps.pnpm-cache-dir-path.outputs.dir }}
-          key: ${{ runner.os }}-pnpm-${{ hashFiles('**/pnpm.lock') }}
+          path: ${{ steps.pnpm-store.outputs.dir }}
+          key: ${{ runner.os }}-pnpm-${{ hashFiles('**/pnpm-lock.yaml') }}
           restore-keys: |
             ${{ runner.os }}-pnpm-
 
       - name: Install dependencies
-        run: pnpm install
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm exec tsc --noEmit --skipLibCheck
+
+      - name: Lint
+        run: pnpm lint
 
       - name: Run tests
         run: pnpm test
@@ -52,31 +62,42 @@ jobs:
 
     steps:
       - name: Check out Git repository
-        uses: actions/checkout@v1
+        uses: actions/checkout@v7
 
-      - name: Install Node.js, NPM and pnpm
-        uses: actions/setup-node@v1
+      # pnpm version is read from package.json "packageManager".
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Install Node.js
+        uses: actions/setup-node@v7
         with:
           node-version: 22
-          github_token: ${{ secrets.github_token }}
 
-      - name: Get pnpm cache directory path
-        id: pnpm-cache-dir-path
-        run: echo "::set-output name=dir::$(pnpm cache dir)"
+      - name: Get pnpm store directory
+        id: pnpm-store
+        shell: bash
+        run: echo "dir=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
 
-      - name: Cache node modules
-        uses: actions/cache@v2
-        id: pnpm-cache
+      - name: Cache pnpm store
+        uses: actions/cache@v6
         with:
-          path: ${{ steps.pnpm-cache-dir-path.outputs.dir }}
-          key: ${{ runner.os }}-pnpm-${{ hashFiles('**/pnpm.lock') }}
+          path: ${{ steps.pnpm-store.outputs.dir }}
+          key: ${{ runner.os }}-pnpm-${{ hashFiles('**/pnpm-lock.yaml') }}
           restore-keys: |
             ${{ runner.os }}-pnpm-
 
       - name: Install dependencies
-        run: pnpm install
+        run: pnpm install --frozen-lockfile
 
       - name: Build app
-        uses: samuelmeuli/action-electron-builder@v1
+        run: pnpm exec electron-vite build
+
+      - name: Package app without publishing
+        run: pnpm exec electron-builder --publish never
+
+      - name: Upload packaged artifacts
+        uses: actions/upload-artifact@v7
         with:
-          github_token: ${{ secrets.github_token }}
+          name: build-${{ runner.os }}
+          path: dist/**
+          if-no-files-found: warn

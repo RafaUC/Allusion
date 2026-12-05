@@ -17,6 +17,7 @@
     }
   },
   "plugins": ["@typescript-eslint", "react-hooks", "prettier"],
+  "ignorePatterns": ["src/backend/_deprecated/**"],
   "rules": {
     "@typescript-eslint/explicit-function-return-type": "off",
     "@typescript-eslint/interface-name-prefix": "off",
