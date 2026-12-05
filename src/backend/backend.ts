@@ -270,6 +270,7 @@ export default class Backend implements DataStorage {
       await this.deleteAggregatesForBatch(idList);
       await this.populateTagAggregates(idList);
       await this.populateEpAggregates(idList);
+      await this.populateEmptyAggregates(idList);
     }
   }
 
@@ -322,6 +323,24 @@ export default class Backend implements DataStorage {
         )) AS extra_properties
       FROM ep_values${filter}
       GROUP BY file_id
+    `.execute(this.#db);
+  }
+
+  private async populateEmptyAggregates(idList?: ReturnType<typeof sql.join>): Promise<void> {
+    // Every requested file needs a row on both sides: `queryFiles` treats a null
+    // tag or extra-property aggregate as a cache miss. Without these sentinels a
+    // file with no tags, no extra properties, or only one of the two would be
+    // rebuilt on every read and never converge.
+    const fileFilter = idList ? sql` WHERE id IN (${idList})` : sql``;
+    await sql`
+      INSERT INTO file_tag_aggregates_temp (file_id, tags)
+      SELECT id, '[]' FROM files${fileFilter}
+      ON CONFLICT(file_id) DO NOTHING
+    `.execute(this.#db);
+    await sql`
+      INSERT INTO file_ep_aggregates_temp (file_id, extra_properties)
+      SELECT id, '[]' FROM files${fileFilter}
+      ON CONFLICT(file_id) DO NOTHING
     `.execute(this.#db);
   }
 
@@ -1355,7 +1374,7 @@ export default class Backend implements DataStorage {
 
     // Compare metadata of two files to determine whether the files are (likely to be) identical
     // same logic as areFilesIdenticalBesidesName but in DB for optimization to trasverse all files.
-    let matchesQuery = dbWithTemp
+    const matchesQuery = dbWithTemp
       .selectFrom(tempMissingFiles)
       .innerJoin('files', (join) =>
         join
@@ -1821,7 +1840,11 @@ function applyStringCondition(
     case 'contains':
       return eb(sql`lower_unicode(${sql.ref(`files.${key}`)})`, 'like', `%${value.toLowerCase()}%`);
     case 'notContains':
-      return eb(sql`lower_unicode(${sql.ref(`files.${key}`)})`, 'not like', `%${value.toLowerCase()}%`);
+      return eb(
+        sql`lower_unicode(${sql.ref(`files.${key}`)})`,
+        'not like',
+        `%${value.toLowerCase()}%`,
+      );
     case 'startsWith':
       return eb(`files.${key}`, 'like', `${value}%`);
     case 'startsWithIgnoreCase':
@@ -2020,7 +2043,7 @@ function applyExtraPropertyCondition(
           subquery = subquery.where(sql`lower_unicode(${sql.ref('epValues.textValue')})`, '=', innerValue.toLowerCase());
           break;
         case 'notEqual':
-          subquery = subquery.where('epValues.textValue', '=', innerValue);
+          subquery = subquery.where('epValues.textValue', '!=', innerValue);
           break;
         case 'contains':
           subquery = subquery.where('epValues.textValue', 'like', `%${innerValue}%`);
