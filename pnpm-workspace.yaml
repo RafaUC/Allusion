@@ -1,15 +1,24 @@
-# pnpm 12 replaced `onlyBuiltDependencies` / `ignoredBuiltDependencies` with a
-# per-package allow list, and now treats a package with a skipped build script
-# as an install error (`ERR_PNPM_IGNORED_BUILDS`) instead of a warning.
+# Packages whose install/build scripts are allowed to run. pnpm blocks build
+# scripts by default; only the packages the app genuinely needs belong here.
 #
 # - electron: its postinstall downloads the Electron binary into dist/.
 # - esbuild: ensures the platform binary is present and validated.
-# - @parcel/watcher / better-sqlite3: skipped on purpose. The root `postinstall`
-#   (`electron-builder install-app-deps`) compiles them against Electron's ABI,
-#   which is the only build the app actually loads.
+# - electron-winstaller: used by the Windows installer target.
+#
+# better-sqlite3 13 ships Node-API prebuilds with the package and has no install
+# script. @parcel/watcher's install script is a no-op unless build-from-source is
+# requested and its platform binary comes from a prebuilt optional dependency.
 allowBuilds:
-  '@parcel/watcher': false
-  better-sqlite3: false
   electron: true
   electron-winstaller: true
   esbuild: true
+
+# @parcel/watcher loads its native binding from an optional dependency named
+# @parcel/watcher-<platform>-<arch>. pnpm stores optional dependencies of
+# transitive packages inside .pnpm, and electron-builder's dependency collector
+# skips dot-directories, so the platform binary would be left out of the package
+# and folder watching would fail at runtime. Publicly hoisting the platform
+# package exposes it through the root node_modules, where Node's resolver and
+# electron-builder both find it.
+publicHoistPattern:
+  - '@parcel/watcher-*'

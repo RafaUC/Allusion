@@ -1,7 +1,7 @@
 {
   "name": "allusion",
   "productName": "Allusion",
-  "version": "1.13.1-ruc",
+  "version": "1.13.1-ruc-test",
   "packageManager": "pnpm@10.34.9",
   "description": "A tool for managing your visual library",
   "main": "build/main/main.js",
@@ -11,12 +11,12 @@
     "preview": "electron-vite preview",
     "lint": "eslint src/**/*{ts,tsx} widgets/**/*{ts,tsx} --fix",
     "test": "jest",
-    "package": "pnpm build && electron-builder",
+    "package": "pnpm build && electron-builder --publish never",
     "logo": "ncp ./resources/logo/icns/allusion-logomark-fc.icns ./build/icon.icns && ncp ./resources/logo/ico/allusion-logomark-fc-256x256.ico ./build/icon.ico",
-    "build": "rimraf dist && electron-vite build && pnpm logo",
-    "postinstall": "electron-builder install-app-deps",
-    "pack": "electron-builder --dir",
-    "dist": "electron-builder",
+    "clean": "rimraf build dist",
+    "build": "pnpm clean && electron-vite build && pnpm logo",
+    "pack": "pnpm build && electron-builder --dir --publish never",
+    "dist": "pnpm build && electron-builder --publish never",
     "build:masonry": "cd wasm/wasm-build && cargo run masonry masonry/masonry-scalar && cargo run masonry masonry/masonry-simd -- -C target-feature=+simd128",
     "build:exr": "cd wasm/wasm-build && cargo run exr-decoder exr",
     "release": "node release.js"
@@ -24,6 +24,7 @@
   "build": {
     "appId": "com.allusion-app.allusion",
     "productName": "Allusion",
+    "electronDist": "node_modules/electron/dist",
     "mac": {
       "category": "public.app-category.graphics-design",
       "extraResources": [
@@ -67,14 +68,22 @@
       "artifactName": "${productName}Portable.${version}.${ext}"
     },
     "files": [
-      "build/**/*",
-      "package.json"
+      {
+        "filter": [
+          "build/**/*",
+          "package.json",
+          "!node_modules/better-sqlite3/{binding.gyp,src,deps,build,obj.target}/**/*",
+          "!node_modules/better-sqlite3/prebuilds/*",
+          "node_modules/better-sqlite3/prebuilds/${platform}-${arch}.node",
+          "!node_modules/@parcel/watcher/{binding.gyp,src,scripts,build}/**/*"
+        ]
+      }
     ],
     "asar": true,
+    "npmRebuild": false,
     "asarUnpack": [
-      "node_modules/better-sqlite3/**/*",
-      "node_modules/@parcel/watcher/**/*",
-      "**/exiftool.exe"
+      "node_modules/better-sqlite3/**/*.node",
+      "node_modules/@parcel/**/*.node"
     ]
   },
   "repository": {
@@ -114,7 +123,6 @@
     "eslint-plugin-prettier": "^4.2.1",
     "eslint-plugin-react": "^7.32.2",
     "eslint-plugin-react-hooks": "^4.6.0",
-    "fake-indexeddb": "^4.0.1",
     "jest": "^29.5.0",
     "mobx": "^6.8.0",
     "mobx-react-lite": "^3.4.0",
@@ -140,7 +148,7 @@
   },
   "dependencies": {
     "@parcel/watcher": "^2.5.1",
-    "better-sqlite3": "12.10.0",
+    "better-sqlite3": "13.2.0",
     "electron-log": "^5.4.4",
     "electron-updater": "^5.3.0",
     "fs-extra": "^11.1.0",

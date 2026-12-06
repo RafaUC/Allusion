@@ -19,6 +19,8 @@ const About = observer(() => {
         <img src={Logo_About} alt="Logo" />
         <small>
           Version <strong>{RendererMessenger.getVersion()}</strong>
+          <br />
+          Build <strong>{__COMMIT_SHA__}</strong> · {__BUILD_TIME__}
         </small>
         <p>
           This application was made by a small team of individuals who gathered due to common

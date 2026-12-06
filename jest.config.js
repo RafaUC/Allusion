@@ -1,10 +1,19 @@
 module.exports = {
   preset: 'ts-jest',
   testEnvironment: 'node',
+  // Mirror the tsconfig `paths` aliases; Jest's resolver does not read them.
+  moduleNameMapper: {
+    // Style and asset imports are handled by the bundler, not by Jest.
+    '\\.(css|scss|sass|less)$': '<rootDir>/tests/setup/styleMock.js',
+    '\\.(svg|png|jpe?g|gif|webp|ico|bmp|woff2?|ttf|eot)$': '<rootDir>/tests/setup/styleMock.js',
+    '^widgets/(.*)$': '<rootDir>/widgets/$1',
+    '^resources/(.*)$': '<rootDir>/resources/$1',
+    '^~resources/(.*)$': '<rootDir>/resources/$1',
+    '^src/(.*)$': '<rootDir>/src/$1',
+    '^common/(.*)$': '<rootDir>/common/$1',
+    '^wasm/(.*)$': '<rootDir>/wasm/$1',
+  },
   setupFiles: [
-    // FIXME: I did not manage to get Dexie working in an actual Electron test environment. Testing in JavaScript is
-    // cursed, so indexeddb is replaced by an in-memory implementation.
-    'fake-indexeddb/auto',
     // Crypto module is not stable in the node version we use, nor can we use the browser.
     '<rootDir>/tests/setup/jest.crypto.js',
   ],

@@ -29,9 +29,6 @@ jobs:
         with:
           node-version: 22
 
-      - name: Install setuptools (fix for distutils error)
-        run: pip3 install setuptools --break-system-packages
-
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 

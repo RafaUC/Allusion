@@ -2,8 +2,7 @@
 // be executed in the renderer process for that window.
 // All of the Node.js APIs are available in this process.
 
-// Import the styles here to let Webpack know to include them
-// in the HTML file
+// Import the styles here so Vite includes them in the renderer bundle.
 import './style.scss';
 
 import { autorun, reaction, runInAction } from 'mobx';

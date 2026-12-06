@@ -2,8 +2,38 @@ import { defineConfig } from 'electron-vite'
 import react from '@vitejs/plugin-react'
 import svgr from 'vite-plugin-svgr'
 import path from 'path'
+import { execFileSync } from 'child_process'
 import renderer from 'vite-plugin-electron-renderer'
 const projectRoot = path.resolve(__dirname); // Don't like this, once we have a better separation of renderer and backend we should remove it
+
+function readGit(args: string[]): string | null {
+  try {
+    return execFileSync('git', args, {
+      cwd: projectRoot,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim()
+  } catch {
+    // Git is unavailable (source tarball, shallow tooling, etc.). The build
+    // stamp falls back to a clearly non-identifying value instead of failing.
+    return null
+  }
+}
+
+function getBuildStamp() {
+  const sha = readGit(['rev-parse', '--short', 'HEAD'])
+  const dirty = readGit(['status', '--porcelain', '--untracked-files=no'])
+  return {
+    commit: sha ? `${sha}${dirty ? '-dirty' : ''}` : 'unknown',
+    time: new Date().toISOString(),
+  }
+}
+
+const buildStamp = getBuildStamp()
+const buildStampDefines = {
+  __COMMIT_SHA__: JSON.stringify(buildStamp.commit),
+  __BUILD_TIME__: JSON.stringify(buildStamp.time),
+}
 
 export default defineConfig({
   main: {
@@ -23,6 +53,7 @@ export default defineConfig({
     },
     define: {
       __PROJECT_ROOT__: JSON.stringify(projectRoot),
+      ...buildStampDefines,
     },
   },
   renderer: {
@@ -32,6 +63,7 @@ export default defineConfig({
     },
     define: {
       __PROJECT_ROOT__: JSON.stringify(projectRoot),
+      ...buildStampDefines,
     },
     build: {
       outDir: 'build/renderer',

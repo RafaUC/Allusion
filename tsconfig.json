@@ -21,7 +21,8 @@
     "moduleResolution": "node",
     "experimentalDecorators": true,
     "useUnknownInCatchVariables": false,
-    "strict": true, 
+    "strict": true,
+    "skipLibCheck": true,
     "isolatedModules": true,
     "types": ["jest", "node"]
   },
