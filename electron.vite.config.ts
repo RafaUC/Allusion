@@ -84,6 +84,18 @@ export default defineConfig({
       svgr(),
       renderer(),
       {
+        name: 'allusion:dev-csp-allow-eval',
+        apply: 'serve',
+        // better-sqlite3 13 builds its row mapper with the Function constructor.
+        // When USE_BACKEND_AS_WORKER is false (dev debugging) the backend runs in
+        // the renderer, so the CSP must permit 'unsafe-eval'. Relax it only in
+        // dev; packaged builds keep `script-src 'self'` because they always run
+        // the backend in a worker.
+        transformIndexHtml(html) {
+          return html.replace("script-src 'self'", "script-src 'self' 'unsafe-eval'");
+        },
+      },
+      {
         name: 'allusion:recreate-window-on-full-reload',
         apply: 'serve',
         // Editing a store/entity/class (or a worker) has no HMR boundary, so Vite

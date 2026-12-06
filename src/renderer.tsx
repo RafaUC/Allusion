@@ -259,15 +259,19 @@ async function runMainApp(dbPath: string, dbDirectory: string, root: Root): Prom
 }
 
 async function runPreviewApp(dbPath: string, root: Root): Promise<void> {
-  //const backend = await Backend.init(dbPath, () => {});
-  // TODO: create an apropiated initPreview mode
-  const backend = new Backend();
-  await backend.init(
+  // Initialize the backend the same way the main window does (in a worker when
+  // USE_BACKEND_AS_WORKER is set). better-sqlite3 13 builds its row mapper with
+  // the Function constructor, which the renderer CSP (`script-src 'self'`)
+  // rejects; running the backend in a worker keeps it outside that CSP.
+  const backend = await initBackendOrWorker(
+    USE_BACKEND_AS_WORKER,
     dbPath,
     undefined,
     () => {},
     async () => {},
   );
+  // Keep the scheduler read-only and skip checkAndRestoreDB (undefined dirs):
+  // the preview must never delete/restore the DB the main window has open.
   const backupScheduler = new BackupScheduler();
   await backupScheduler.init(dbPath, undefined, undefined);
   const rootStore = await RootStore.preview(backend, backupScheduler);
