@@ -44,11 +44,11 @@ Find the latest version of Allusion on the [Releases](https://github.com/RafaUC/
 
 ### Quick Start
 
-You need to have [NodeJS](https://nodejs.org/en/download/) and a package manager such as [pnpm](https://pnpmpkg.com/lang/en/docs/install/) installed.
+You need to have [NodeJS](https://nodejs.org/en/download/) and [pnpm](https://pnpm.io/installation) installed.
 Then run the following commands to get started:
 
 1. Run `pnpm install` to install or update all necessary dependencies.
-2. Run `pnpm dev` to start the Vite dev server and launch the application. Main and preload changes rebuild and restart Electron automatically because the dev script uses `electron-vite dev --watch`.
+2. Run `pnpm dev` to start the electron-vite dev server and launch the application. Main and preload changes rebuild and restart Electron automatically because the dev script uses `electron-vite dev --watch`.
 
 ### Development Workflow
 
@@ -73,6 +73,17 @@ If you want the application logs echoed to the dev terminal again, set `ALLUSION
 ### Release Build
 
 An installable executable can be built using `pnpm package` for your platform in the `/dist` folder. The building is performed using the [electron-builder](https://www.electron.build/) package, and is configured by a section in the `package.json` file.
+
+### Common Commands
+
+- `pnpm install` — install or update all dependencies.
+- `pnpm dev` — start the electron-vite dev server and launch the application.
+- `pnpm logs` — show and follow the application logs in the terminal.
+- `pnpm test` — run the Jest test suite.
+- `pnpm lint` — run ESLint with `--fix` over `src/**` and `widgets/**`.
+- `pnpm build` — clean previous output and compile the application into `/build`.
+- `pnpm preview` — launch the compiled application from `/build` without packaging.
+- `pnpm package` — build and create an installable package for the current platform in `/dist`.
 
 ## Further Information
 
