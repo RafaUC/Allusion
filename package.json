@@ -62,7 +62,8 @@
     ],
     "nsis": {
       "oneClick": false,
-      "allowToChangeInstallationDirectory": true
+      "allowToChangeInstallationDirectory": true,
+      "include": "resources/installer/installer.nsh"
     },
     "portable": {
       "artifactName": "${productName}Portable.${version}.${ext}"
