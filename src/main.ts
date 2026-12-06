@@ -17,6 +17,7 @@ import {
 import path from 'path';
 import fs from 'fs';
 import fse from 'fs-extra';
+import log from 'electron-log/main';
 import { autoUpdater, UpdateInfo } from 'electron-updater';
 import TrayIcon from '../resources/logo/png/full-color/allusion-logomark-fc-256x256.png?asset';
 import AppIcon from '../resources/logo/png/full-color/allusion-logomark-fc-512x512.png?asset';
@@ -169,6 +170,7 @@ let isRecreatingWindow = false;
 
 function initialize() {
   console.log('Initializing Allusion...');
+  log.info(`Build stamp: ${__COMMIT_SHA__} (built ${__BUILD_TIME__})`);
 
   // Disable spellchecker languages and block any download requests for spellcheck dictionaries *.bdic
   // TODO: Currently there are no spellchecker enhanced features implemented, like contextual menu

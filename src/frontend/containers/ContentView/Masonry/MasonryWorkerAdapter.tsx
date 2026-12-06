@@ -1,7 +1,7 @@
 import { runInAction } from 'mobx';
 
 import { Dimensions } from '../../../entities/File';
-// Force Webpack to include worker and WASM file in the build folder!
+// Ensure Vite includes the worker and WASM file in the build output.
 import { MasonryType, MasonryWorker, default as init } from 'wasm/packages/masonry';
 import { ITransform, Layouter } from './layout-helpers';
 
