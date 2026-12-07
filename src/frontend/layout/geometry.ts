@@ -1,0 +1,61 @@
+export interface Rect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+export function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+export function normalizeSizes(sizes: number[], minSizes?: number[]): number[] {
+  if (sizes.length === 0) {
+    return sizes;
+  }
+  const mins = sizes.map((_, i) => Math.max(0, minSizes?.[i] ?? 0));
+  const minTotal = mins.reduce((a, b) => a + b, 0);
+  if (minTotal >= 1) {
+    const total = minTotal || 1;
+    return mins.map((m) => m / total);
+  }
+  const next = sizes.map((s, i) => Math.max(mins[i], Number.isFinite(s) ? s : 0));
+  let total = next.reduce((a, b) => a + b, 0);
+  if (total <= 0) {
+    total = sizes.length;
+    return sizes.map(() => 1 / total);
+  }
+  // scale to 1 while respecting mins (simple two-pass)
+  const scaled = next.map((s) => s / total);
+  for (let pass = 0; pass < 3; pass++) {
+    let deficit = 0;
+    let free = 0;
+    for (let i = 0; i < scaled.length; i++) {
+      if (scaled[i] < mins[i]) {
+        deficit += mins[i] - scaled[i];
+        scaled[i] = mins[i];
+      } else {
+        free += scaled[i] - mins[i];
+      }
+    }
+    if (deficit <= 0.0001 || free <= 0.0001) {
+      break;
+    }
+    for (let i = 0; i < scaled.length; i++) {
+      if (scaled[i] > mins[i]) {
+        const avail = scaled[i] - mins[i];
+        scaled[i] -= deficit * (avail / free);
+      }
+    }
+  }
+  const sum = scaled.reduce((a, b) => a + b, 0);
+  return sum > 0 ? scaled.map((s) => s / sum) : scaled;
+}
+
+export function pointInRect(x: number, y: number, rect: Rect): boolean {
+  return (
+    x >= rect.left && x <= rect.left + rect.width && y >= rect.top && y <= rect.top + rect.height
+  );
+}
+export const MIN_SPLIT_RATIO = 0.1;
+export const DEFAULT_FLOAT_SIZE = { width: 360, height: 480 };
