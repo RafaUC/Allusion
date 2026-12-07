@@ -6,6 +6,7 @@ import { DataBackup } from 'src/api/data-backup';
 import FileStore from './FileStore';
 import TagStore from './TagStore';
 import UiStore from './UiStore';
+import LayoutStore from './LayoutStore';
 import LocationStore from './LocationStore';
 import ExifIO from 'common/ExifIO';
 import ImageLoader from '../image/ImageLoader';
@@ -41,6 +42,7 @@ class RootStore {
   readonly fileStore: FileStore;
   readonly locationStore: LocationStore;
   readonly uiStore: UiStore;
+  readonly layoutStore: LayoutStore;
   readonly searchStore: SearchStore;
   readonly exifTool: ExifIO;
   readonly imageLoader: ImageLoader;
@@ -57,6 +59,7 @@ class RootStore {
     this.fileStore = new FileStore(backend, this);
     this.locationStore = new LocationStore(backend, this);
     this.uiStore = new UiStore(this);
+    this.layoutStore = new LayoutStore(this);
     this.searchStore = new SearchStore(backend, this);
     this.#backend = backend;
     this.#backup = backup;
@@ -94,6 +97,7 @@ class RootStore {
     // Restore preferences, which affects how the file store initializes
     // It depends on tag store being initialized for reconstructing search criteria
     rootStore.uiStore.recoverPersistentPreferences();
+    rootStore.layoutStore.recoverPersistentPreferences();
     rootStore.fileStore.recoverPersistentPreferences();
     const isSlideMode = runInAction(() => rootStore.uiStore.isSlideMode);
 
@@ -196,6 +200,7 @@ class RootStore {
     await this.#backend.clear();
     RendererMessenger.clearDatabase();
     this.uiStore.clearPersistentPreferences();
+    this.layoutStore.clearPersistentPreferences();
     this.fileStore.clearPersistentPreferences();
   }
 

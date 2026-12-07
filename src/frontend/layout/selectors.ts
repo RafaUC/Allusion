@@ -13,7 +13,8 @@ export function isPanelPlaced(layout: LayoutModel, panelId: PanelId): boolean {
 }
 
 export function isPanelOpen(layout: LayoutModel, panelId: PanelId): boolean {
-  return layout.panelState[panelId].open ?? isPanelPlaced(layout, panelId);
+  const state = layout.panelState[panelId] as { open: boolean } | undefined;
+  return state ? state.open : isPanelPlaced(layout, panelId);
 }
 
 export function listHideablePanels(): PanelId[] {

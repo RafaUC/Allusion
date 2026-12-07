@@ -1,7 +1,7 @@
 import { action, makeObservable, observable } from 'mobx';
 
 import type { PanelId } from '../layout/panelIds';
-import { isPanelId } from '../layout/panelIds';
+import { PanelIds } from '../layout/panelIds';
 import {
   activateTab as activateTabInLayout,
   closePanelInLayout,
@@ -17,6 +17,7 @@ import {
   undockPanel as undockPanelInLayout,
 } from '../layout/tree';
 import { createInitialLayout, parsePersistedLayout } from '../layout/migration';
+import { isPanelOpen, openPanelIds } from '../layout/selectors';
 import type {
   DockAnchorTarget,
   DockDragSession,
@@ -58,7 +59,9 @@ export default class LayoutStore {
       closePanel: action.bound,
       togglePanel: action.bound,
       setPanelOpen: action.bound,
+      setPanelsOpen: action.bound,
       openAllPanels: action.bound,
+      resetPanelVisibility: action.bound,
       startDragSession: action.bound,
       setHoveredAnchor: action.bound,
       clearDragSession: action.bound,
@@ -130,12 +133,34 @@ export default class LayoutStore {
     }
   }
 
+  @action.bound setPanelsOpen(panelIds: PanelId[], open: boolean): void {
+    for (const panelId of panelIds) {
+      this.setPanelOpen(panelId, open);
+    }
+  }
+
   @action.bound openAllPanels(): void {
-    for (const id of Object.keys(this.layout.panelState)) {
-      if (isPanelId(id) && !this.layout.panelState[id].open) {
-        this.openPanel(id);
+    for (const panelId of PanelIds) {
+      if (!isPanelOpen(this.layout, panelId)) {
+        this.openPanel(panelId);
       }
     }
+  }
+
+  @action.bound resetPanelVisibility(): void {
+    this.resetLayout();
+  }
+
+  isPanelOpen(panelId: PanelId): boolean {
+    return isPanelOpen(this.layout, panelId);
+  }
+
+  getOpenPanelIds(): PanelId[] {
+    return openPanelIds(this.layout);
+  }
+
+  clearPersistentPreferences(): void {
+    localStorage.removeItem(LAYOUT_STORAGE_KEY);
   }
 
   @action.bound startDragSession(session: DockDragSession): void {
