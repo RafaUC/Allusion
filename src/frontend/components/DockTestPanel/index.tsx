@@ -1,4 +1,4 @@
-﻿import { action, makeObservable, observable } from 'mobx';
+import { action, makeObservable, observable } from 'mobx';
 import { observer } from 'mobx-react-lite';
 import React, { useMemo, useState } from 'react';
 
@@ -21,12 +21,22 @@ import {
   activateTab as activateTabInLayout,
   closeTab as closeTabInLayout,
   dockPanel as dockPanelInLayout,
+  dockPanelToLayoutEdge as dockPanelToLayoutEdgeInLayout,
+  dockTabGroupToLayoutEdge as dockTabGroupToLayoutEdgeInLayout,
+  formatLayoutSummary,
+  mergeTabGroups as mergeTabGroupsInLayout,
   movePanel as movePanelInLayout,
+  movePanelToTabGroup as movePanelToTabGroupInLayout,
+  moveTabGroup as moveTabGroupInLayout,
+  normalizeLayout,
   openPanelInLayout,
   reorderTab as reorderTabInLayout,
   resizeSplit as resizeSplitInLayout,
   undockPanel as undockPanelInLayout,
+  undockTabGroup as undockTabGroupInLayout,
 } from '../../layout/tree';
+
+const LOG_SCOPE = '[DockTestLayoutStore]';
 
 const TEST_PANEL_IDS: PanelId[] = [
   'locations',
@@ -142,7 +152,7 @@ function createInitialTestLayout(): LayoutModel {
 }
 
 class DockTestLayoutStore {
-  @observable.ref layout: LayoutModel = createInitialTestLayout();
+  @observable.ref layout: LayoutModel = normalizeLayout(createInitialTestLayout()).layout;
   @observable.ref activeDragSession: DockDragSession | null = null;
   @observable.ref hoveredAnchor: DockAnchorTarget | null = null;
   private idSeed = 1;
@@ -156,44 +166,138 @@ class DockTestLayoutStore {
     return this.idSeed;
   }
 
+  private summarizeLayout(layout: LayoutModel): string {
+    return formatLayoutSummary(layout);
+  }
+
+  private applyLayout(
+    reason: string,
+    nextLayout: LayoutModel,
+    meta?: Record<string, unknown>,
+  ): void {
+    const before = this.summarizeLayout(this.layout);
+    const normalized = normalizeLayout(nextLayout);
+    const after = this.summarizeLayout(normalized.layout);
+    console.debug(`${LOG_SCOPE} layout:${reason}`, {
+      ...(meta ?? {}),
+      changed: before !== after,
+      issues: normalized.issues,
+      before,
+      after,
+    });
+    this.layout = normalized.layout;
+  }
+
   @action.bound setLayout(layout: LayoutModel): void {
-    this.layout = layout;
+    this.applyLayout('setLayout', layout);
   }
 
   @action.bound dockPanel(panelId: PanelId, targetPanelId: PanelId, mode: DockDropMode): void {
-    this.setLayout(dockPanelInLayout(this.layout, panelId, targetPanelId, mode, this.nextIdSeed()));
+    this.applyLayout(
+      'dockPanel',
+      dockPanelInLayout(this.layout, panelId, targetPanelId, mode, this.nextIdSeed()),
+      { panelId, targetPanelId, mode },
+    );
   }
 
   @action.bound undockPanel(panelId: PanelId, bounds: FloatingPanelState['bounds']): void {
-    this.setLayout(undockPanelInLayout(this.layout, panelId, bounds, this.nextIdSeed()));
+    this.applyLayout(
+      'undockPanel',
+      undockPanelInLayout(this.layout, panelId, bounds, this.nextIdSeed()),
+      { panelId, bounds },
+    );
   }
 
   @action.bound movePanel(panelId: PanelId, targetPanelId: PanelId, mode: DockDropMode): void {
-    this.setLayout(movePanelInLayout(this.layout, panelId, targetPanelId, mode, this.nextIdSeed()));
+    this.applyLayout(
+      'movePanel',
+      movePanelInLayout(this.layout, panelId, targetPanelId, mode, this.nextIdSeed()),
+      { panelId, targetPanelId, mode },
+    );
   }
 
   @action.bound resizeSplit(splitId: string, sizes: number[]): void {
-    this.setLayout(resizeSplitInLayout(this.layout, splitId, sizes));
+    this.applyLayout('resizeSplit', resizeSplitInLayout(this.layout, splitId, sizes), {
+      splitId,
+      sizes,
+    });
+  }
+
+  @action.bound movePanelToTabGroup(panelId: PanelId, targetGroupId: string, index: number): void {
+    this.applyLayout(
+      'movePanelToTabGroup',
+      movePanelToTabGroupInLayout(this.layout, panelId, targetGroupId, index),
+      { panelId, targetGroupId, index },
+    );
+  }
+
+  @action.bound mergeTabGroups(sourceGroupId: string, targetGroupId: string, index?: number): void {
+    this.applyLayout(
+      'mergeTabGroups',
+      mergeTabGroupsInLayout(this.layout, sourceGroupId, targetGroupId, index),
+      { sourceGroupId, targetGroupId, index },
+    );
+  }
+
+  @action.bound moveTabGroup(groupId: string, targetPanelId: PanelId, mode: DockDropMode): void {
+    this.applyLayout(
+      'moveTabGroup',
+      moveTabGroupInLayout(this.layout, groupId, targetPanelId, mode, this.nextIdSeed()),
+      { groupId, targetPanelId, mode },
+    );
+  }
+
+  @action.bound dockPanelToLayoutEdge(panelId: PanelId, mode: DockDropMode): void {
+    this.applyLayout(
+      'dockPanelToLayoutEdge',
+      dockPanelToLayoutEdgeInLayout(this.layout, panelId, mode, this.nextIdSeed()),
+      { panelId, mode },
+    );
+  }
+
+  @action.bound dockTabGroupToLayoutEdge(groupId: string, mode: DockDropMode): void {
+    this.applyLayout(
+      'dockTabGroupToLayoutEdge',
+      dockTabGroupToLayoutEdgeInLayout(this.layout, groupId, mode, this.nextIdSeed()),
+      { groupId, mode },
+    );
+  }
+
+  @action.bound undockTabGroup(groupId: string, bounds: FloatingPanelState['bounds']): void {
+    this.applyLayout(
+      'undockTabGroup',
+      undockTabGroupInLayout(this.layout, groupId, bounds, this.nextIdSeed()),
+      { groupId, bounds },
+    );
   }
 
   @action.bound activateTab(groupId: string, panelId: PanelId): void {
-    this.setLayout(activateTabInLayout(this.layout, groupId, panelId));
+    this.applyLayout('activateTab', activateTabInLayout(this.layout, groupId, panelId), {
+      groupId,
+      panelId,
+    });
   }
 
   @action.bound reorderTab(groupId: string, panelId: PanelId, targetIndex: number): void {
-    this.setLayout(reorderTabInLayout(this.layout, groupId, panelId, targetIndex));
+    this.applyLayout('reorderTab', reorderTabInLayout(this.layout, groupId, panelId, targetIndex), {
+      groupId,
+      panelId,
+      targetIndex,
+    });
   }
 
   @action.bound closeTab(panelId: PanelId): void {
-    this.setLayout(closeTabInLayout(this.layout, panelId));
+    this.applyLayout('closeTab', closeTabInLayout(this.layout, panelId), { panelId });
   }
 
   @action.bound closePanel(panelId: PanelId): void {
-    this.setLayout(closeTabInLayout(this.layout, panelId));
+    this.applyLayout('closePanel', closeTabInLayout(this.layout, panelId), { panelId });
   }
 
   @action.bound openPanel(panelId: PanelId): void {
-    this.setLayout(openPanelInLayout(this.layout, panelId, this.nextIdSeed()));
+    this.applyLayout('openPanel', openPanelInLayout(this.layout, panelId, this.nextIdSeed()), {
+      panelId,
+    });
   }
 
   @action.bound togglePanel(panelId: PanelId): void {
@@ -209,12 +313,20 @@ class DockTestLayoutStore {
   }
 
   @action.bound resetLayout(): void {
-    this.layout = createInitialTestLayout();
+    console.debug(`${LOG_SCOPE} layout:resetLayout`, { before: this.summarizeLayout(this.layout) });
+    this.layout = normalizeLayout(createInitialTestLayout()).layout;
     this.activeDragSession = null;
     this.hoveredAnchor = null;
+    console.debug(`${LOG_SCOPE} layout:resetLayout:done`, {
+      after: this.summarizeLayout(this.layout),
+    });
   }
 
   @action.bound startDragSession(session: DockDragSession): void {
+    console.debug(`${LOG_SCOPE} drag:start`, {
+      session,
+      layout: this.summarizeLayout(this.layout),
+    });
     this.activeDragSession = session;
   }
 
@@ -223,6 +335,7 @@ class DockTestLayoutStore {
   }
 
   @action.bound clearDragSession(): void {
+    console.debug(`${LOG_SCOPE} drag:clear`, { layout: this.summarizeLayout(this.layout) });
     this.activeDragSession = null;
     this.hoveredAnchor = null;
   }

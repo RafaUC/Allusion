@@ -30,13 +30,24 @@
   min-width: 0;
   min-height: 0;
   background: var(--background-color);
+  // Same panel border style as the rest of the app (`[data-docked='true']`
+  // floating panels and panel headers use a 1px --border-color outline).
+  outline: 0.0625rem solid var(--border-color);
+  outline-offset: -0.0625rem;
 }
 
 .dock-tab-group__content {
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
+  overflow: hidden;
   display: flex;
+}
+
+// The tab strip is the selector for a grouped panel. Rendering the panel's
+// own header here duplicates it and steals space from the panel content.
+.dock-tab-group__content .dock-panel__header {
+  display: none;
 }
 
 .dock-panel {
@@ -47,13 +58,21 @@
   min-width: 0;
   min-height: 0;
   background: var(--background-color);
+  // Same panel border style as the rest of the app.
+  outline: 0.0625rem solid var(--border-color);
+  outline-offset: -0.0625rem;
+}
+
+// Panels rendered as tabs are framed by their group instead.
+.dock-tab-group .dock-panel {
+  outline: none;
 }
 
 .dock-panel__header {
   display: flex;
   align-items: center;
   gap: 0.25rem;
-  min-height: 2rem;
+  min-height: 1.5rem;
   padding: 0 0.25rem;
   border-bottom: 1px solid var(--border-color);
   background: var(--background-color-alt);
@@ -68,10 +87,13 @@
   border: 0;
   color: inherit;
   cursor: grab;
-  padding: 0.25rem;
+  height: 100%;
+  user-select: none;
 }
 
-.dock-panel__drag-handle:active { cursor: grabbing; }
+.dock-panel__drag-handle:active {
+  cursor: grabbing;
+}
 
 .dock-panel__title {
   font-size: 0.85rem;
@@ -80,15 +102,29 @@
   text-overflow: ellipsis;
 }
 
-.dock-panel__toolbar { display: flex; align-items: center; gap: 0.25rem; }
+.dock-panel__toolbar {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
 
 .dock-panel__close,
-.dock-tab__close {
+.dock-tab__close,
+.dock-panel__action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border: 0;
+  border-radius: 0.125rem;
   background: transparent;
   color: inherit;
   cursor: pointer;
-  padding: 0.125rem 0.375rem;
+}
+
+.dock-panel__close:hover,
+.dock-tab__close:hover,
+.dock-panel__action:hover {
+  background: var(--background-color-alt);
 }
 
 .dock-panel__content {
@@ -99,51 +135,166 @@
   display: flex;
 }
 
-.dock-panel__content > * { flex: 1 1 auto; min-width: 0; min-height: 0; }
+.dock-panel__content > * {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
 
 .dock-panel--base > .dock-panel__content {
   overflow: visible;
 }
 
-.dock-tabs {
+// Single horizontal strip: tabs sit on one shared baseline and the active
+// tab is marked by an accent underline, not by boxed list items.
+// Scoped under .dock-tab-group to override global [role='tablist']/[role='tab']
+// styles defined for the settings sidebar (resources/style/settings.scss).
+.dock-tab-group .dock-tabs {
+  position: relative;
   display: flex;
+  flex-direction: row;
   align-items: stretch;
-  gap: 1px;
+  flex: 0 0 auto;
+  min-width: 0;
+  min-height: 2rem;
+  height: auto;
+  padding: 0;
   overflow-x: auto;
+  overflow-y: hidden;
+  border: 0;
   border-bottom: 1px solid var(--border-color);
   background: var(--background-color-alt);
+  cursor: grab;
+  user-select: none;
 }
 
-.dock-tab {
+// The strip background is the group drag handle.
+.dock-tab-group .dock-tabs--dragging {
+  cursor: grabbing;
+}
+
+.dock-tab-group .dock-tabs--drop-target {
+  background: var(--accent-color-overlay);
+}
+
+.dock-tabs__insertion {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--accent-color);
+  border-radius: 1px;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.dock-tab-group .dock-tab {
+  position: relative;
   display: inline-flex;
   align-items: center;
+  flex: 0 0 auto;
   min-width: 0;
-  border-right: 1px solid var(--border-color);
+  max-width: 14rem;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-color-muted);
 }
 
-.dock-tab--active {
+.dock-tab-group .dock-tab:hover {
+  background: var(--hover-color);
+  color: var(--text-color);
+}
+
+.dock-tab-group .dock-tab--active {
+  margin-bottom: -1px;
+  border-bottom-color: var(--accent-color);
   background: var(--background-color);
+  color: var(--text-color);
 }
 
-.dock-tab__button {
+.dock-tab-group .dock-tabs .dock-tab__button {
   border: 0;
   background: transparent;
   color: inherit;
   padding: 0.35rem 0.5rem;
+  width: auto;
+  text-align: left;
+  justify-content: flex-start;
   cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dock-tab-group .dock-tabs .dock-tab__button:hover {
+  background: transparent;
+}
+
+.dock-tab-group .dock-tabs .dock-tab__button[aria-selected='true'] {
+  color: inherit;
+  background: transparent;
+}
+
+.dock-tab-group .dock-tabs .dock-tab__drag-handle {
+  cursor: grab;
+  min-width: 0;
+  max-width: 12rem;
+  display: inline-flex;
+  align-items: center;
+}
+
+.dock-tab-group .dock-tabs .dock-tab__drag-handle:active {
+  cursor: grabbing;
+}
+
+.dock-tab-group .dock-tab__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.dock-tab-group .dock-tabs .dock-tab__close {
+  padding: 0.125rem 0.3rem;
+  margin-right: 0.15rem;
+  opacity: 0.75;
+}
+
+.dock-tab-group .dock-tab:hover .dock-tab__close,
+.dock-tab-group .dock-tab--active .dock-tab__close,
+.dock-tab-group .dock-tabs .dock-tab__close:focus-visible {
+  opacity: 1;
+}
+
 .dock-resize-handle {
-  flex: 0 0 6px;
-  background: transparent;
+  flex: 0 0 4px;
+  background-color: transparent;
   position: relative;
   z-index: 2;
+  touch-action: none;
+  transition: background-color 0.2s ease;
+
+  &:hover,
+  &.active {
+    transition-delay: 400ms;
+    background-color: var(--accent-color);
+  }
+
+  &:focus-visible {
+    outline: none;
+    transition-delay: 0s;
+    background-color: var(--accent-color);
+  }
 }
-.dock-resize-handle--horizontal { cursor: col-resize; }
-.dock-resize-handle--vertical { cursor: row-resize; }
-.dock-resize-handle:hover,
-.dock-resize-handle:focus-visible { background: var(--accent-color-blue, #4a9eff33); outline: none; }
+// A horizontal split lays panes side by side, so its separator is vertical
+// (same orientation/cursor as the app's existing `.split` separators).
+.dock-resize-handle--horizontal {
+  cursor: w-resize;
+}
+.dock-resize-handle--vertical {
+  cursor: s-resize;
+}
 
 .dock-drag-layer {
   position: fixed;
@@ -154,8 +305,8 @@
 
 .dock-drop-preview {
   position: fixed;
-  background: rgba(74, 158, 255, 0.18);
-  border: 1px solid rgba(74, 158, 255, 0.8);
+  background: var(--accent-color-overlay);
+  border: 1px solid var(--accent-color);
   border-radius: 4px;
 }
 
@@ -168,17 +319,39 @@
   position: absolute;
   width: 20px;
   height: 20px;
-  background: rgba(90, 90, 90, 0.55);
-  border: 1px solid rgba(255,255,255,0.35);
+  background: var(--shade3);
+  border: 1px solid var(--shade4);
   border-radius: 3px;
   transform: translate(-50%, -50%);
 }
-.dock-anchor.is-active { background: rgba(74, 158, 255, 0.9); }
-.dock-anchor--center { left: 50%; top: 50%; width: 28px; height: 28px; }
-.dock-anchor--left { left: 20px; top: 50%; }
-.dock-anchor--right { right: 0; top: 50%; transform: translate(50%, -50%); }
-.dock-anchor--top { left: 50%; top: 20px; }
-.dock-anchor--bottom { left: 50%; bottom: 0; transform: translate(-50%, 50%); }
+.dock-anchor.is-active {
+  background: var(--background-color-selected);
+  border-color: var(--accent-color);
+}
+.dock-anchor--center {
+  left: 50%;
+  top: 50%;
+  width: 28px;
+  height: 28px;
+}
+.dock-anchor--left {
+  left: 20px;
+  top: 50%;
+}
+.dock-anchor--right {
+  right: 0;
+  top: 50%;
+  transform: translate(50%, -50%);
+}
+.dock-anchor--top {
+  left: 50%;
+  top: 20px;
+}
+.dock-anchor--bottom {
+  left: 50%;
+  bottom: 0;
+  transform: translate(-50%, 50%);
+}
 
 .dock-drag-preview {
   position: fixed;
@@ -187,38 +360,31 @@
   color: var(--text-color);
   border: 1px solid var(--border-color);
   border-radius: 4px;
-  box-shadow: 0 4px 12px rgba(0,0,0,0.25);
+  box-shadow: var(--box-shadow-surface);
   font-size: 0.8rem;
 }
 
+// Inactive tab panels stay mounted (to preserve their local state) but are
+// hidden with a class so exactly one panel occupies the group content area.
 .dock-tab-panel {
+  display: none;
   width: 100%;
   height: 100%;
   min-width: 0;
   min-height: 0;
+  overflow: hidden;
   flex: 1 1 auto;
 }
 
-.dock-tab-panel:not([hidden]) {
+.dock-tab-panel--active {
   display: flex;
 }
 
-.dock-tab-panel[hidden] {
-  display: none;
-}
-
 .dock-tab--drop-target {
-  outline: 1px solid var(--accent-color, #4a9eff);
+  outline: 1px solid var(--accent-color);
   outline-offset: -1px;
 }
 
-.dock-panel__action {
-  border: 0;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-  padding: 0.125rem 0.375rem;
-}
 .dock-test-dialog[open] {
   display: flex;
   flex-direction: column;

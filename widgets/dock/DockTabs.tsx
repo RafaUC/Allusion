@@ -1,9 +1,12 @@
-import React, { useCallback, useRef, useState } from 'react';
-import { observer } from 'mobx-react-lite';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { IconSet } from 'widgets/icons';
 import type { PanelId } from '../../src/frontend/layout/panelIds';
 import { PANEL_CAPABILITIES } from '../../src/frontend/layout/panelIds';
+import type { TabAnchorRect } from '../../src/frontend/layout/anchors';
+import { useDockDragContext, useDockRenderContext } from './DockRoot';
 
 interface DockTabsProps {
+  groupId: string;
   tabs: PanelId[];
   activeTabId: PanelId;
   onActivate: (panelId: PanelId) => void;
@@ -11,116 +14,242 @@ interface DockTabsProps {
   onReorder?: (panelId: PanelId, targetIndex: number) => void;
 }
 
-interface TabDragState {
+interface DockTabItemProps {
   panelId: PanelId;
-  pointerId: number;
-  startX: number;
-  moved: boolean;
+  index: number;
+  isActive: boolean;
+  canClose: boolean;
+  onActivate: (panelId: PanelId) => void;
+  onClose: (panelId: PanelId) => void;
+  onDragStart: (event: React.PointerEvent<HTMLButtonElement>, panelId: PanelId) => void;
 }
 
-export const DockTabs = observer(
-  ({ tabs, activeTabId, onActivate, onClose, onReorder }: DockTabsProps) => {
-    const dragRef = useRef<TabDragState | null>(null);
-    const [overIndex, setOverIndex] = useState<number | null>(null);
+const DockTabItem = React.memo(
+  ({ panelId, isActive, canClose, onActivate, onClose, onDragStart }: DockTabItemProps) => {
+    const className = ['dock-tab', isActive ? 'dock-tab--active' : ''].filter(Boolean).join(' ');
 
-    const findIndexAt = useCallback((x: number, y: number): number | null => {
-      const el = document.elementFromPoint(x, y);
-      const tab = el?.closest<HTMLElement>('[data-dock-tab-index]');
-      if (!tab) {
-        return null;
-      }
-      const parsed = Number(tab.dataset.dockTabIndex);
-      return Number.isInteger(parsed) ? parsed : null;
-    }, []);
+    const handleActivateClick = useCallback(() => {
+      onActivate(panelId);
+    }, [onActivate, panelId]);
+
+    const handleCloseClick = useCallback(
+      (event: React.MouseEvent<HTMLButtonElement>) => {
+        event.stopPropagation();
+        onClose(panelId);
+      },
+      [onClose, panelId],
+    );
+
+    const handlePointerDown = useCallback(
+      (event: React.PointerEvent<HTMLButtonElement>) => {
+        // Keep close actions from starting a dock drag.
+        if ((event.target as HTMLElement).closest('.dock-tab__close')) {
+          return;
+        }
+        onDragStart(event, panelId);
+      },
+      [onDragStart, panelId],
+    );
 
     return (
-      <div className="dock-tabs" role="tablist" aria-label="Docked panels">
-        {tabs.map((panelId, index) => {
-          const active = panelId === activeTabId;
-          const caps = PANEL_CAPABILITIES[panelId];
-          return (
-            <div
-              key={panelId}
-              className={[
-                'dock-tab',
-                active ? 'dock-tab--active' : '',
-                overIndex === index ? 'dock-tab--drop-target' : '',
-              ]
-                .filter(Boolean)
-                .join(' ')}
-              role="presentation"
-              data-dock-tab-index={index}
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={active}
-                tabIndex={active ? 0 : -1}
-                className="dock-tab__button"
-                data-dock-tab-id={panelId}
-                onClick={() => onActivate(panelId)}
-                onPointerDown={(e) => {
-                  if (e.button !== 0) {
-                    return;
-                  }
-                  if ((e.target as HTMLElement).closest('.dock-tab__close')) {
-                    return;
-                  }
-                  (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-                  dragRef.current = {
-                    panelId,
-                    pointerId: e.pointerId,
-                    startX: e.clientX,
-                    moved: false,
-                  };
-                }}
-                onPointerMove={(e) => {
-                  const drag = dragRef.current;
-                  if (!drag || drag.pointerId !== e.pointerId) {
-                    return;
-                  }
-                  if (!drag.moved && Math.abs(e.clientX - drag.startX) < 4) {
-                    return;
-                  }
-                  drag.moved = true;
-                  setOverIndex(findIndexAt(e.clientX, e.clientY));
-                }}
-                onPointerUp={(e) => {
-                  const drag = dragRef.current;
-                  if (!drag || drag.pointerId !== e.pointerId) {
-                    return;
-                  }
-                  const target = findIndexAt(e.clientX, e.clientY);
-                  dragRef.current = null;
-                  setOverIndex(null);
-                  if (drag.moved && target !== null && target !== index && onReorder) {
-                    onReorder(drag.panelId, target);
-                  }
-                }}
-                onPointerCancel={() => {
-                  dragRef.current = null;
-                  setOverIndex(null);
-                }}
-              >
-                {panelId}
-              </button>
-              {caps.canClose && (
-                <button
-                  type="button"
-                  className="dock-tab__close"
-                  aria-label={`Close ${panelId} tab`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onClose(panelId);
-                  }}
-                >
-                  ×
-                </button>
-              )}
-            </div>
-          );
-        })}
+      <div className={className} role="presentation" data-dock-tab-id={panelId}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={isActive}
+          tabIndex={isActive ? 0 : -1}
+          className="dock-tab__button dock-tab__drag-handle"
+          data-dock-drag-handle="tab"
+          title={panelId}
+          onClick={handleActivateClick}
+          onPointerDown={handlePointerDown}
+        >
+          <span className="dock-tab__label">{panelId}</span>
+        </button>
+        {canClose && (
+          <button
+            type="button"
+            className="dock-tab__close"
+            aria-label={`Close ${panelId} tab`}
+            title={`Close ${panelId}`}
+            onClick={handleCloseClick}
+          >
+            {IconSet.CLOSE}
+          </button>
+        )}
       </div>
     );
   },
 );
+
+DockTabItem.displayName = 'DockTabItem';
+
+/**
+ * Tab strip for a dock tab group.
+ *
+ * - Tabs act as drag handles for moving a single panel between dock targets.
+ * - The strip background acts as a drag handle for the whole group (move or
+ *   merge).
+ * - The strip registers its tab bounds so drops resolve to a concrete
+ *   insertion slot between tabs (including the end of the strip).
+ */
+export const DockTabs = React.memo(
+  ({ groupId, tabs, activeTabId, onActivate, onClose }: DockTabsProps) => {
+    const { startPanelDrag, startGroupDrag, registerCandidate } = useDockRenderContext();
+    const { hoveredAnchor, activeDragPanelId } = useDockDragContext();
+    const stripRef = useRef<HTMLDivElement>(null);
+    const [insertionLeft, setInsertionLeft] = useState<number | null>(null);
+    const candidateKey = `tabstrip:${groupId}`;
+
+    const handleDragStart = useCallback(
+      (event: React.PointerEvent<HTMLButtonElement>, panelId: PanelId) => {
+        startPanelDrag(panelId, event);
+      },
+      [startPanelDrag],
+    );
+
+    const handleStripPointerDown = useCallback(
+      (event: React.PointerEvent<HTMLDivElement>) => {
+        // Tabs own their own drag; the strip is the group drag handle.
+        if ((event.target as HTMLElement).closest('.dock-tab')) {
+          return;
+        }
+        startGroupDrag(groupId, tabs, activeTabId, event);
+      },
+      [activeTabId, groupId, startGroupDrag, tabs],
+    );
+
+    const syncStripCandidate = useCallback(() => {
+      const strip = stripRef.current;
+      if (!strip) {
+        return;
+      }
+      const stripRect = strip.getBoundingClientRect();
+      const tabRects: TabAnchorRect[] = [];
+      strip.querySelectorAll<HTMLElement>('[data-dock-tab-id]').forEach((element) => {
+        const panelId = element.dataset.dockTabId as PanelId | undefined;
+        if (!panelId) {
+          return;
+        }
+        const rect = element.getBoundingClientRect();
+        tabRects.push({
+          panelId,
+          rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+        });
+      });
+      registerCandidate(candidateKey, {
+        containerId: groupId,
+        groupId,
+        rect: {
+          left: stripRect.left,
+          top: stripRect.top,
+          width: stripRect.width,
+          height: stripRect.height,
+        },
+        canTab: true,
+        tabRects,
+      });
+    }, [candidateKey, groupId, registerCandidate]);
+
+    useEffect(() => {
+      const strip = stripRef.current;
+      if (!strip) {
+        return;
+      }
+
+      syncStripCandidate();
+      const resizeObserver = new ResizeObserver(syncStripCandidate);
+      resizeObserver.observe(strip);
+      strip.querySelectorAll<HTMLElement>('[data-dock-tab-id]').forEach((element) => {
+        resizeObserver.observe(element);
+      });
+      window.addEventListener('resize', syncStripCandidate);
+      // Horizontal scrolling changes the tab bounds without resizing the strip.
+      strip.addEventListener('scroll', syncStripCandidate, { passive: true });
+
+      return () => {
+        resizeObserver.disconnect();
+        window.removeEventListener('resize', syncStripCandidate);
+        strip.removeEventListener('scroll', syncStripCandidate);
+        registerCandidate(candidateKey, null);
+      };
+    }, [candidateKey, registerCandidate, syncStripCandidate, tabs]);
+
+    const tabIndexInStrip = hoveredAnchor?.groupId === groupId ? hoveredAnchor.tabIndex : undefined;
+    const isDropTarget = tabIndexInStrip !== undefined;
+
+    useLayoutEffect(() => {
+      const strip = stripRef.current;
+      if (!strip || tabIndexInStrip === undefined) {
+        setInsertionLeft(null);
+        return;
+      }
+      const elements = Array.from(strip.querySelectorAll<HTMLElement>('[data-dock-tab-id]'));
+      const stripLeft = strip.getBoundingClientRect().left - strip.scrollLeft;
+      let x: number;
+      if (elements.length === 0) {
+        x = stripLeft;
+      } else if (tabIndexInStrip <= 0) {
+        x = elements[0].getBoundingClientRect().left;
+      } else if (tabIndexInStrip >= elements.length) {
+        const last = elements[elements.length - 1].getBoundingClientRect();
+        x = last.right;
+      } else {
+        const prev = elements[tabIndexInStrip - 1].getBoundingClientRect();
+        const next = elements[tabIndexInStrip].getBoundingClientRect();
+        x = (prev.right + next.left) / 2;
+      }
+      setInsertionLeft(x - stripLeft);
+    }, [tabIndexInStrip, tabs]);
+
+    const tabItems = useMemo(() => {
+      return tabs.map((panelId, index) => ({
+        panelId,
+        index,
+        isActive: panelId === activeTabId,
+        canClose: PANEL_CAPABILITIES[panelId].canClose,
+      }));
+    }, [activeTabId, tabs]);
+
+    const stripClassName = [
+      'dock-tabs',
+      activeDragPanelId ? 'dock-tabs--dragging' : '',
+      isDropTarget ? 'dock-tabs--drop-target' : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+
+    return (
+      <div
+        ref={stripRef}
+        className={stripClassName}
+        role="tablist"
+        aria-label="Docked panels"
+        data-dock-group-id={groupId}
+        onPointerDown={handleStripPointerDown}
+      >
+        {tabItems.map((tab) => (
+          <DockTabItem
+            key={tab.panelId}
+            panelId={tab.panelId}
+            index={tab.index}
+            isActive={tab.isActive}
+            canClose={tab.canClose}
+            onActivate={onActivate}
+            onClose={onClose}
+            onDragStart={handleDragStart}
+          />
+        ))}
+        {insertionLeft !== null && (
+          <div
+            className="dock-tabs__insertion"
+            style={{ left: insertionLeft }}
+            aria-hidden="true"
+          />
+        )}
+      </div>
+    );
+  },
+);
+
+DockTabs.displayName = 'DockTabs';

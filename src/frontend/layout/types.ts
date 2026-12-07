@@ -94,6 +94,10 @@ export interface DockDragSession {
   panelId: PanelId;
   source: 'dock' | 'float' | 'panel-command';
   pointerId?: number;
+  /** When set, the drag moves the whole tab group instead of a single panel. */
+  groupId?: string;
+  /** Panels moved together when `groupId` is set (same order as the group tabs). */
+  groupPanelIds?: PanelId[];
 }
 
 /** Anchor target during a drag session. Transient (not persisted). */
@@ -102,6 +106,10 @@ export interface DockAnchorTarget {
   mode: DockDropMode;
   /** Panel/group being targeted, when applicable. */
   targetPanelId?: PanelId;
+  /** Tab group receiving a tab/group drop, when applicable. */
+  groupId?: string;
+  /** Insertion slot within a tab strip (0..tab count). */
+  tabIndex?: number;
 }
 
 /** Persisted payload wrapper stored in localStorage. */

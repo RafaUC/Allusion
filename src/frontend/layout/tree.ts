@@ -278,6 +278,174 @@ function insertPanelIntoTabGroup(
   return { ...node, tabs, activeTabId: panelId };
 }
 
+function findTabGroupById(node: DockNode, groupId: string): DockTabGroupNode | undefined {
+  if (isTabGroup(node)) {
+    return node.id === groupId ? node : undefined;
+  }
+  if (isSplit(node)) {
+    for (const child of node.children) {
+      const found = findTabGroupById(child, groupId);
+      if (found) {
+        return found;
+      }
+    }
+  }
+  return undefined;
+}
+
+/** Removes a split/tab-group subtree by id, collapsing emptied containers. */
+function removeNodeById(node: DockNode, id: string): DockNode | null {
+  if ((isSplit(node) || isTabGroup(node)) && node.id === id) {
+    return null;
+  }
+  if (!isSplit(node)) {
+    return node;
+  }
+  const children: DockNode[] = [];
+  const sizes: number[] = [];
+  let changed = false;
+  for (let i = 0; i < node.children.length; i++) {
+    const child = node.children[i];
+    const next = removeNodeById(child, id);
+    if (next === null) {
+      changed = true;
+      continue;
+    }
+    if (next !== child) {
+      changed = true;
+    }
+    children.push(next);
+    sizes.push(node.sizes[i] ?? 1);
+  }
+  if (!changed) {
+    return node;
+  }
+  return normalizeSplit({ ...node, children, sizes });
+}
+
+/** Inserts a panel into the tab group with `groupId` at `index`. */
+function insertPanelIntoGroupById(
+  node: DockNode,
+  groupId: string,
+  panelId: PanelId,
+  index?: number,
+): DockNode {
+  if (isTabGroup(node) && node.id === groupId) {
+    return insertPanelIntoTabGroup(node, panelId, index);
+  }
+  if (!isSplit(node)) {
+    return node;
+  }
+  let changed = false;
+  const children: DockNode[] = [];
+  for (const child of node.children) {
+    const next = insertPanelIntoGroupById(child, groupId, panelId, index);
+    if (next !== child) {
+      changed = true;
+    }
+    children.push(next);
+  }
+  return changed ? { ...node, children } : node;
+}
+
+function setTabGroupActiveById(node: DockNode, groupId: string, panelId: PanelId): DockNode {
+  if (isTabGroup(node) && node.id === groupId && node.tabs.includes(panelId)) {
+    return node.activeTabId === panelId ? node : { ...node, activeTabId: panelId };
+  }
+  if (!isSplit(node)) {
+    return node;
+  }
+  let changed = false;
+  const children: DockNode[] = [];
+  for (const child of node.children) {
+    const next = setTabGroupActiveById(child, groupId, panelId);
+    if (next !== child) {
+      changed = true;
+    }
+    children.push(next);
+  }
+  return changed ? { ...node, children } : node;
+}
+
+/**
+ * Places an arbitrary node (used for whole tab groups) beside
+ * `targetPanelId` according to a split mode. Tab mode is handled elsewhere
+ * (group merge) and is a no-op here.
+ */
+function insertNodeAtTarget(
+  node: DockNode,
+  targetPanelId: PanelId,
+  inserted: DockNode,
+  mode: DockDropMode,
+  idSeed: number,
+): DockNode | null {
+  const axis = axisForMode(mode);
+  if (!axis) {
+    return node;
+  }
+  if (isPanel(node) || isTabGroup(node)) {
+    const matches = isPanel(node)
+      ? node.panelId === targetPanelId
+      : node.tabs.includes(targetPanelId);
+    if (!matches) {
+      return node;
+    }
+    const first = isBefore(mode) ? inserted : node;
+    const second = isBefore(mode) ? node : inserted;
+    return {
+      kind: 'split',
+      id: makeId('split', idSeed),
+      axis,
+      children: [first, second],
+      sizes: [0.5, 0.5],
+    };
+  }
+  if (!isSplit(node)) {
+    return node;
+  }
+  for (let i = 0; i < node.children.length; i++) {
+    const child = node.children[i];
+    const isDirectTarget = isPanel(child)
+      ? child.panelId === targetPanelId
+      : isTabGroup(child)
+      ? child.tabs.includes(targetPanelId)
+      : false;
+    if (isDirectTarget) {
+      if (node.axis === axis) {
+        const children = node.children.slice();
+        const sizes = node.sizes.slice();
+        const insertAt = isBefore(mode) ? i : i + 1;
+        children.splice(insertAt, 0, inserted);
+        const existingSize = sizes[i] ?? 1 / node.children.length;
+        sizes[i] = existingSize / 2;
+        sizes.splice(insertAt, 0, existingSize / 2);
+        return normalizeSplit({ ...node, children, sizes });
+      }
+      const first = isBefore(mode) ? inserted : child;
+      const second = isBefore(mode) ? child : inserted;
+      const children = node.children.slice();
+      children[i] = {
+        kind: 'split',
+        id: makeId('split', idSeed),
+        axis,
+        children: [first, second],
+        sizes: [0.5, 0.5],
+      };
+      return { ...node, children };
+    }
+    if (containsPanel(child, targetPanelId)) {
+      const next = insertNodeAtTarget(child, targetPanelId, inserted, mode, idSeed);
+      if (!next || next === child) {
+        return node;
+      }
+      const children = node.children.slice();
+      children[i] = next;
+      return { ...node, children };
+    }
+  }
+  return node;
+}
+
 function axisForMode(mode: DockDropMode): DockAxis | null {
   if (mode === 'split-left' || mode === 'split-right') {
     return 'horizontal';
@@ -648,6 +816,262 @@ export function movePanel(
   return dockPanel(layout, panelId, targetPanelId, mode, idSeed);
 }
 
+/**
+ * Moves a single panel into a tab group at a specific tab index.
+ * Handles both cross-group moves and reordering inside the same group.
+ */
+export function movePanelToTabGroup(
+  layout: LayoutModel,
+  panelId: PanelId,
+  targetGroupId: string,
+  index: number,
+): LayoutModel {
+  if (panelId === BASE_PANEL_ID) {
+    return layout;
+  }
+  if (!findTabGroupById(layout.root, targetGroupId)) {
+    return layout;
+  }
+  const owner = findOwningTabGroup(layout.root, panelId);
+  if (owner && owner.group.id === targetGroupId) {
+    // Reorder inside the same group: the insertion slot was measured against
+    // the current tab order, so compensate when removing the tab.
+    let insertAt = Math.max(0, Math.min(index, owner.group.tabs.length));
+    if (owner.index < insertAt) {
+      insertAt -= 1;
+    }
+    return reorderTab(layout, targetGroupId, panelId, insertAt);
+  }
+  const next = cloneLayout(layout);
+  next.root = (removePanelFromNode(next.root, panelId) as DockNode | null) ?? next.root;
+  next.floatingPanels = next.floatingPanels
+    .map((f) => ({ ...f, panelIds: f.panelIds.filter((id) => id !== panelId) }))
+    .filter((f) => f.panelIds.length > 0);
+  const updated = insertPanelIntoGroupById(next.root, targetGroupId, panelId, index);
+  if (updated === next.root) {
+    return layout;
+  }
+  next.root = updated;
+  next.panelState = setPanelOpenState(next.panelState, panelId, true);
+  next.focusedPanelId = panelId;
+  return normalizeLayout(next).layout;
+}
+
+/**
+ * Merges every tab of `sourceGroupId` into `targetGroupId` (optionally at a
+ * tab index) and removes the now-empty source group from the tree.
+ */
+export function mergeTabGroups(
+  layout: LayoutModel,
+  sourceGroupId: string,
+  targetGroupId: string,
+  index?: number,
+): LayoutModel {
+  if (sourceGroupId === targetGroupId) {
+    return layout;
+  }
+  const source = findTabGroupById(layout.root, sourceGroupId);
+  const target = findTabGroupById(layout.root, targetGroupId);
+  if (!source || !target) {
+    return layout;
+  }
+  const movingTabs = source.tabs.filter((id) => id !== BASE_PANEL_ID);
+  if (movingTabs.length === 0) {
+    return layout;
+  }
+  const next = cloneLayout(layout);
+  const withoutSource = removeNodeById(next.root, sourceGroupId);
+  if (!withoutSource || !findTabGroupById(withoutSource, targetGroupId)) {
+    return layout;
+  }
+  let insertAt =
+    index === undefined ? target.tabs.length : Math.max(0, Math.min(index, target.tabs.length));
+  let root = withoutSource;
+  for (const tabId of movingTabs) {
+    root = insertPanelIntoGroupById(root, targetGroupId, tabId, insertAt);
+    insertAt += 1;
+  }
+  next.root = setTabGroupActiveById(root, targetGroupId, movingTabs[0]);
+  for (const tabId of movingTabs) {
+    next.panelState = setPanelOpenState(next.panelState, tabId, true);
+  }
+  next.focusedPanelId = movingTabs[0];
+  return normalizeLayout(next).layout;
+}
+
+/**
+ * Moves a whole tab group (all its tabs) beside a target panel, keeping the
+ * group as a single node. Used when a group is dropped on a split anchor.
+ */
+export function moveTabGroup(
+  layout: LayoutModel,
+  groupId: string,
+  targetPanelId: PanelId,
+  mode: DockDropMode,
+  idSeed = 1,
+): LayoutModel {
+  if (mode === 'tab') {
+    return layout;
+  }
+  const group = findTabGroupById(layout.root, groupId);
+  if (!group || group.tabs.includes(targetPanelId) || !containsPanel(layout.root, targetPanelId)) {
+    return layout;
+  }
+  const withoutGroup = removeNodeById(layout.root, groupId);
+  if (!withoutGroup || !containsPanel(withoutGroup, targetPanelId)) {
+    return layout;
+  }
+  const movedNode: DockTabGroupNode = {
+    kind: 'tab-group',
+    id: group.id,
+    tabs: group.tabs.slice(),
+    activeTabId: group.activeTabId,
+  };
+  const nextRoot = insertNodeAtTarget(withoutGroup, targetPanelId, movedNode, mode, idSeed);
+  if (!nextRoot || nextRoot === withoutGroup) {
+    return layout;
+  }
+  const next = cloneLayout(layout);
+  next.root = nextRoot;
+  next.focusedPanelId = group.activeTabId;
+  return normalizeLayout(next).layout;
+}
+
+/** Default ratio used when docking a panel/group to an outer layout edge. */
+const LAYOUT_EDGE_SIZE = 0.25;
+
+/** Wraps the whole layout root in an extra split with `inserted` on one side. */
+function wrapRootAtEdge(
+  root: DockNode,
+  inserted: DockNode,
+  mode: DockDropMode,
+  idSeed: number,
+): DockNode | null {
+  const axis = axisForMode(mode);
+  if (!axis) {
+    return null;
+  }
+  const before = isBefore(mode);
+  const children = before ? [inserted, root] : [root, inserted];
+  const sizes = before
+    ? [LAYOUT_EDGE_SIZE, 1 - LAYOUT_EDGE_SIZE]
+    : [1 - LAYOUT_EDGE_SIZE, LAYOUT_EDGE_SIZE];
+  return normalizeNode({
+    kind: 'split',
+    id: makeId('split', idSeed),
+    axis,
+    children,
+    sizes,
+  });
+}
+
+/**
+ * Docks a single panel to an outer edge of the layout, spanning the full
+ * height (left/right) or full width (top/bottom).
+ */
+export function dockPanelToLayoutEdge(
+  layout: LayoutModel,
+  panelId: PanelId,
+  mode: DockDropMode,
+  idSeed = 1,
+): LayoutModel {
+  if (panelId === BASE_PANEL_ID || mode === 'tab') {
+    return layout;
+  }
+  const withoutPanel = removePanelFromNode(layout.root, panelId);
+  if (!withoutPanel) {
+    return layout;
+  }
+  const wrapped = wrapRootAtEdge(withoutPanel, panelNode(panelId), mode, idSeed);
+  if (!wrapped) {
+    return layout;
+  }
+  const next = cloneLayout(layout);
+  next.root = wrapped;
+  next.floatingPanels = next.floatingPanels
+    .map((f) => ({ ...f, panelIds: f.panelIds.filter((id) => id !== panelId) }))
+    .filter((f) => f.panelIds.length > 0);
+  next.panelState = setPanelOpenState(next.panelState, panelId, true);
+  next.focusedPanelId = panelId;
+  return normalizeLayout(next).layout;
+}
+
+/** Docks a whole tab group to an outer edge of the layout. */
+export function dockTabGroupToLayoutEdge(
+  layout: LayoutModel,
+  groupId: string,
+  mode: DockDropMode,
+  idSeed = 1,
+): LayoutModel {
+  if (mode === 'tab') {
+    return layout;
+  }
+  const group = findTabGroupById(layout.root, groupId);
+  if (!group) {
+    return layout;
+  }
+  const withoutGroup = removeNodeById(layout.root, groupId);
+  if (!withoutGroup) {
+    return layout;
+  }
+  const movedNode: DockTabGroupNode = {
+    kind: 'tab-group',
+    id: group.id,
+    tabs: group.tabs.slice(),
+    activeTabId: group.activeTabId,
+  };
+  const wrapped = wrapRootAtEdge(withoutGroup, movedNode, mode, idSeed);
+  if (!wrapped) {
+    return layout;
+  }
+  const next = cloneLayout(layout);
+  next.root = wrapped;
+  next.focusedPanelId = group.activeTabId;
+  return normalizeLayout(next).layout;
+}
+
+/**
+ * Undocks every tab of a group into a single floating panel. Used when a group
+ * is dropped without a valid anchor.
+ */
+export function undockTabGroup(
+  layout: LayoutModel,
+  groupId: string,
+  bounds: FloatingPanelState['bounds'],
+  idSeed = 1,
+): LayoutModel {
+  const group = findTabGroupById(layout.root, groupId);
+  if (!group) {
+    return layout;
+  }
+  const panelIds = group.tabs.filter((id) => id !== BASE_PANEL_ID && canPanelFloat(id));
+  if (panelIds.length === 0) {
+    return layout;
+  }
+  const withoutGroup = removeNodeById(layout.root, groupId);
+  if (!withoutGroup) {
+    return layout;
+  }
+  const activePanelId = panelIds.includes(group.activeTabId) ? group.activeTabId : panelIds[0];
+  const next = cloneLayout(layout);
+  next.root = withoutGroup;
+  next.floatingPanels = next.floatingPanels.filter(
+    (f) => !f.panelIds.some((id) => panelIds.includes(id)),
+  );
+  next.floatingPanels.push({
+    id: makeId('float', idSeed),
+    panelIds,
+    activePanelId,
+    bounds,
+    zIndex: 1,
+  });
+  for (const id of panelIds) {
+    next.panelState = setPanelOpenState(next.panelState, id, true);
+  }
+  next.focusedPanelId = activePanelId;
+  return normalizeLayout(next).layout;
+}
+
 export function resizeSplit(layout: LayoutModel, splitId: string, sizes: number[]): LayoutModel {
   const next = cloneLayout(layout);
   const update = (node: DockNode): DockNode => {
@@ -826,6 +1250,45 @@ export function normalizeLayout(layout: LayoutModel): OperationResult {
 export function resetLayout(): LayoutModel {
   return createDefaultLayout();
 }
+
+/**
+ * Compact, human-readable summary of a dock layout tree for debug logging.
+ * Format: splitH(id)[a=0.50,b=0.50] / tab(id)<a|*b|c> / panel(id)
+ */
+export function formatLayoutNode(node: DockNode): string {
+  if (isPanel(node)) {
+    return node.panelId;
+  }
+  if (isTabGroup(node)) {
+    const tabs = node.tabs
+      .map((tabId) => (tabId === node.activeTabId ? `*${tabId}` : tabId))
+      .join('|');
+    return `tab(${node.id})<${tabs}>`;
+  }
+  const axis = node.axis === 'horizontal' ? 'H' : 'V';
+  const children = node.children
+    .map((child, index) => {
+      const size = node.sizes[index];
+      const ratio = typeof size === 'number' && Number.isFinite(size) ? size.toFixed(2) : '?';
+      return `${formatLayoutNode(child)}@${ratio}`;
+    })
+    .join(', ');
+  return `split${axis}(${node.id})[${children}]`;
+}
+
+/** Compact one-line summary of the full layout model for debug logging. */
+export function formatLayoutSummary(layout: LayoutModel): string {
+  const root = formatLayoutNode(layout.root);
+  const floats =
+    layout.floatingPanels.length > 0
+      ? ` floats=[${layout.floatingPanels
+          .map((fp) => `${fp.id}:${fp.activePanelId}<${fp.panelIds.join('|')}>`)
+          .join(', ')}]`
+      : '';
+  const focused = layout.focusedPanelId ? ` focused=${layout.focusedPanelId}` : '';
+  return `root=${root}${floats}${focused}`;
+}
+
 export function reorderTab(
   layout: LayoutModel,
   groupId: string,
