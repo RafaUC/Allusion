@@ -2,16 +2,16 @@
 #file-editors-panel {
   .floating-panel[data-docked='false'] {
     transform: translate(
-      calc(50vw + var(--window-splitter-primary-size, 0) * 0.5 - 50%), 
+      calc(50vw + var(--dock-splitter-primary-size, var(--window-splitter-primary-size, 0)) * 0.5 - 50%), 
       calc(var(--toolbar-height) + 1rem)
     );
 
     .horizontal-measure-inline-hidden {
-      max-width: calc((100vw - var(--window-splitter-primary-size, 0)) * 0.8);
+      max-width: calc((100vw - var(--dock-splitter-primary-size, var(--window-splitter-primary-size, 0))) * 0.8);
     }
   }
   .horizontal-measure-inline-hidden {
-    max-width: var(--window-splitter-primary-size, 0);
+    max-width: var(--dock-splitter-primary-size, var(--window-splitter-primary-size, 0));
     transition: all 0.5s ease;
   }
 

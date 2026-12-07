@@ -5,9 +5,26 @@ import {
   dockPanel,
   normalizeLayout,
   openPanelInLayout,
+  reorderTab,
   resizeSplit,
   undockPanel,
 } from '../src/frontend/layout/tree';
+import type { DockNode, DockTabGroupNode } from '../src/frontend/layout/types';
+
+function findTabGroup(node: DockNode): DockTabGroupNode | undefined {
+  if (node.kind === 'tab-group') {
+    return node;
+  }
+  if (node.kind === 'split') {
+    for (const child of node.children) {
+      const group = findTabGroup(child);
+      if (group) {
+        return group;
+      }
+    }
+  }
+  return undefined;
+}
 
 describe('layout tree (pure)', () => {
   test('default layout contains base content and registered panels', () => {
@@ -48,6 +65,30 @@ describe('layout tree (pure)', () => {
     const sum = root.sizes.reduce((a, b) => a + b, 0);
     expect(sum).toBeCloseTo(1, 5);
     expect(root.sizes[1]).toBeGreaterThan(root.sizes[0]);
+  });
+
+  test('tab groups activate and reorder tabs without joining base content', () => {
+    let layout = createDefaultLayout();
+    layout = dockPanel(layout, 'tags', 'locations', 'tab', 42);
+    const group = findTabGroup(layout.root);
+    expect(group).toBeDefined();
+    expect(group?.tabs).toEqual(['locations', 'tags']);
+    expect(group?.activeTabId).toBe('tags');
+    expect(group?.tabs).not.toContain('content');
+
+    if (!group) {
+      throw new Error('expected tab group');
+    }
+    layout = reorderTab(layout, group.id, 'tags', 0);
+    expect(findTabGroup(layout.root)?.tabs).toEqual(['tags', 'locations']);
+    expect(findTabGroup(layout.root)?.activeTabId).toBe('tags');
+  });
+
+  test('base content cannot join a tab group', () => {
+    const layout = createDefaultLayout();
+    const grouped = dockPanel(layout, 'content', 'locations', 'tab', 7);
+    expect(findTabGroup(grouped.root)).toBeUndefined();
+    expect(containsPanel(grouped.root, 'content')).toBe(true);
   });
 
   test('openPanel restores a closed panel', () => {

@@ -12,6 +12,7 @@ import {
   movePanel as movePanelInLayout,
   normalizeLayout,
   openPanelInLayout,
+  reorderTab as reorderTabInLayout,
   resizeSplit as resizeSplitInLayout,
   togglePanelInLayout,
   undockPanel as undockPanelInLayout,
@@ -34,39 +35,15 @@ export const LAYOUT_STORAGE_KEY = 'layout';
 export default class LayoutStore {
   private readonly rootStore: RootStore;
 
-  layout: LayoutModel = createDefaultLayout();
-  activeDragSession: DockDragSession | null = null;
-  hoveredAnchor: DockAnchorTarget | null = null;
+  @observable.ref layout: LayoutModel = createDefaultLayout();
+  @observable.ref activeDragSession: DockDragSession | null = null;
+  @observable.ref hoveredAnchor: DockAnchorTarget | null = null;
   /** Monotonic seed for generated ids inside pure operations. */
   private idSeed = 1;
 
   constructor(rootStore: RootStore) {
     this.rootStore = rootStore;
-    makeObservable(this, {
-      layout: observable.ref,
-      activeDragSession: observable.ref,
-      hoveredAnchor: observable.ref,
-      setLayout: action.bound,
-      dockPanel: action.bound,
-      undockPanel: action.bound,
-      movePanel: action.bound,
-      resizeSplit: action.bound,
-      activateTab: action.bound,
-      closeTab: action.bound,
-      focusPanel: action.bound,
-      resetLayout: action.bound,
-      openPanel: action.bound,
-      closePanel: action.bound,
-      togglePanel: action.bound,
-      setPanelOpen: action.bound,
-      setPanelsOpen: action.bound,
-      openAllPanels: action.bound,
-      resetPanelVisibility: action.bound,
-      startDragSession: action.bound,
-      setHoveredAnchor: action.bound,
-      clearDragSession: action.bound,
-      recoverPersistentPreferences: action.bound,
-    });
+    makeObservable(this);
   }
 
   private nextIdSeed(): number {
@@ -96,6 +73,10 @@ export default class LayoutStore {
 
   @action.bound activateTab(groupId: string, panelId: PanelId): void {
     this.setLayout(activateTabInLayout(this.layout, groupId, panelId));
+  }
+
+  @action.bound reorderTab(groupId: string, panelId: PanelId, targetIndex: number): void {
+    this.setLayout(reorderTabInLayout(this.layout, groupId, panelId, targetIndex));
   }
 
   @action.bound closeTab(panelId: PanelId): void {

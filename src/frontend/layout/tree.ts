@@ -826,3 +826,32 @@ export function normalizeLayout(layout: LayoutModel): OperationResult {
 export function resetLayout(): LayoutModel {
   return createDefaultLayout();
 }
+export function reorderTab(
+  layout: LayoutModel,
+  groupId: string,
+  panelId: PanelId,
+  targetIndex: number,
+): LayoutModel {
+  if (panelId === BASE_PANEL_ID) {
+    return layout;
+  }
+  const next = cloneLayout(layout);
+  let changed = false;
+  const update = (node: DockNode): DockNode => {
+    if (isTabGroup(node) && node.id === groupId && node.tabs.includes(panelId)) {
+      const tabs = node.tabs.filter((id) => id !== panelId);
+      const index = Math.max(0, Math.min(tabs.length, Math.round(targetIndex)));
+      tabs.splice(index, 0, panelId);
+      if (tabs.join('|') !== node.tabs.join('|')) {
+        changed = true;
+      }
+      return { ...node, tabs };
+    }
+    if (isSplit(node)) {
+      return { ...node, children: node.children.map(update) };
+    }
+    return node;
+  };
+  next.root = update(next.root);
+  return changed ? normalizeLayout(next).layout : layout;
+}
