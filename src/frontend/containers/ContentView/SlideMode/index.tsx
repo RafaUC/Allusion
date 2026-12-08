@@ -14,14 +14,33 @@ import Inspector from '../../Inspector';
 import { CommandDispatcher } from '../Commands';
 import ZoomPan, { CONTAINER_DEFAULT_STYLE, SlideTransform } from '../SlideMode/ZoomPan';
 import { ContentRect } from '../utils';
+import { getContentWidth } from '../geometry';
 import { Vec2, createDimension, createTransform } from './utils';
 
-const SlideMode = observer(({ contentRect }: { contentRect: ContentRect }) => {
+interface SlideModeProps {
+  contentRect: ContentRect;
+  dockMode?: boolean;
+}
+
+const SlideMode = observer(({ contentRect, dockMode = false }: SlideModeProps) => {
   const { uiStore } = useStore();
   const isInspectorOpen = uiStore.isSlideInspectorOpen;
   const inspectorWidth = uiStore.slideInspectorWidth;
-  const contentWidth = contentRect.width - (isInspectorOpen ? inspectorWidth : 0);
+  const contentWidth = getContentWidth(
+    contentRect.width,
+    inspectorWidth,
+    isInspectorOpen,
+    dockMode,
+  );
   const contentHeight = contentRect.height;
+
+  if (dockMode) {
+    return (
+      <div id="slide-mode" className={`split ${uiStore.isSlideMode ? 'fade-in' : 'fade-out'}`}>
+        <SlideView width={contentWidth} height={contentHeight} />
+      </div>
+    );
+  }
 
   return (
     <Split

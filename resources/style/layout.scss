@@ -28,9 +28,17 @@ body {
 //   --window-titlebar-height: 0;
 // }
 
-#window-splitter {
+.app-workspace {
   position: absolute;
   top: var(--window-titlebar-height);
+  bottom: 0;
+  left: 0;
+  right: 0;
+}
+
+#window-splitter {
+  position: absolute;
+  top: var(--toolbar-height);
   bottom: 0;
   left: 0;
   right: 0;
@@ -71,6 +79,11 @@ body {
   right: 0;
   bottom: 0;
   background: var(--background-color);
+}
+
+// The main toolbar sits above the splitter; the preview keeps its own toolbar offset.
+#main > #content-view {
+  top: 0;
 }
 
 // Main window layout definition

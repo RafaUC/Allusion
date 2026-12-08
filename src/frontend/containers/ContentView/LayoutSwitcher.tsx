@@ -15,12 +15,14 @@ import { ContentRect } from './utils';
 import { clamp } from 'common/core';
 import { Split } from 'widgets/split';
 import Inspector from '../Inspector';
+import { getContentWidth } from './geometry';
 
 interface LayoutProps {
   contentRect: ContentRect;
+  dockMode?: boolean;
 }
 
-const Layout = ({ contentRect }: LayoutProps) => {
+const Layout = ({ contentRect, dockMode = false }: LayoutProps) => {
   const { fileStore, uiStore } = useStore();
 
   // Todo: Select by dragging a rectangle shape
@@ -144,7 +146,12 @@ const Layout = ({ contentRect }: LayoutProps) => {
   }
 
   const { overviewInspectorWidth, isOverviewInspectorOpen } = uiStore;
-  const contentWidth = contentRect.width - (isOverviewInspectorOpen ? overviewInspectorWidth : 0);
+  const contentWidth = getContentWidth(
+    contentRect.width,
+    overviewInspectorWidth,
+    isOverviewInspectorOpen,
+    dockMode,
+  );
   const contentHeight = contentRect.height;
 
   let overviewElem: React.ReactNode = undefined;
@@ -173,7 +180,11 @@ const Layout = ({ contentRect }: LayoutProps) => {
       overviewElem = <>{'unknown view method'}</>;
   }
 
-  const overviewElemWithInspector = (
+  const overviewContainer = dockMode ? (
+    <div id="overview-inspector-splitter" className="split">
+      {overviewElem}
+    </div>
+  ) : (
     <Split
       id="overview-inspector-splitter"
       primary={<Inspector />}
@@ -188,8 +199,10 @@ const Layout = ({ contentRect }: LayoutProps) => {
 
   return (
     <>
-      {overviewElemWithInspector}
-      {delayedSlideMode && uiStore.firstFileInView && <SlideMode contentRect={contentRect} />}
+      {overviewContainer}
+      {delayedSlideMode && uiStore.firstFileInView && (
+        <SlideMode contentRect={contentRect} dockMode={dockMode} />
+      )}
     </>
   );
 };

@@ -62,21 +62,25 @@ const Main = () => {
   return (
     <ContextMenuLayer>
       <TagDnDProvider value={data.current}>
-        <Split
-          id="window-splitter"
-          primary={<Outliner />}
-          secondary={
-            <main id="main" onKeyDown={handleShortcuts}>
-              <AppToolbar />
-              <ContentView />
-            </main>
-          }
-          axis="vertical"
-          align="left"
-          splitPoint={uiStore.outlinerWidth}
-          isExpanded={uiStore.isOutlinerOpen}
-          onMove={uiStore.moveOutlinerSplitter}
-        />
+        <div className="app-workspace">
+          <div onKeyDown={handleShortcuts}>
+            <AppToolbar />
+          </div>
+          <Split
+            id="window-splitter"
+            primary={<Outliner />}
+            secondary={
+              <main id="main" onKeyDown={handleShortcuts}>
+                <ContentView />
+              </main>
+            }
+            axis="vertical"
+            align="left"
+            splitPoint={uiStore.outlinerWidth}
+            isExpanded={uiStore.isOutlinerOpen}
+            onMove={uiStore.moveOutlinerSplitter}
+          />
+        </div>
       </TagDnDProvider>
     </ContextMenuLayer>
   );
