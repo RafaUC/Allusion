@@ -12,7 +12,10 @@ export type AnchorKind = DockDropMode;
 export const LAYOUT_ROOT_CONTAINER_ID = '__layout_root__';
 
 /** Only the outer strip of the dock root activates the layout-edge anchors. */
-const LAYOUT_EDGE_BAND_PX = 16;
+const LAYOUT_EDGE_BAND_PX = 14;
+
+/** Inside a tab strip, only this outermost strip of the root edge wins over tab slots. */
+const LAYOUT_EDGE_OVER_TABS_BAND_PX = 5;
 
 /**
  * The base/root panel cannot host tabs and its center is the "float" zone.
@@ -121,13 +124,16 @@ export function resolveDropAnchor(
 
   // Layout-edge anchors: only the outer band of the dock root, so a drop there
   // wraps the whole layout (full-width/full-height side panel). They win over
-  // tab strips/panels because they are the intentional "outer border" gesture.
+  // panels, but over a tab strip only in the very outermost pixels so tab
+  // insertion near the edges stays usable.
+  const overTabStrip = candidates.some((t) => t.tabRects && pointInRect(x, y, t.rect));
+  const edgeBand = overTabStrip ? LAYOUT_EDGE_OVER_TABS_BAND_PX : LAYOUT_EDGE_BAND_PX;
   for (const c of candidates) {
     if (c.kind !== 'layout' || !pointInRect(x, y, c.rect)) {
       continue;
     }
     const edge = nearestEdge(x, y, c.rect);
-    if (edge.distance <= LAYOUT_EDGE_BAND_PX) {
+    if (edge.distance <= edgeBand) {
       return { containerId: LAYOUT_ROOT_CONTAINER_ID, mode: edge.mode, rect: c.rect };
     }
   }

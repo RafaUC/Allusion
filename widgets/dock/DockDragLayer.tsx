@@ -1,7 +1,6 @@
 import React from 'react';
 import { LAYOUT_ROOT_CONTAINER_ID, type AnchorHit } from '../../src/frontend/layout/anchors';
 import { splitSpecForMode } from '../../src/frontend/layout/geometry';
-import { DockAnchorOverlay } from './DockAnchorOverlay';
 
 interface DockDragLayerProps {
   anchor: AnchorHit | null;
@@ -9,8 +8,8 @@ interface DockDragLayerProps {
   label: string | null;
 }
 
-/** Ratio of the preview occupied by a layout-edge drop (matches tree.ts). */
-const LAYOUT_EDGE_PREVIEW_RATIO = 0.25;
+/** Thickness in px of the preview strip shown for a layout-edge drop. */
+const LAYOUT_EDGE_PREVIEW_PX = 28;
 
 /**
  * Returns the drop preview rectangle for the current anchor.
@@ -23,35 +22,33 @@ function getPreviewRect(anchor: AnchorHit): {
   height: number;
 } {
   const rect = anchor.rect;
-  const ratio = anchor.containerId === LAYOUT_ROOT_CONTAINER_ID ? LAYOUT_EDGE_PREVIEW_RATIO : 0.5;
+  const isLayoutEdge = anchor.containerId === LAYOUT_ROOT_CONTAINER_ID;
   const spec = splitSpecForMode(anchor.mode);
   if (!spec) {
     // Tab (and unknown) modes highlight the whole container.
     return rect;
   }
   if (spec.axis === 'horizontal') {
-    return spec.before
-      ? { left: rect.left, top: rect.top, width: rect.width * ratio, height: rect.height }
-      : {
-          left: rect.left + rect.width * (1 - ratio),
-          top: rect.top,
-          width: rect.width * ratio,
-          height: rect.height,
-        };
+    const width = isLayoutEdge ? LAYOUT_EDGE_PREVIEW_PX : rect.width * 0.5;
+    return {
+      left: spec.before ? rect.left : rect.left + rect.width - width,
+      top: rect.top,
+      width,
+      height: rect.height,
+    };
   }
-  return spec.before
-    ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height * ratio }
-    : {
-        left: rect.left,
-        top: rect.top + rect.height * (1 - ratio),
-        width: rect.width,
-        height: rect.height * ratio,
-      };
+  const height = isLayoutEdge ? LAYOUT_EDGE_PREVIEW_PX : rect.height * 0.5;
+  return {
+    left: rect.left,
+    top: spec.before ? rect.top : rect.top + rect.height - height,
+    width: rect.width,
+    height,
+  };
 }
 
 /**
  * Visual overlay shown while a dock panel/group drag is active.
- * It renders the candidate anchors, drop preview and a small pointer label.
+ * It renders the drop preview and a small pointer label.
  * Tab-strip hits render their own insertion indicator inside the strip, so the
  * overlay only shows the pointer label for them.
  */
@@ -67,7 +64,6 @@ export const DockDragLayer = React.memo(({ anchor, dragPos, label }: DockDragLay
   return (
     <div className="dock-drag-layer" aria-hidden="true">
       {previewStyle && <div className="dock-drop-preview" style={previewStyle} />}
-      {anchor && !isTabSlot && <DockAnchorOverlay anchor={anchor} />}
       <div className="dock-drag-preview" style={dragPreviewStyle}>
         {label}
       </div>

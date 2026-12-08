@@ -348,49 +348,6 @@
   border-radius: 4px;
 }
 
-.dock-anchor-overlay {
-  position: fixed;
-  pointer-events: none;
-}
-
-.dock-anchor {
-  position: absolute;
-  width: 20px;
-  height: 20px;
-  background: var(--shade3);
-  border: 1px solid var(--shade4);
-  border-radius: 3px;
-  transform: translate(-50%, -50%);
-}
-.dock-anchor.is-active {
-  background: var(--background-color-selected);
-  border-color: var(--accent-color);
-}
-.dock-anchor--center {
-  left: 50%;
-  top: 50%;
-  width: 28px;
-  height: 28px;
-}
-.dock-anchor--left {
-  left: 20px;
-  top: 50%;
-}
-.dock-anchor--right {
-  right: 0;
-  top: 50%;
-  transform: translate(50%, -50%);
-}
-.dock-anchor--top {
-  left: 50%;
-  top: 20px;
-}
-.dock-anchor--bottom {
-  left: 50%;
-  bottom: 0;
-  transform: translate(-50%, 50%);
-}
-
 .dock-drag-preview {
   position: fixed;
   padding: 0.25rem 0.5rem;
