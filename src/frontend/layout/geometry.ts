@@ -1,8 +1,33 @@
+import type { DockAxis, DockDropMode } from './types';
+
 export interface Rect {
   left: number;
   top: number;
   width: number;
   height: number;
+}
+
+/** How a split drop mode divides a container: split axis and side. */
+export interface SplitSpec {
+  axis: DockAxis;
+  /** True when the inserted node is placed before the existing content. */
+  before: boolean;
+}
+
+/** Maps a split drop mode to its axis/side. `tab` and unknown modes yield null. */
+export function splitSpecForMode(mode: DockDropMode): SplitSpec | null {
+  switch (mode) {
+    case 'split-left':
+      return { axis: 'horizontal', before: true };
+    case 'split-right':
+      return { axis: 'horizontal', before: false };
+    case 'split-top':
+      return { axis: 'vertical', before: true };
+    case 'split-bottom':
+      return { axis: 'vertical', before: false };
+    default:
+      return null;
+  }
 }
 
 export function clamp(value: number, min: number, max: number): number {

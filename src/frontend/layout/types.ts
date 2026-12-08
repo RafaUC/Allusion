@@ -147,6 +147,19 @@ export interface DockAnchorTarget {
   tabIndex?: number;
 }
 
+/** Diagnostic produced by layout normalization/validation. */
+export interface LayoutIssue {
+  level: 'error' | 'warning';
+  message: string;
+}
+
+/** Result of a layout-normalizing operation. */
+export interface OperationResult {
+  layout: LayoutModel;
+  issues: LayoutIssue[];
+  changed: boolean;
+}
+
 /** Persisted payload wrapper stored in localStorage. */
 export interface LayoutPersistencePayload {
   version: typeof LAYOUT_SCHEMA_VERSION;

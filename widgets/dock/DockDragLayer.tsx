@@ -1,5 +1,6 @@
 import React from 'react';
 import { LAYOUT_ROOT_CONTAINER_ID, type AnchorHit } from '../../src/frontend/layout/anchors';
+import { splitSpecForMode } from '../../src/frontend/layout/geometry';
 import { DockAnchorOverlay } from './DockAnchorOverlay';
 
 interface DockDragLayerProps {
@@ -23,29 +24,29 @@ function getPreviewRect(anchor: AnchorHit): {
 } {
   const rect = anchor.rect;
   const ratio = anchor.containerId === LAYOUT_ROOT_CONTAINER_ID ? LAYOUT_EDGE_PREVIEW_RATIO : 0.5;
-  switch (anchor.mode) {
-    case 'split-left':
-      return { left: rect.left, top: rect.top, width: rect.width * ratio, height: rect.height };
-    case 'split-right':
-      return {
-        left: rect.left + rect.width * (1 - ratio),
-        top: rect.top,
-        width: rect.width * ratio,
-        height: rect.height,
-      };
-    case 'split-top':
-      return { left: rect.left, top: rect.top, width: rect.width, height: rect.height * ratio };
-    case 'split-bottom':
-      return {
+  const spec = splitSpecForMode(anchor.mode);
+  if (!spec) {
+    // Tab (and unknown) modes highlight the whole container.
+    return rect;
+  }
+  if (spec.axis === 'horizontal') {
+    return spec.before
+      ? { left: rect.left, top: rect.top, width: rect.width * ratio, height: rect.height }
+      : {
+          left: rect.left + rect.width * (1 - ratio),
+          top: rect.top,
+          width: rect.width * ratio,
+          height: rect.height,
+        };
+  }
+  return spec.before
+    ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height * ratio }
+    : {
         left: rect.left,
         top: rect.top + rect.height * (1 - ratio),
         width: rect.width,
         height: rect.height * ratio,
       };
-    case 'tab':
-    default:
-      return rect;
-  }
 }
 
 /**
