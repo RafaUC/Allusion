@@ -69,9 +69,16 @@ export default class LayoutStore {
     reason: string,
     nextLayout: LayoutModel,
     meta?: Record<string, unknown>,
+    options?: { normalize?: boolean },
   ): void {
+    const { normalize = true } = options ?? {};
     const before = this.summarizeLayout(this.layout);
-    const normalized = normalizeLayout(nextLayout);
+    // Ops that already return fully normalized, valid layouts (resizeSplit)
+    // skip the normalization pass: it deep-clones and serializes the tree on
+    // every call, and this is the continuous resize-drag hot path.
+    const normalized = normalize
+      ? normalizeLayout(nextLayout)
+      : { layout: nextLayout, issues: [] as never[] };
     const after = this.summarizeLayout(normalized.layout);
     const changed = before !== after;
 
@@ -126,10 +133,17 @@ export default class LayoutStore {
   }
 
   @action.bound resizeSplit(splitId: string, sizes: number[]): void {
-    this.applyLayout('resizeSplit', resizeSplitInLayout(this.layout, splitId, sizes), {
-      splitId,
-      sizes,
-    });
+    this.applyLayout(
+      'resizeSplit',
+      resizeSplitInLayout(this.layout, splitId, sizes),
+      {
+        splitId,
+        sizes,
+      },
+      // resizeSplit normalizes its own sizes; normalization would only deep-
+      // clone and re-serialize the tree on every step of a resize drag.
+      { normalize: false },
+    );
   }
 
   @action.bound setCollapsed(target: DockCollapseTarget, collapsed: boolean): void {

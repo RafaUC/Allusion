@@ -21,6 +21,9 @@
 
 .dock-split {
   display: flex;
+  // A positioned frame so the split's collapse overlay and its highlight
+  // (`::after`) can cover the whole split.
+  position: relative;
   width: 100%;
   height: 100%;
   min-width: 0;
@@ -47,6 +50,9 @@
   height: 100%;
   min-width: 0;
   min-height: 0;
+  // A positioned frame so the group's highlight overlay (`::after`) can cover
+  // the tab bar and the content as one unit.
+  position: relative;
   background: var(--background-color);
   // Same panel border style as the rest of the app (`[data-docked='true']`
   // floating panels and panel headers use a 1px --border-color outline).
@@ -77,6 +83,13 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  align-self: stretch;
+  width: var(--dock-action-size);
+  min-width: var(--dock-action-size);
+  min-height: 0;
+  height: 100%;
+  padding: 0;
+  line-height: 1;
   border: 0;
   border-radius: 0.125rem;
   background: transparent;
@@ -414,10 +427,6 @@
 // A collapsed pane keeps a fixed thickness along its parent split axis:
 // side-by-side splits leave a thin vertical rail, stacked splits leave a thin
 // horizontal bar. Content stays mounted (hidden) so panel state survives.
-.dock-split {
-  position: relative;
-}
-
 .dock-split__pane--collapsed {
   flex: 0 0 auto;
 }
@@ -489,16 +498,6 @@
   width: 0.9rem;
 }
 
-.dock-tab__close {
-  align-self: stretch;
-  width: var(--dock-action-size);
-  min-width: var(--dock-action-size);
-  min-height: 0;
-  height: 100%;
-  padding: 0;
-  line-height: 1;
-}
-
 .dock-tab__close .custom-icon {
   width: 0.9rem;
   height: 0.9rem;
@@ -510,18 +509,15 @@
 }
 
 // An invisible overlay owns the split's top-right corner. Only the control
-// accepts pointer events, so the panel handle underneath keeps working.
+// accepts pointer events, so the panel handle underneath keeps working. The
+// overlay uses the same 1.5rem action row as panel headers and tab strips, so
+// every collapse control in a shared toolbar stays on one baseline; only its
+// width is narrowed (see `--dock-action-size`).
 .dock-split__header {
   position: absolute;
   inset: 0;
   z-index: 5;
   pointer-events: none;
-}
-
-// The header overlay uses the same 1.5rem action row as panel headers and tab
-// strips, so every collapse control in a shared toolbar stays on one baseline.
-// Only its width is narrowed (see `--dock-action-size`).
-.dock-split__header {
   align-items: flex-start;
   justify-content: flex-end;
 }
@@ -558,12 +554,6 @@
   top: 0;
   right: 0.125rem;
   background-color: var(--background-color-alt);
-}
-
-// Tab groups own a positioned frame so their highlight overlay can cover the
-// tab bar and the content as one unit.
-.dock-tab-group {
-  position: relative;
 }
 
 // Highlight the node a collapse control will act on. The tint is painted above
