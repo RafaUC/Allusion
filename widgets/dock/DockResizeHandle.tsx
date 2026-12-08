@@ -1,5 +1,7 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback } from 'react';
 import type { DockAxis } from '../../src/frontend/layout/types';
+import { usePointerGesture, type PointerGestureState } from './usePointerGesture';
+import { cx } from 'widgets/utility';
 
 interface DockResizeHandleProps {
   axis: DockAxis;
@@ -11,23 +13,24 @@ interface DockResizeHandleProps {
   onResizeEnd?: () => void;
 }
 
-interface ResizeDragState {
-  pointerId: number;
+/** Drag bookkeeping: pointer axis start position and the last emitted delta. */
+interface ResizeDragState extends PointerGestureState {
   start: number;
   lastDelta: number;
 }
+
+/** Keyboard resize step, in px. */
+const KEYBOARD_STEP = 16;
 
 /**
  * Drag handle between split panes.
  * Pointer drags emit a cumulative pixel delta from the drag start so the split
  * tracks the cursor exactly (no incremental drift across renders). Keyboard
- * arrows resize in fixed steps.
+ * arrows resize in fixed steps. The gesture lifecycle (capture, missed-up
+ * recovery, blur/lost-capture teardown) lives in `usePointerGesture`.
  */
 export const DockResizeHandle = React.memo(
   ({ axis, onResize, onResizeStart, onResizeEnd }: DockResizeHandleProps) => {
-    const dragRef = useRef<ResizeDragState | null>(null);
-    const [isActive, setIsActive] = useState(false);
-
     const getAxisPosition = useCallback(
       (clientX: number, clientY: number): number => {
         return axis === 'horizontal' ? clientX : clientY;
@@ -35,100 +38,54 @@ export const DockResizeHandle = React.memo(
       [axis],
     );
 
+    const { start, isActive } = usePointerGesture<ResizeDragState>({
+      onActivate: useCallback(() => {
+        onResizeStart?.();
+      }, [onResizeStart]),
+      onMove: useCallback(
+        (state: ResizeDragState, event: PointerEvent) => {
+          const delta = getAxisPosition(event.clientX, event.clientY) - state.start;
+          if (delta === state.lastDelta) {
+            return;
+          }
+          state.lastDelta = delta;
+          onResize(delta);
+        },
+        [getAxisPosition, onResize],
+      ),
+      onEnd: useCallback(() => {
+        onResizeEnd?.();
+      }, [onResizeEnd]),
+    });
+
     const handlePointerDown = useCallback(
       (event: React.PointerEvent<HTMLDivElement>) => {
         if (event.button !== 0) {
           return;
         }
         event.preventDefault();
-        event.currentTarget.setPointerCapture(event.pointerId);
-        dragRef.current = {
+        start(event, {
           pointerId: event.pointerId,
           start: getAxisPosition(event.clientX, event.clientY),
           lastDelta: 0,
-        };
-        setIsActive(true);
-        onResizeStart?.();
+        });
       },
-      [getAxisPosition, onResizeStart],
-    );
-
-    const handlePointerMove = useCallback(
-      (event: React.PointerEvent<HTMLDivElement>) => {
-        const drag = dragRef.current;
-        if (!drag || drag.pointerId !== event.pointerId) {
-          return;
-        }
-        // Missed pointerup (window blur / released outside): end the gesture.
-        if (event.buttons === 0) {
-          dragRef.current = null;
-          setIsActive(false);
-          onResizeEnd?.();
-          return;
-        }
-        const delta = getAxisPosition(event.clientX, event.clientY) - drag.start;
-        if (delta === drag.lastDelta) {
-          return;
-        }
-        drag.lastDelta = delta;
-        onResize(delta);
-      },
-      [getAxisPosition, onResize, onResizeEnd],
-    );
-
-    const handlePointerEnd = useCallback(
-      (event: React.PointerEvent<HTMLDivElement>) => {
-        if (dragRef.current?.pointerId === event.pointerId) {
-          dragRef.current = null;
-          setIsActive(false);
-          onResizeEnd?.();
-        }
-      },
-      [onResizeEnd],
-    );
-
-    const handleLostPointerCapture = useCallback(
-      (event: React.PointerEvent<HTMLDivElement>) => {
-        // Capture can be lost without a pointerup (window blur, element
-        // removal). Do not leave the handle stuck in its active state.
-        if (dragRef.current?.pointerId === event.pointerId) {
-          dragRef.current = null;
-          setIsActive(false);
-          onResizeEnd?.();
-        }
-      },
-      [onResizeEnd],
+      [getAxisPosition, start],
     );
 
     const handleKeyDown = useCallback(
       (event: React.KeyboardEvent<HTMLDivElement>) => {
-        const step = 16;
         if (axis === 'horizontal' && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
           event.preventDefault();
-          onResize(event.key === 'ArrowRight' ? step : -step);
+          onResize(event.key === 'ArrowRight' ? KEYBOARD_STEP : -KEYBOARD_STEP);
         }
         if (axis === 'vertical' && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
           event.preventDefault();
-          onResize(event.key === 'ArrowDown' ? step : -step);
+          onResize(event.key === 'ArrowDown' ? KEYBOARD_STEP : -KEYBOARD_STEP);
         }
       },
       [axis, onResize],
     );
-
-    useEffect(() => {
-      const handleWindowBlur = () => {
-        if (dragRef.current) {
-          dragRef.current = null;
-          setIsActive(false);
-          onResizeEnd?.();
-        }
-      };
-      window.addEventListener('blur', handleWindowBlur);
-      return () => {
-        window.removeEventListener('blur', handleWindowBlur);
-        dragRef.current = null;
-      };
-    }, [onResizeEnd]);
 
     // Match the app's existing split separator semantics: aria-orientation is the
     // separator's orientation (perpendicular to the split axis).
@@ -136,17 +93,11 @@ export const DockResizeHandle = React.memo(
 
     return (
       <div
-        className={['dock-resize-handle', `dock-resize-handle--${axis}`, isActive ? 'active' : '']
-          .filter(Boolean)
-          .join(' ')}
+        className={cx('dock-resize-handle', `dock-resize-handle--${axis}`, isActive && 'active')}
         role="separator"
         aria-orientation={ariaOrientation}
         tabIndex={0}
         onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerEnd}
-        onPointerCancel={handlePointerEnd}
-        onLostPointerCapture={handleLostPointerCapture}
         onKeyDown={handleKeyDown}
         data-dock-resize-handle
       />

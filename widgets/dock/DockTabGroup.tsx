@@ -1,8 +1,10 @@
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { useCallback, useRef } from 'react';
 import type { DockTabGroupNode } from '../../src/frontend/layout/types';
 import { isBasePanel, PANEL_CAPABILITIES } from '../../src/frontend/layout/panelIds';
 import { useDockRenderContext } from './DockRoot';
+import { useDockAnchorCandidate } from './useObservedSync';
 import { DockTabs } from './DockTabs';
+import { cx } from 'widgets/utility';
 
 interface DockTabGroupProps {
   node: DockTabGroupNode;
@@ -42,23 +44,12 @@ const DockTabGroupBase = ({ node, collapsed, hideCollapse }: DockTabGroupProps) 
     });
   }, [activePanelId, candidateKey, isBase, node.id, registerCandidate]);
 
-  useEffect(() => {
-    const element = containerRef.current;
-    if (!element) {
-      return;
-    }
-
-    syncAnchorCandidate();
-    const resizeObserver = new ResizeObserver(syncAnchorCandidate);
-    resizeObserver.observe(element);
-    window.addEventListener('resize', syncAnchorCandidate);
-
-    return () => {
-      resizeObserver.disconnect();
-      window.removeEventListener('resize', syncAnchorCandidate);
-      registerCandidate(candidateKey, null);
-    };
-  }, [candidateKey, registerCandidate, syncAnchorCandidate]);
+  useDockAnchorCandidate(
+    candidateKey,
+    syncAnchorCandidate,
+    () => [containerRef.current],
+    registerCandidate,
+  );
 
   const handleFocusCapture = useCallback(() => {
     layoutStore.focusPanel(activePanelId);
@@ -78,20 +69,11 @@ const DockTabGroupBase = ({ node, collapsed, hideCollapse }: DockTabGroupProps) 
     [layoutStore],
   );
 
-  const handleReorderTab = useCallback(
-    (panelId: DockTabGroupNode['activeTabId'], targetIndex: number) => {
-      layoutStore.reorderTab(node.id, panelId, targetIndex);
-    },
-    [layoutStore, node.id],
-  );
-
-  const groupClassName = [
+  const groupClassName = cx(
     'dock-tab-group',
-    isBase ? 'dock-tab-group--base' : '',
-    isCollapsed ? 'dock-tab-group--collapsed' : '',
-  ]
-    .filter(Boolean)
-    .join(' ');
+    isBase && 'dock-tab-group--base',
+    isCollapsed && 'dock-tab-group--collapsed',
+  );
 
   return (
     <div
@@ -110,7 +92,6 @@ const DockTabGroupBase = ({ node, collapsed, hideCollapse }: DockTabGroupProps) 
           activeTabId={activePanelId}
           onActivate={handleActivateTab}
           onClose={handleCloseTab}
-          onReorder={handleReorderTab}
           hideCollapse={hideCollapse}
         />
       )}
@@ -145,12 +126,11 @@ interface DockTabPanelViewProps {
  * `display` rules can otherwise override the UA rule for `[hidden]`.
  */
 const DockTabPanelView = React.memo(({ panelId, isActive, renderPanel }: DockTabPanelViewProps) => {
-  const className = ['dock-tab-panel', isActive ? 'dock-tab-panel--active' : '']
-    .filter(Boolean)
-    .join(' ');
-
   return (
-    <div className={className} data-dock-tab-panel={panelId}>
+    <div
+      className={cx('dock-tab-panel', isActive && 'dock-tab-panel--active')}
+      data-dock-tab-panel={panelId}
+    >
       {renderPanel({ panelId, isActive })}
     </div>
   );

@@ -1,8 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useRef } from 'react';
 import type { DockNode, DockSplitNode } from '../../src/frontend/layout/types';
 import { useDockRenderContext } from './DockRoot';
-import { DockSplitCollapseOverlay } from './DockSplitCollapseOverlay';
+import { DockHeaderActions } from './DockHeaderActions';
 import { DockSplitPane } from './DockSplitPane';
+import { useObservedSync } from './useObservedSync';
+import { cx } from 'widgets/utility';
 import {
   MIN_SPLIT_RATIO,
   normalizePaneGrow,
@@ -57,22 +59,9 @@ export const DockSplit = React.memo(({ node, renderNode }: DockSplitProps) => {
     rectSizeRef.current = node.axis === 'horizontal' ? rect.width : rect.height;
   }, [node.axis]);
 
-  useEffect(() => {
-    const element = containerRef.current;
-    if (!element) {
-      return;
-    }
+  useObservedSync(updateRectSize, () => [containerRef.current]);
 
-    updateRectSize();
-    const resizeObserver = new ResizeObserver(updateRectSize);
-    resizeObserver.observe(element);
-
-    return () => {
-      resizeObserver.disconnect();
-    };
-  }, [updateRectSize]);
-
-  const sizes = useMemo(
+  const sizes = React.useMemo(
     () =>
       normalizeSizes(
         node.sizes.length === node.children.length
@@ -144,12 +133,17 @@ export const DockSplit = React.memo(({ node, renderNode }: DockSplitProps) => {
   return (
     <div
       ref={containerRef}
-      className={['dock-split', `dock-split--${node.axis}`].join(' ')}
+      className={cx('dock-split', `dock-split--${node.axis}`)}
       data-dock-container-id={node.id}
       data-dock-kind="split"
       style={{ flexDirection: node.axis === 'horizontal' ? 'row' : 'column' }}
     >
-      <DockSplitCollapseOverlay handle={collapseHandle} right={collapseRight} />
+      <DockHeaderActions
+        className="dock-split__header"
+        handle={collapseHandle}
+        buttonClassName="dock-split__collapse"
+        right={collapseRight}
+      />
       {node.children.map((child, index) => {
         const grow = paneGrow[index] ?? 0;
         const key = child.id;

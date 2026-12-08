@@ -1,9 +1,10 @@
 import React, { useCallback } from 'react';
-import type { DockNode, DockTabGroupNode } from '../../src/frontend/layout/types';
+import type { DockNode } from '../../src/frontend/layout/types';
+import { getFirstLeaf } from '../../src/frontend/layout/tree';
 import { useDockRenderContext } from './DockRoot';
 import { DockTabGroup } from './DockTabGroup';
 import { DockSplit } from './DockSplit';
-import { DockSplitCollapseOverlay } from './DockSplitCollapseOverlay';
+import { DockHeaderActions } from './DockHeaderActions';
 
 /**
  * Resolves a dock layout node to the matching container component.
@@ -35,7 +36,11 @@ const DockContainerBase = ({ node }: { node: DockNode }) => {
           data-dock-collapsed="true"
           data-dock-collapse-axis={handle?.axis}
         >
-          <DockSplitCollapseOverlay handle={handle} />
+          <DockHeaderActions
+            className="dock-split__header"
+            handle={handle}
+            buttonClassName="dock-split__collapse"
+          />
           {/* The leaf's own expand control is suppressed; the split owns it. */}
           <DockTabGroup node={leaf} collapsed hideCollapse />
         </div>
@@ -45,20 +50,6 @@ const DockContainerBase = ({ node }: { node: DockNode }) => {
   }
   return <DockTabGroup node={node} />;
 };
-
-/** First leaf of a subtree, matching the collapse handle key. */
-function getFirstLeaf(node: DockNode): DockTabGroupNode | null {
-  if (node.kind !== 'split') {
-    return node;
-  }
-  for (const child of node.children) {
-    const leaf = getFirstLeaf(child);
-    if (leaf) {
-      return leaf;
-    }
-  }
-  return null;
-}
 
 export const DockContainer = React.memo(DockContainerBase);
 

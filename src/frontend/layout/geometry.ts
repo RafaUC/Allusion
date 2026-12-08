@@ -1,4 +1,4 @@
-import type { DockAxis, DockDropMode } from './types';
+import type { DockAxis, DockDropMode, FloatingPanelBounds } from './types';
 
 export interface Rect {
   left: number;
@@ -98,3 +98,16 @@ export function normalizePaneGrow(collapsed: boolean[], sizes: number[]): number
 }
 
 export const DEFAULT_FLOAT_SIZE = { width: 360, height: 480 };
+
+/** Floating bounds centered on the drop point, clamped to the viewport. */
+export function getFloatingBounds(
+  clientX: number,
+  clientY: number,
+  viewportWidth: number,
+  viewportHeight: number,
+): FloatingPanelBounds {
+  const { width, height } = DEFAULT_FLOAT_SIZE;
+  const x = Math.max(0, Math.min(viewportWidth - width, Math.round(clientX - width / 2)));
+  const y = Math.max(0, Math.min(viewportHeight - height, Math.round(clientY - height / 2)));
+  return { x, y, width, height };
+}

@@ -1,10 +1,13 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { IconSet } from 'widgets/icons';
+import { cx } from 'widgets/utility';
 import type { PanelId } from '../../src/frontend/layout/panelIds';
 import { PANEL_CAPABILITIES } from '../../src/frontend/layout/panelIds';
 import type { TabAnchorRect } from '../../src/frontend/layout/anchors';
 import { useDockDragContext, useDockRenderContext } from './DockRoot';
-import { DockCollapseButton } from './DockCollapseButton';
+import { DockHeaderActions } from './DockHeaderActions';
+import { useDockAnchorCandidate } from './useObservedSync';
+import { useTabStripScroll } from './useTabStripScroll';
 
 interface DockTabsProps {
   groupId: string;
@@ -12,7 +15,6 @@ interface DockTabsProps {
   activeTabId: PanelId;
   onActivate: (panelId: PanelId) => void;
   onClose: (panelId: PanelId) => void;
-  onReorder?: (panelId: PanelId, targetIndex: number) => void;
   /** Suppress the group's own collapse control (used inside a collapsed split). */
   hideCollapse?: boolean;
 }
@@ -29,7 +31,7 @@ interface DockTabItemProps {
 
 const DockTabItem = React.memo(
   ({ panelId, isActive, canClose, onActivate, onClose, onDragStart }: DockTabItemProps) => {
-    const className = ['dock-tab', isActive ? 'dock-tab--active' : ''].filter(Boolean).join(' ');
+    const className = cx('dock-tab', isActive && 'dock-tab--active');
 
     const handleActivateClick = useCallback(() => {
       onActivate(panelId);
@@ -87,9 +89,42 @@ const DockTabItem = React.memo(
 
 DockTabItem.displayName = 'DockTabItem';
 
-/** Scroll step for the overflow buttons, as a share of the visible strip. */
-const SCROLL_STEP_RATIO = 0.6;
-const MIN_SCROLL_STEP = 72;
+interface DockTabsScrollButtonsProps {
+  canLeft: boolean;
+  canRight: boolean;
+  onLeft: () => void;
+  onRight: () => void;
+}
+
+/** Narrow overflow buttons that replace the hidden strip scrollbar. */
+const DockTabsScrollButtons = React.memo(
+  ({ canLeft, canRight, onLeft, onRight }: DockTabsScrollButtonsProps) => (
+    <div className="dock-tabs__scroll">
+      <button
+        type="button"
+        className="dock-tabs__scroll-button"
+        aria-label="Scroll tabs left"
+        title="Scroll tabs left"
+        disabled={!canLeft}
+        onClick={onLeft}
+      >
+        {IconSet.ARROW_LEFT}
+      </button>
+      <button
+        type="button"
+        className="dock-tabs__scroll-button"
+        aria-label="Scroll tabs right"
+        title="Scroll tabs right"
+        disabled={!canRight}
+        onClick={onRight}
+      >
+        {IconSet.ARROW_RIGHT}
+      </button>
+    </div>
+  ),
+);
+
+DockTabsScrollButtons.displayName = 'DockTabsScrollButtons';
 
 /**
  * Tab strip for a dock leaf.
@@ -109,12 +144,18 @@ export const DockTabs = React.memo(
     const { hoveredAnchor, activeDragPanelId } = useDockDragContext();
     const viewportRef = useRef<HTMLDivElement>(null);
     const [insertionLeft, setInsertionLeft] = useState<number | null>(null);
-    const [isOverflowing, setIsOverflowing] = useState(false);
-    const [canScrollLeft, setCanScrollLeft] = useState(false);
-    const [canScrollRight, setCanScrollRight] = useState(false);
     const candidateKey = `tabstrip:${groupId}`;
     const collapseHandle = hideCollapse ? undefined : collapseHandles.get(`group:${groupId}`);
     const splitSlots = splitSlotsByLeaf.get(`group:${groupId}`) ?? 0;
+
+    const {
+      isOverflowing,
+      canScrollLeft,
+      canScrollRight,
+      scrollLeft,
+      scrollRight,
+      sync: syncScrollState,
+    } = useTabStripScroll(viewportRef);
 
     const handleDragStart = useCallback(
       (event: React.PointerEvent<HTMLButtonElement>, panelId: PanelId) => {
@@ -150,6 +191,11 @@ export const DockTabs = React.memo(
       if (!viewport) {
         return;
       }
+      // A single-tab leaf has no insertion slots: the group anchor owns drops.
+      if (tabs.length === 1) {
+        registerCandidate(candidateKey, null);
+        return;
+      }
       const viewportRect = viewport.getBoundingClientRect();
       const tabRects: TabAnchorRect[] = [];
       viewport.querySelectorAll<HTMLElement>('[data-dock-tab-id]').forEach((element) => {
@@ -175,94 +221,36 @@ export const DockTabs = React.memo(
         canTab: true,
         tabRects,
       });
-    }, [candidateKey, groupId, registerCandidate]);
+    }, [candidateKey, groupId, registerCandidate, tabs.length]);
 
-    useEffect(() => {
-      // A single-tab leaf has no insertion slots: the group anchor owns drops.
-      if (tabs.length === 1) {
-        return;
-      }
-      const viewport = viewportRef.current;
-      if (!viewport) {
-        return;
-      }
-
+    // One subscription covers both the strip candidate and the overflow state:
+    // they observe the same elements and react to the same events.
+    const syncStrip = useCallback(() => {
       syncStripCandidate();
-      const resizeObserver = new ResizeObserver(syncStripCandidate);
-      resizeObserver.observe(viewport);
-      viewport.querySelectorAll<HTMLElement>('[data-dock-tab-id]').forEach((element) => {
-        resizeObserver.observe(element);
-      });
-      window.addEventListener('resize', syncStripCandidate);
-      // Horizontal scrolling changes the tab bounds without resizing the strip.
-      viewport.addEventListener('scroll', syncStripCandidate, { passive: true });
-
-      return () => {
-        resizeObserver.disconnect();
-        window.removeEventListener('resize', syncStripCandidate);
-        viewport.removeEventListener('scroll', syncStripCandidate);
-        registerCandidate(candidateKey, null);
-      };
-    }, [candidateKey, registerCandidate, syncStripCandidate, tabs]);
-
-    /** Updates which overflow buttons are needed and whether each one can act. */
-    const syncScrollState = useCallback(() => {
-      const viewport = viewportRef.current;
-      if (!viewport) {
-        return;
-      }
-      const maxScrollLeft = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
-      // Sub-pixel widths make exact comparisons unreliable at fractional scale.
-      const overflowing = maxScrollLeft > 1;
-      setIsOverflowing(overflowing);
-      setCanScrollLeft(overflowing && viewport.scrollLeft > 1);
-      setCanScrollRight(overflowing && viewport.scrollLeft < maxScrollLeft - 1);
-    }, []);
-
-    useEffect(() => {
-      const viewport = viewportRef.current;
-      if (!viewport) {
-        return;
-      }
-
       syncScrollState();
-      const resizeObserver = new ResizeObserver(syncScrollState);
-      resizeObserver.observe(viewport);
-      viewport.querySelectorAll<HTMLElement>('[data-dock-tab-id]').forEach((element) => {
-        resizeObserver.observe(element);
-      });
-      window.addEventListener('resize', syncScrollState);
-      viewport.addEventListener('scroll', syncScrollState, { passive: true });
+    }, [syncScrollState, syncStripCandidate]);
 
-      return () => {
-        resizeObserver.disconnect();
-        window.removeEventListener('resize', syncScrollState);
-        viewport.removeEventListener('scroll', syncScrollState);
-      };
-    }, [syncScrollState, tabs]);
-
-    /** Scrolls the strip by roughly one screenful of tabs. */
-    const scrollTabs = useCallback((direction: -1 | 1) => {
-      const viewport = viewportRef.current;
-      if (!viewport) {
-        return;
-      }
-      const step = Math.max(MIN_SCROLL_STEP, Math.round(viewport.clientWidth * SCROLL_STEP_RATIO));
-      viewport.scrollBy({ left: direction * step, behavior: 'smooth' });
-    }, []);
-
-    const handleScrollLeft = useCallback(() => {
-      scrollTabs(-1);
-    }, [scrollTabs]);
-
-    const handleScrollRight = useCallback(() => {
-      scrollTabs(1);
-    }, [scrollTabs]);
+    useDockAnchorCandidate(
+      candidateKey,
+      syncStrip,
+      () => {
+        const viewport = viewportRef.current;
+        if (!viewport) {
+          return [];
+        }
+        return [
+          viewport,
+          ...Array.from(viewport.querySelectorAll<HTMLElement>('[data-dock-tab-id]')),
+        ];
+      },
+      registerCandidate,
+      { scroll: true },
+    );
 
     // Keep the selected tab fully visible: activating a tab (or opening a new
     // one) scrolls the strip just enough to reveal it. User scrolling is left
     // alone because this only runs when the selection changes.
-    useEffect(() => {
+    const scrollSelectedTabIntoView = useCallback(() => {
       const viewport = viewportRef.current;
       if (!viewport) {
         return;
@@ -280,7 +268,9 @@ export const DockTabs = React.memo(
       } else if (tabRect.right > viewportRect.right) {
         viewport.scrollLeft += tabRect.right - viewportRect.right;
       }
-    }, [activeTabId, tabs]);
+    }, [activeTabId]);
+
+    React.useEffect(scrollSelectedTabIntoView, [scrollSelectedTabIntoView, tabs]);
 
     const tabIndexInStrip = hoveredAnchor?.groupId === groupId ? hoveredAnchor.tabIndex : undefined;
     const isDropTarget = tabIndexInStrip !== undefined;
@@ -318,14 +308,12 @@ export const DockTabs = React.memo(
       }));
     }, [activeTabId, tabs]);
 
-    const stripClassName = [
+    const stripClassName = cx(
       'dock-tabs',
-      tabs.length === 1 ? 'dock-tabs--single' : '',
-      activeDragPanelId ? 'dock-tabs--dragging' : '',
-      isDropTarget ? 'dock-tabs--drop-target' : '',
-    ]
-      .filter(Boolean)
-      .join(' ');
+      tabs.length === 1 && 'dock-tabs--single',
+      activeDragPanelId && 'dock-tabs--dragging',
+      isDropTarget && 'dock-tabs--drop-target',
+    );
 
     return (
       <div
@@ -357,43 +345,19 @@ export const DockTabs = React.memo(
           )}
         </div>
         {isOverflowing && (
-          <div className="dock-tabs__scroll">
-            <button
-              type="button"
-              className="dock-tabs__scroll-button"
-              aria-label="Scroll tabs left"
-              title="Scroll tabs left"
-              disabled={!canScrollLeft}
-              onClick={handleScrollLeft}
-            >
-              {IconSet.ARROW_LEFT}
-            </button>
-            <button
-              type="button"
-              className="dock-tabs__scroll-button"
-              aria-label="Scroll tabs right"
-              title="Scroll tabs right"
-              disabled={!canScrollRight}
-              onClick={handleScrollRight}
-            >
-              {IconSet.ARROW_RIGHT}
-            </button>
-          </div>
+          <DockTabsScrollButtons
+            canLeft={canScrollLeft}
+            canRight={canScrollRight}
+            onLeft={scrollLeft}
+            onRight={scrollRight}
+          />
         )}
-        {(collapseHandle || splitSlots > 0) && (
-          <div
-            className="dock-tabs__actions"
-            style={
-              splitSlots
-                ? ({ '--dock-header-split-slots': splitSlots } as React.CSSProperties)
-                : undefined
-            }
-          >
-            {collapseHandle && (
-              <DockCollapseButton handle={collapseHandle} className="dock-tabs__collapse" />
-            )}
-          </div>
-        )}
+        <DockHeaderActions
+          className="dock-tabs__actions"
+          handle={collapseHandle}
+          buttonClassName="dock-tabs__collapse"
+          splitSlots={splitSlots}
+        />
       </div>
     );
   },
