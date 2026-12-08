@@ -13,6 +13,9 @@ import {
 } from './panelIds';
 import type {
   DockAxis,
+  DockCollapseDirection,
+  DockCollapseHandle,
+  DockCollapseTarget,
   DockDropMode,
   DockNode,
   DockPanelNode,
@@ -41,8 +44,8 @@ function cloneLayout(layout: LayoutModel): LayoutModel {
   return JSON.parse(JSON.stringify(layout)) as LayoutModel;
 }
 
-function panelNode(panelId: PanelId): DockPanelNode {
-  return { kind: 'panel', panelId };
+function panelNode(panelId: PanelId, collapsed = false): DockPanelNode {
+  return collapsed ? { kind: 'panel', panelId, collapsed: true } : { kind: 'panel', panelId };
 }
 
 function makeId(prefix: string, seed: number): string {
@@ -73,6 +76,161 @@ export function getPanelIdsFromNode(node: DockNode): PanelId[] {
 
 export function containsPanel(node: DockNode, panelId: PanelId): boolean {
   return getPanelIdsFromNode(node).includes(panelId);
+}
+
+function getFirstLeafLabel(node: DockNode): string {
+  if (isPanel(node)) {
+    return node.panelId;
+  }
+  if (isTabGroup(node)) {
+    return node.tabs.includes(node.activeTabId) ? node.activeTabId : node.tabs[0] ?? '';
+  }
+  for (const child of node.children) {
+    const label = getFirstLeafLabel(child);
+    if (label) {
+      return label;
+    }
+  }
+  return '';
+}
+
+function getCollapseTarget(node: DockNode): DockCollapseTarget {
+  return isPanel(node)
+    ? { kind: 'panel', panelId: node.panelId }
+    : { kind: 'container', id: node.id };
+}
+
+function getCollapseKey(node: DockNode): string {
+  if (isPanel(node)) {
+    return `panel:${node.panelId}`;
+  }
+  if (isTabGroup(node)) {
+    return `group:${node.id}`;
+  }
+  return `split:${node.id}`;
+}
+
+function getCollapseLabel(node: DockNode): string {
+  if (isPanel(node)) {
+    return node.panelId;
+  }
+  if (isTabGroup(node)) {
+    return node.tabs.includes(node.activeTabId) ? node.activeTabId : node.tabs[0] ?? '';
+  }
+  return getFirstLeafLabel(node);
+}
+
+/** Edge the node shrinks toward: the nearer side of its parent split. */
+function getCollapseDirection(axis: DockAxis, index: number, count: number): DockCollapseDirection {
+  const atStart = index <= (count - 1) / 2;
+  if (axis === 'horizontal') {
+    return atStart ? 'left' : 'right';
+  }
+  return atStart ? 'up' : 'down';
+}
+
+/**
+ * Collects one collapse handle per collapsible dock node.
+ *
+ * Every split that lives inside another split and does not contain the base
+ * content panel is collapsible, as is every non-base leaf. The root split and
+ * any branch containing `content` get no handle, but their siblings do. Nodes
+ * inside a collapsed split are not rendered, so they expose no handles; the
+ * collapsed split itself keeps its own handle so it can be expanded.
+ */
+export function getCollapseHandles(root: DockNode): Map<string, DockCollapseHandle> {
+  const handles = new Map<string, DockCollapseHandle>();
+
+  const addHandle = (
+    node: DockNode,
+    axis: DockAxis,
+    index: number,
+    count: number,
+    depth: number,
+  ) => {
+    const key = getCollapseKey(node);
+    handles.set(key, {
+      key,
+      target: getCollapseTarget(node),
+      depth,
+      axis,
+      direction: getCollapseDirection(axis, index, count),
+      collapsed: !!node.collapsed,
+      label: getCollapseLabel(node),
+    });
+  };
+
+  const visit = (
+    node: DockNode,
+    parentAxis: DockAxis | null,
+    index: number,
+    count: number,
+    depth: number,
+  ) => {
+    if (parentAxis && !containsPanel(node, BASE_PANEL_ID)) {
+      addHandle(node, parentAxis, index, count, depth);
+    }
+    if (!isSplit(node) || node.collapsed) {
+      return;
+    }
+    node.children.forEach((child, childIndex) => {
+      visit(child, node.axis, childIndex, node.children.length, depth + 1);
+    });
+  };
+
+  visit(root, null, 0, 1, 0);
+  return handles;
+}
+
+/** Clears `collapsed` on any node that contains the base content panel. */
+function clearCollapsedOnContentBranches(node: DockNode): DockNode {
+  if (isPanel(node)) {
+    return node.collapsed && node.panelId === BASE_PANEL_ID ? { ...node, collapsed: false } : node;
+  }
+  if (isTabGroup(node)) {
+    return node.collapsed && node.tabs.includes(BASE_PANEL_ID)
+      ? { ...node, collapsed: false }
+      : node;
+  }
+  const children = node.children.map(clearCollapsedOnContentBranches);
+  const childrenChanged = children.some((child, index) => child !== node.children[index]);
+  const clearSelf = !!node.collapsed && containsPanel(node, BASE_PANEL_ID);
+  if (!childrenChanged && !clearSelf) {
+    return node;
+  }
+  return { ...node, children, ...(clearSelf ? { collapsed: false } : {}) };
+}
+
+/**
+ * Collapses/expands the bar identified by `target`.
+ * Content-containing bars (and the base content panel itself) never collapse.
+ */
+export function setCollapsed(
+  layout: LayoutModel,
+  target: DockCollapseTarget,
+  collapsed: boolean,
+): LayoutModel {
+  const next = cloneLayout(layout);
+  const update = (node: DockNode): DockNode => {
+    const isTarget =
+      target.kind === 'panel'
+        ? isPanel(node) && node.panelId === target.panelId
+        : (isSplit(node) || isTabGroup(node)) && node.id === target.id;
+    if (isTarget) {
+      if (!!node.collapsed === collapsed) {
+        return node;
+      }
+      return { ...node, collapsed };
+    }
+    if (!isSplit(node)) {
+      return node;
+    }
+    const children = node.children.map(update);
+    const changed = children.some((child, index) => child !== node.children[index]);
+    return changed ? { ...node, children } : node;
+  };
+  next.root = update(next.root);
+  return normalizeLayout(next).layout;
 }
 
 export function findPanelPath(
@@ -151,7 +309,9 @@ function normalizeSplit(node: DockSplitNode): DockNode | null {
   for (let i = 0; i < children.length; i++) {
     const child = children[i];
     const size = sizes[i];
-    if (isSplit(child) && child.axis === node.axis) {
+    // A collapsed same-axis child is kept as its own node so its collapse
+    // state survives normalization; flattening it would lose the flag.
+    if (isSplit(child) && child.axis === node.axis && !child.collapsed) {
       for (let j = 0; j < child.children.length; j++) {
         flatChildren.push(child.children[j]);
         flatSizes.push(size * (child.sizes[j] ?? 1 / child.children.length));
@@ -167,6 +327,7 @@ function normalizeSplit(node: DockSplitNode): DockNode | null {
     axis: node.axis,
     children: flatChildren,
     sizes: normalizeSizes(flatSizes, flatChildren.length),
+    ...(node.collapsed ? { collapsed: true as const } : {}),
   };
 }
 
@@ -184,15 +345,21 @@ function normalizeTabGroup(node: DockTabGroupNode): DockNode | null {
     return null;
   }
   if (tabs.length === 1) {
-    return panelNode(tabs[0]);
+    return panelNode(tabs[0], node.collapsed);
   }
   const activeTabId = tabs.includes(node.activeTabId) ? node.activeTabId : tabs[0];
-  return { kind: 'tab-group', id: node.id, tabs, activeTabId };
+  return {
+    kind: 'tab-group',
+    id: node.id,
+    tabs,
+    activeTabId,
+    ...(node.collapsed ? { collapsed: true as const } : {}),
+  };
 }
 
 export function normalizeNode(node: DockNode): DockNode | null {
   if (isPanel(node)) {
-    return isPanelId(node.panelId) ? panelNode(node.panelId) : null;
+    return isPanelId(node.panelId) ? panelNode(node.panelId, node.collapsed) : null;
   }
   if (isTabGroup(node)) {
     return normalizeTabGroup(node);
@@ -244,7 +411,7 @@ function removePanelFromNode(node: DockNode, panelId: PanelId): DockNode | null 
       return null;
     }
     if (tabs.length === 1) {
-      return panelNode(tabs[0]);
+      return panelNode(tabs[0], node.collapsed);
     }
     const activeTabId = node.activeTabId === panelId ? tabs[0] : node.activeTabId;
     return { ...node, tabs, activeTabId };
@@ -810,8 +977,22 @@ export function movePanel(
   mode: DockDropMode,
   idSeed = 1,
 ): LayoutModel {
-  if (panelId === BASE_PANEL_ID || panelId === targetPanelId) {
+  if (panelId === BASE_PANEL_ID) {
     return layout;
+  }
+  if (panelId === targetPanelId) {
+    // A panel dropped on its own split anchor cannot be duplicated. When that
+    // panel is a tab, detach it from its group and split it against the rest of
+    // the group instead of ignoring the drop.
+    const owner = findOwningTabGroup(layout.root, panelId);
+    if (!owner || mode === 'tab') {
+      return layout;
+    }
+    const sibling = owner.group.tabs.find((id) => id !== panelId);
+    if (!sibling) {
+      return layout;
+    }
+    return dockPanel(layout, panelId, sibling, mode, idSeed);
   }
   return dockPanel(layout, panelId, targetPanelId, mode, idSeed);
 }
@@ -1176,7 +1357,7 @@ export function normalizeLayout(layout: LayoutModel): OperationResult {
   }
 
   const normalizedRoot = normalizeNode(next.root) ?? panelNode(BASE_PANEL_ID);
-  next.root = normalizedRoot;
+  next.root = clearCollapsedOnContentBranches(normalizedRoot);
 
   // Content must exist and must not be in a float or tab group as non-base placement.
   if (!containsPanel(next.root, BASE_PANEL_ID)) {
@@ -1253,17 +1434,18 @@ export function resetLayout(): LayoutModel {
 
 /**
  * Compact, human-readable summary of a dock layout tree for debug logging.
- * Format: splitH(id)[a=0.50,b=0.50] / tab(id)<a|*b|c> / panel(id)
+ * Format: splitH(id)[a=0.50,b=0.50] / tab(id)<a|*b|c> / panel(id).
+ * A trailing `!` marks a collapsed node.
  */
 export function formatLayoutNode(node: DockNode): string {
   if (isPanel(node)) {
-    return node.panelId;
+    return `${node.panelId}${node.collapsed ? '!' : ''}`;
   }
   if (isTabGroup(node)) {
     const tabs = node.tabs
       .map((tabId) => (tabId === node.activeTabId ? `*${tabId}` : tabId))
       .join('|');
-    return `tab(${node.id})<${tabs}>`;
+    return `tab(${node.id})<${tabs}>${node.collapsed ? '!' : ''}`;
   }
   const axis = node.axis === 'horizontal' ? 'H' : 'V';
   const children = node.children
@@ -1273,7 +1455,7 @@ export function formatLayoutNode(node: DockNode): string {
       return `${formatLayoutNode(child)}@${ratio}`;
     })
     .join(', ');
-  return `split${axis}(${node.id})[${children}]`;
+  return `split${axis}(${node.id})[${children}]${node.collapsed ? '!' : ''}`;
 }
 
 /** Compact one-line summary of the full layout model for debug logging. */

@@ -3,6 +3,7 @@ import { IconSet } from 'widgets/icons';
 import type { PanelId } from '../../src/frontend/layout/panelIds';
 import { isBasePanel, PANEL_CAPABILITIES } from '../../src/frontend/layout/panelIds';
 import { useDockRenderContext } from './DockRoot';
+import { DockCollapseButton } from './DockCollapseButton';
 
 interface DockPanelProps {
   panelId: PanelId;
@@ -10,14 +11,32 @@ interface DockPanelProps {
   renderContent?: () => React.ReactNode;
   /** Owning tab group when this panel is rendered as a tab. */
   groupId?: string;
+  /** Render the panel as just its header (collapsed bar). */
+  collapsed?: boolean;
+  /** Suppress the panel's own collapse control (used inside a collapsed split). */
+  hideCollapse?: boolean;
 }
 
 /**
  * Renders a dock panel leaf.
  * Base panels render only their content; non-base panels expose drag/float/close actions.
  */
-const DockPanelBase = ({ panelId, isActive, renderContent, groupId }: DockPanelProps) => {
-  const { renderPanel, startPanelDrag, layoutStore, registerCandidate } = useDockRenderContext();
+const DockPanelBase = ({
+  panelId,
+  isActive,
+  renderContent,
+  groupId,
+  collapsed,
+  hideCollapse,
+}: DockPanelProps) => {
+  const {
+    renderPanel,
+    startPanelDrag,
+    layoutStore,
+    registerCandidate,
+    collapseHandles,
+    splitSlotsByLeaf,
+  } = useDockRenderContext();
   const caps = PANEL_CAPABILITIES[panelId];
   const content = renderContent ? renderContent() : renderPanel({ panelId, isActive });
   const isBase = isBasePanel(panelId);
@@ -72,10 +91,20 @@ const DockPanelBase = ({ panelId, isActive, renderContent, groupId }: DockPanelP
     layoutStore.closePanel(panelId);
   }, [layoutStore, panelId]);
 
+  // A grouped panel renders its controls in the group tab bar, not here.
+  const collapseHandle =
+    groupId || hideCollapse ? undefined : collapseHandles.get(`panel:${panelId}`);
+  // Split collapse overlays sit at the far right of the split header; reserve
+  // one slot per overlay so this panel's close and collapse stay to their left.
+  // Grouped panels use the group key: a single-tab group has no tab strip and
+  // renders this header instead.
+  const splitSlots = splitSlotsByLeaf.get(groupId ? `group:${groupId}` : `panel:${panelId}`) ?? 0;
+
   const className = [
     'dock-panel',
     isActive ? 'dock-panel--active' : '',
     isBase ? 'dock-panel--base' : '',
+    collapsed ? 'dock-panel--collapsed' : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -86,6 +115,7 @@ const DockPanelBase = ({ panelId, isActive, renderContent, groupId }: DockPanelP
       className={className}
       data-dock-panel-id={panelId}
       data-dock-kind="panel"
+      data-dock-collapsed={collapsed ? 'true' : undefined}
       tabIndex={-1}
       onFocusCapture={handleFocusCapture}
     >
@@ -101,15 +131,29 @@ const DockPanelBase = ({ panelId, isActive, renderContent, groupId }: DockPanelP
             <span className="dock-panel__title">{panelId}</span>
           </button>
           <div className="dock-panel__toolbar" data-dock-toolbar-slot />
-          {caps.canClose && (
-            <button
-              type="button"
-              className="dock-panel__close"
-              aria-label={`Close ${panelId} panel`}
-              onClick={handleCloseClick}
+          {(collapseHandle || caps.canClose) && (
+            <div
+              className="dock-panel__actions"
+              style={
+                splitSlots
+                  ? ({ '--dock-header-split-slots': splitSlots } as React.CSSProperties)
+                  : undefined
+              }
             >
-              {IconSet.CLOSE}
-            </button>
+              {caps.canClose && (
+                <button
+                  type="button"
+                  className="dock-panel__close"
+                  aria-label={`Close ${panelId} panel`}
+                  onClick={handleCloseClick}
+                >
+                  {IconSet.CLOSE}
+                </button>
+              )}
+              {collapseHandle && (
+                <DockCollapseButton handle={collapseHandle} className="dock-panel__collapse" />
+              )}
+            </div>
           )}
         </header>
       )}

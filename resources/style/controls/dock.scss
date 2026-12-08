@@ -16,6 +16,12 @@
 }
 
 .dock-split__pane {
+  // Non-collapsed panes grow by their split ratio from a zero basis, so the
+  // space freed by a collapsed sibling is redistributed instead of left empty.
+  // Collapsed panes override this with `flex: 0 0 auto` below.
+  flex-grow: var(--dock-pane-grow, 1);
+  flex-shrink: 1;
+  flex-basis: 0;
   min-width: 0;
   min-height: 0;
   display: flex;
@@ -72,7 +78,6 @@
   display: flex;
   align-items: center;
   gap: 0.25rem;
-  min-height: 1.5rem;
   padding: 0 0.25rem;
   border-bottom: 1px solid var(--border-color);
   background: var(--background-color-alt);
@@ -106,6 +111,17 @@
   display: flex;
   align-items: center;
   gap: 0.25rem;
+}
+
+.dock-panel__actions {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  align-self: stretch;
+  gap: 0.125rem;
+  // Split collapse overlays live at the far right of the split header. Reserve
+  // one 1.625rem slot per overlay so close and panel collapse stay left of them.
+  padding-right: calc(var(--dock-header-split-slots, 0) * 1.625rem);
 }
 
 .dock-panel__close,
@@ -145,6 +161,13 @@
   overflow: visible;
 }
 
+.dock-tabs,
+.dock-panel__header {
+  min-height: 1.5rem;
+  height: 1.5rem;
+  box-sizing: border-box;
+}
+
 // Single horizontal strip: tabs sit on one shared baseline and the active
 // tab is marked by an accent underline, not by boxed list items.
 // Scoped under .dock-tab-group to override global [role='tablist']/[role='tab']
@@ -154,10 +177,9 @@
   display: flex;
   flex-direction: row;
   align-items: stretch;
-  flex: 0 0 auto;
+  flex: 0 0 1.5rem;
   min-width: 0;
-  min-height: 2rem;
-  height: auto;
+  height: 1.5rem;
   padding: 0;
   overflow-x: auto;
   overflow-y: hidden;
@@ -218,8 +240,9 @@
   border: 0;
   background: transparent;
   color: inherit;
-  padding: 0.35rem 0.5rem;
+  padding: 0 0.5rem;
   width: auto;
+  height: 100%;
   text-align: left;
   justify-content: flex-start;
   cursor: pointer;
@@ -383,6 +406,276 @@
 .dock-tab--drop-target {
   outline: 1px solid var(--accent-color);
   outline-offset: -1px;
+}
+
+// Collapsible dock nodes -----------------------------------------------------
+// A collapsed pane keeps a fixed thickness along its parent split axis:
+// side-by-side splits leave a thin vertical rail, stacked splits leave a thin
+// horizontal bar. Content stays mounted (hidden) so panel state survives.
+.dock-split {
+  --dock-collapsed-rail-size: 1.75rem;
+  --dock-collapsed-bar-size: 1.5rem;
+  position: relative;
+}
+
+.dock-split__pane--collapsed {
+  flex: 0 0 auto;
+}
+
+.dock-split--horizontal > .dock-split__pane--collapsed {
+  width: var(--dock-collapsed-rail-size);
+}
+
+.dock-split--vertical > .dock-split__pane--collapsed {
+  height: var(--dock-collapsed-bar-size);
+}
+
+.dock-panel--collapsed > .dock-panel__content,
+.dock-tab-group--collapsed > .dock-tab-group__content {
+  display: none;
+}
+
+.dock-panel--collapsed > .dock-panel__header,
+.dock-tab-group--collapsed > .dock-tabs {
+  border-bottom: 0;
+}
+
+// A collapsed split renders only its first leaf. The wrapper keeps the split's
+// own expand control reachable without adding layout space.
+.dock-collapsed-node {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.dock-collapse__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.15s ease;
+}
+
+.dock-panel__collapse,
+.dock-tabs__collapse,
+.dock-split__collapse {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  align-self: stretch;
+  width: 1.5rem;
+  min-width: 1.5rem;
+  min-height: 0;
+  height: 100%;
+  border: 0;
+  border-radius: 0.125rem;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 0;
+  line-height: 1;
+}
+
+.dock-panel__close,
+.dock-tab__close {
+  align-self: stretch;
+  width: 1.5rem;
+  min-width: 1.5rem;
+  min-height: 0;
+  height: 100%;
+  padding: 0;
+  line-height: 1;
+}
+
+.dock-panel__collapse:hover,
+.dock-tabs__collapse:hover,
+.dock-split__collapse:hover {
+  background: var(--hover-color);
+}
+
+// An invisible overlay owns the split's top-right corner. Only the control
+// accepts pointer events, so the panel handle underneath keeps working.
+.dock-split__header {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+
+// The header overlay uses the same 1.5rem action row as panel headers and tab
+// strips, so every collapse control in a shared toolbar stays on one baseline.
+.dock-split__header {
+  align-items: flex-start;
+  justify-content: flex-end;
+}
+
+.dock-split__collapse {
+  position: absolute;
+  top: 0;
+  // The common collapse rule stretches to the parent's full height; the split
+  // overlay covers the whole split, so pin it to one header row explicitly.
+  height: 1.5rem;
+  right: var(--dock-split-collapse-right, 3.5rem);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s ease, background-color 0.15s ease;
+}
+
+.dock-split:hover > .dock-split__header > .dock-split__collapse,
+.dock-split__collapse:focus-visible,
+.dock-collapsed-node > .dock-split__header > .dock-split__collapse {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+// A collapsed node only shows its first leaf. Keep the split's expand control
+// at the visible end of the rail/bar.
+.dock-collapsed-node[data-dock-collapse-axis='horizontal'] > .dock-split__header > .dock-split__collapse {
+  top: 0;
+  right: auto;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.dock-collapsed-node[data-dock-collapse-axis='vertical'] > .dock-split__header > .dock-split__collapse {
+  top: 0;
+  right: 0.125rem;
+}
+
+// Tab groups own a positioned frame so their highlight overlay can cover the
+// tab bar and the content as one unit.
+.dock-tab-group {
+  position: relative;
+}
+
+// Highlight the node a collapse control will act on. The tint is painted above
+// child panels, so a split lights up as a whole and a tab group includes its tab
+// bar instead of each contained panel being outlined separately. Standalone
+// panels keep the plain outline (they have no children to tint over).
+.dock-tab-group::after,
+.dock-split::after,
+.dock-collapsed-node::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  background: var(--accent-color-overlay);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.dock-panel:has(> .dock-panel__header .dock-panel__collapse:hover),
+.dock-tab-group:has(> .dock-tabs .dock-tabs__collapse:hover),
+.dock-split:has(> .dock-split__header .dock-split__collapse:hover),
+.dock-collapsed-node:has(> .dock-split__header .dock-split__collapse:hover) {
+  outline: 1px solid var(--accent-color);
+  outline-offset: -1px;
+}
+
+.dock-tab-group:has(> .dock-tabs .dock-tabs__collapse:hover)::after,
+.dock-split:has(> .dock-split__header .dock-split__collapse:hover)::after,
+.dock-collapsed-node:has(> .dock-split__header .dock-split__collapse:hover)::after {
+  opacity: 1;
+}
+
+// Collapsed controls stay visible so the node can always be expanded.
+.dock-panel--collapsed .dock-panel__collapse,
+.dock-tab-group--collapsed .dock-tabs__collapse {
+  opacity: 1;
+}
+
+// The strip scrolls horizontally; keep the collapse control pinned at its end.
+.dock-tab-group .dock-tabs__actions {
+  position: sticky;
+  right: 0;
+  display: inline-flex;
+  align-items: center;
+  align-self: stretch;
+  gap: 0.125rem;
+  margin-left: auto;
+  padding: 0 0.125rem;
+  // Leave room for the split collapse overlay(s) to the right of this rail.
+  padding-right: max(
+    0.125rem,
+    calc(0.25rem + var(--dock-header-split-slots, 0) * 1.625rem)
+  );
+  background: var(--background-color-alt);
+}
+
+.dock-tab-group .dock-tabs__collapse {
+  align-self: stretch;
+  background: transparent;
+}
+
+// Vertical rail (collapsed inside a horizontal split): keep only the control.
+.dock-split--horizontal > .dock-split__pane--collapsed {
+  .dock-panel__header {
+    flex: 1 1 auto;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    padding: 0.25rem 0;
+    gap: 0.25rem;
+    border-right: 1px solid var(--border-color);
+  }
+
+  .dock-panel__drag-handle,
+  .dock-panel__toolbar,
+  .dock-panel__close {
+    display: none;
+  }
+
+  .dock-panel__actions {
+    flex: 1 1 auto;
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+    padding-right: 0;
+  }
+
+  .dock-panel__collapse,
+  .dock-tabs__collapse {
+    width: 100%;
+    flex: 1 1 auto;
+  }
+
+  .dock-tab-group .dock-tabs {
+    flex: 1 1 auto;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+    border-right: 1px solid var(--border-color);
+  }
+
+  .dock-tab-group .dock-tab {
+    display: none;
+  }
+
+  .dock-tabs__actions {
+    position: static;
+    margin-left: 0;
+    padding: 0;
+    background: transparent;
+  }
+}
+
+// Horizontal bar (collapsed inside a vertical split): keep title + control.
+.dock-split--vertical > .dock-split__pane--collapsed {
+  .dock-panel__toolbar,
+  .dock-panel__close {
+    display: none;
+  }
+
+  .dock-panel__actions,
+  .dock-tabs__actions {
+    padding-right: 0;
+  }
 }
 
 .dock-test-dialog[open] {

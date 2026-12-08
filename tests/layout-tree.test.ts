@@ -5,17 +5,21 @@ import {
   dockPanel,
   dockPanelToLayoutEdge,
   dockTabGroupToLayoutEdge,
+  findPanelPath,
+  getCollapseHandles,
   mergeTabGroups,
+  movePanel,
   movePanelToTabGroup,
   moveTabGroup,
   normalizeLayout,
   openPanelInLayout,
   reorderTab,
   resizeSplit,
+  setCollapsed,
   undockPanel,
   undockTabGroup,
 } from '../src/frontend/layout/tree';
-import type { DockNode, DockTabGroupNode } from '../src/frontend/layout/types';
+import type { DockNode, DockSplitNode, DockTabGroupNode } from '../src/frontend/layout/types';
 
 function findTabGroup(node: DockNode): DockTabGroupNode | undefined {
   if (node.kind === 'tab-group') {
@@ -145,6 +149,28 @@ describe('layout tree (pure)', () => {
     expect(findTabGroup(layout.root)?.tabs).toEqual(['inspector', 'locations', 'tags']);
   });
 
+  test('movePanel splits a tab out of its own group', () => {
+    let layout = createDefaultLayout();
+    layout = dockPanel(layout, 'tags', 'locations', 'tab', 42);
+    expect(findTabGroup(layout.root)?.tabs).toEqual(['locations', 'tags']);
+
+    // Dropping the active tab on a split anchor of its own group reports the
+    // same panel as source and target. It must leave the group and create a
+    // split with the remaining tabs instead of being ignored.
+    layout = movePanel(layout, 'tags', 'tags', 'split-right', 43);
+
+    expect(findTabGroup(layout.root)).toBeUndefined();
+    expect(containsPanel(layout.root, 'tags')).toBe(true);
+    expect(containsPanel(layout.root, 'locations')).toBe(true);
+    const locationsPath = findPanelPath(layout.root, 'locations');
+    const tagsPath = findPanelPath(layout.root, 'tags');
+    if (!locationsPath || !tagsPath) {
+      throw new Error('expected both panels to stay in the tree');
+    }
+    expect(locationsPath.slice(0, -1)).toEqual(tagsPath.slice(0, -1));
+    expect(locationsPath[locationsPath.length - 1]).not.toBe(tagsPath[tagsPath.length - 1]);
+  });
+
   test('mergeTabGroups appends source tabs and removes the source group', () => {
     let layout = createDefaultLayout();
     layout = dockPanel(layout, 'tags', 'locations', 'tab', 42);
@@ -229,5 +255,83 @@ describe('layout tree (pure)', () => {
     for (const tabId of tabs) {
       expect(containsPanel(layout.root, tabId)).toBe(false);
     }
+  });
+
+  test('collapse handles target each collapsible node and skip the content branch', () => {
+    const layout = createDefaultLayout();
+    const handles = getCollapseHandles(layout.root);
+
+    // Each split gets its own handle, anchored to the parent split axis.
+    expect(handles.get('split:split-outliner')).toMatchObject({
+      target: { kind: 'container', id: 'split-outliner' },
+      axis: 'horizontal',
+      direction: 'left',
+      depth: 1,
+      collapsed: false,
+    });
+    expect(handles.get('split:split-inspector')).toMatchObject({
+      target: { kind: 'container', id: 'split-inspector' },
+      axis: 'horizontal',
+      direction: 'right',
+    });
+
+    // The root split and the content band expose no handles.
+    expect(handles.has('split:split-main')).toBe(false);
+    expect([...handles.values()].some((handle) => handle.label === 'content')).toBe(false);
+
+    // Leaf panels keep their own handles, pointing along the collapse axis.
+    expect(handles.get('panel:locations')).toMatchObject({
+      target: { kind: 'panel', panelId: 'locations' },
+      axis: 'vertical',
+      direction: 'up',
+      depth: 2,
+    });
+    expect(handles.get('panel:saved-searches')?.direction).toBe('down');
+    expect(handles.get('panel:tags')?.axis).toBe('vertical');
+  });
+
+  test('collapsing a split survives normalization and expands again', () => {
+    let layout = createDefaultLayout();
+    layout = setCollapsed(layout, { kind: 'container', id: 'split-outliner' }, true);
+
+    expect(getCollapseHandles(layout.root).get('split:split-outliner')?.collapsed).toBe(true);
+    // A collapsed split renders only its first leaf, so inner handles disappear.
+    expect(getCollapseHandles(layout.root).has('panel:locations')).toBe(false);
+    expect(getCollapseHandles(layout.root).has('panel:tags')).toBe(false);
+
+    layout = resizeSplit(layout, 'split-main', [0.3, 0.5, 0.2]);
+    expect(getCollapseHandles(layout.root).get('split:split-outliner')?.collapsed).toBe(true);
+
+    layout = setCollapsed(layout, { kind: 'container', id: 'split-outliner' }, false);
+    expect(getCollapseHandles(layout.root).get('split:split-outliner')?.collapsed).toBe(false);
+    expect(getCollapseHandles(layout.root).has('panel:locations')).toBe(true);
+    expect(getCollapseHandles(layout.root).has('panel:tags')).toBe(true);
+  });
+
+  test('collapsing a panel uses its parent split axis', () => {
+    let layout = createDefaultLayout();
+    layout = setCollapsed(layout, { kind: 'panel', panelId: 'tags' }, true);
+
+    const handle = getCollapseHandles(layout.root).get('panel:tags');
+    expect(handle?.axis).toBe('vertical');
+    expect(handle?.direction).toBe('up');
+    expect(handle?.collapsed).toBe(true);
+  });
+
+  test('panels and containers holding the content band never collapse', () => {
+    const layout = createDefaultLayout();
+
+    const rootCollapsed = setCollapsed(layout, { kind: 'container', id: 'split-main' }, true);
+    expect((rootCollapsed.root as DockSplitNode).collapsed).toBeFalsy();
+
+    const contentCollapsed = setCollapsed(layout, { kind: 'panel', panelId: 'content' }, true);
+    const root = contentCollapsed.root;
+    if (root.kind !== 'split') {
+      throw new Error('expected split root');
+    }
+    const content = root.children.find(
+      (child) => child.kind === 'panel' && child.panelId === 'content',
+    );
+    expect(content && content.kind === 'panel' ? content.collapsed : true).toBeFalsy();
   });
 });

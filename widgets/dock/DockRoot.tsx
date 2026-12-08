@@ -12,10 +12,12 @@ import type { PanelId } from '../../src/frontend/layout/panelIds';
 import { isBasePanel } from '../../src/frontend/layout/panelIds';
 import type {
   DockAnchorTarget,
+  DockCollapseHandle,
   DockDropMode,
   DockNode,
   FloatingPanelState,
 } from '../../src/frontend/layout/types';
+import { getCollapseHandles } from '../../src/frontend/layout/tree';
 import type LayoutStore from '../../src/frontend/stores/LayoutStore';
 import {
   LAYOUT_ROOT_CONTAINER_ID,
@@ -42,6 +44,16 @@ export interface DockRootProps {
 interface DockRootContextValue {
   layoutStore: LayoutStore;
   renderPanel: (props: DockPanelRenderProps) => React.ReactNode;
+  /** Collapse handles keyed by node (`split:<id>`/`panel:<id>`/`group:<id>`). */
+  collapseHandles: Map<string, DockCollapseHandle>;
+  /**
+   * Number of split collapse controls that overlap a leaf's top-right header,
+   * keyed by leaf (`panel:<id>`/`group:<id>`). The leaf reserves that many
+   * slots so its own actions sit left of the split controls.
+   */
+  splitSlotsByLeaf: Map<string, number>;
+  /** Header slot of each split's collapse control (0 = rightmost). */
+  splitSlotByNode: Map<string, DockSplitSlot>;
   registerCandidate: (key: string, candidate: AnchorCandidate | null) => void;
   startPanelDrag: (panelId: PanelId, event: React.PointerEvent<HTMLElement>) => void;
   startGroupDrag: (
@@ -106,6 +118,77 @@ export function useDockRenderContext(): DockRootContextValue {
 /** Accessor for transient drag visuals (hovered anchor, active drag id). */
 export function useDockDragContext(): DockDragContextValue {
   return useContext(DockDragContext);
+}
+
+/** Header slot assigned to a split's collapse control. */
+export interface DockSplitSlot {
+  /** Slot index at the leaf's top-right corner (0 = rightmost). */
+  slot: number;
+  /** The top-right leaf is collapsed to a rail/bar, so controls shift left. */
+  leafCollapsed: boolean;
+}
+
+/** Key of the leaf whose header sits at a node's top-right corner. */
+function getTopRightLeafKey(node: DockNode): string {
+  let current = node;
+  while (current.kind === 'split') {
+    current =
+      current.axis === 'horizontal'
+        ? current.children[current.children.length - 1]
+        : current.children[0];
+  }
+  return current.kind === 'panel' ? `panel:${current.panelId}` : `group:${current.id}`;
+}
+
+/** The leaf at `node`'s top-right corner. */
+function getTopRightLeaf(node: DockNode): DockNode {
+  let current = node;
+  while (current.kind === 'split') {
+    current =
+      current.axis === 'horizontal'
+        ? current.children[current.children.length - 1]
+        : current.children[0];
+  }
+  return current;
+}
+
+/**
+ * Assigns each split collapse overlay a header slot at the top-right corner of
+ * the split. Overlays that share one corner stack from the right edge; the leaf
+ * under them reserves one slot per overlay so its own close/collapse controls
+ * stay to the left. Slot 0 is the rightmost (shallowest split).
+ */
+function getSplitCornerSlots(
+  root: DockNode,
+  collapseHandles: Map<string, DockCollapseHandle>,
+): { slotBySplit: Map<string, DockSplitSlot>; slotsByLeaf: Map<string, number> } {
+  const byLeaf = new Map<string, Array<{ id: string; depth: number; leafCollapsed: boolean }>>();
+  const visit = (node: DockNode) => {
+    if (node.kind !== 'split') {
+      return;
+    }
+    const handle = collapseHandles.get(`split:${node.id}`);
+    if (handle) {
+      const leaf = getTopRightLeaf(node);
+      const key = getTopRightLeafKey(node);
+      const list = byLeaf.get(key) ?? [];
+      list.push({ id: node.id, depth: handle.depth, leafCollapsed: !!leaf.collapsed });
+      byLeaf.set(key, list);
+    }
+    node.children.forEach(visit);
+  };
+  visit(root);
+
+  const slotBySplit = new Map<string, DockSplitSlot>();
+  const slotsByLeaf = new Map<string, number>();
+  byLeaf.forEach((list, leafKey) => {
+    const ordered = [...list].sort((a, b) => a.depth - b.depth);
+    ordered.forEach((entry, index) =>
+      slotBySplit.set(entry.id, { slot: index, leafCollapsed: entry.leafCollapsed }),
+    );
+    slotsByLeaf.set(leafKey, ordered.length);
+  });
+  return { slotBySplit, slotsByLeaf };
 }
 
 /**
@@ -358,7 +441,10 @@ export const DockRoot = observer(({ root, layoutStore, renderPanel, className }:
           } else if (hit.mode === 'tab' && hit.groupId && hit.tabIndex !== undefined) {
             // Granular tab-strip drop: insert at the resolved slot.
             layoutStore.movePanelToTabGroup(drag.panelId, hit.groupId, hit.tabIndex);
-          } else if (hit.panelId && hit.panelId !== drag.panelId) {
+          } else if (hit.panelId) {
+            // A tab can resolve to its own panel while dropping on a split
+            // anchor inside its group; the store detaches it and splits the
+            // remaining group instead of ignoring the gesture.
             layoutStore.movePanel(drag.panelId, hit.panelId, hit.mode as DockDropMode);
           }
         }
@@ -447,15 +533,32 @@ export const DockRoot = observer(({ root, layoutStore, renderPanel, className }:
     handleWindowBlur,
   ]);
 
+  const collapseHandles = useMemo(() => getCollapseHandles(root), [root]);
+  const splitSlots = useMemo(
+    () => getSplitCornerSlots(root, collapseHandles),
+    [root, collapseHandles],
+  );
+
   const rootContextValue = useMemo<DockRootContextValue>(
     () => ({
       layoutStore,
       renderPanel,
+      collapseHandles,
+      splitSlotsByLeaf: splitSlots.slotsByLeaf,
+      splitSlotByNode: splitSlots.slotBySplit,
       registerCandidate,
       startPanelDrag,
       startGroupDrag,
     }),
-    [layoutStore, registerCandidate, renderPanel, startPanelDrag, startGroupDrag],
+    [
+      layoutStore,
+      renderPanel,
+      collapseHandles,
+      splitSlots,
+      registerCandidate,
+      startPanelDrag,
+      startGroupDrag,
+    ],
   );
 
   const activeSession = layoutStore.activeDragSession;

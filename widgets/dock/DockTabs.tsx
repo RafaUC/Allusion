@@ -4,6 +4,7 @@ import type { PanelId } from '../../src/frontend/layout/panelIds';
 import { PANEL_CAPABILITIES } from '../../src/frontend/layout/panelIds';
 import type { TabAnchorRect } from '../../src/frontend/layout/anchors';
 import { useDockDragContext, useDockRenderContext } from './DockRoot';
+import { DockCollapseButton } from './DockCollapseButton';
 
 interface DockTabsProps {
   groupId: string;
@@ -12,6 +13,8 @@ interface DockTabsProps {
   onActivate: (panelId: PanelId) => void;
   onClose: (panelId: PanelId) => void;
   onReorder?: (panelId: PanelId, targetIndex: number) => void;
+  /** Suppress the group's own collapse control (used inside a collapsed split). */
+  hideCollapse?: boolean;
 }
 
 interface DockTabItemProps {
@@ -94,12 +97,15 @@ DockTabItem.displayName = 'DockTabItem';
  *   insertion slot between tabs (including the end of the strip).
  */
 export const DockTabs = React.memo(
-  ({ groupId, tabs, activeTabId, onActivate, onClose }: DockTabsProps) => {
-    const { startPanelDrag, startGroupDrag, registerCandidate } = useDockRenderContext();
+  ({ groupId, tabs, activeTabId, onActivate, onClose, hideCollapse }: DockTabsProps) => {
+    const { startPanelDrag, startGroupDrag, registerCandidate, collapseHandles, splitSlotsByLeaf } =
+      useDockRenderContext();
     const { hoveredAnchor, activeDragPanelId } = useDockDragContext();
     const stripRef = useRef<HTMLDivElement>(null);
     const [insertionLeft, setInsertionLeft] = useState<number | null>(null);
     const candidateKey = `tabstrip:${groupId}`;
+    const collapseHandle = hideCollapse ? undefined : collapseHandles.get(`group:${groupId}`);
+    const splitSlots = splitSlotsByLeaf.get(`group:${groupId}`) ?? 0;
 
     const handleDragStart = useCallback(
       (event: React.PointerEvent<HTMLButtonElement>, panelId: PanelId) => {
@@ -110,8 +116,9 @@ export const DockTabs = React.memo(
 
     const handleStripPointerDown = useCallback(
       (event: React.PointerEvent<HTMLDivElement>) => {
-        // Tabs own their own drag; the strip is the group drag handle.
-        if ((event.target as HTMLElement).closest('.dock-tab')) {
+        // Tabs own their own drag; the strip is the group drag handle. The
+        // collapse control must not start a group drag either.
+        if ((event.target as HTMLElement).closest('.dock-tab, .dock-tabs__actions')) {
           return;
         }
         startGroupDrag(groupId, tabs, activeTabId, event);
@@ -246,6 +253,20 @@ export const DockTabs = React.memo(
             style={{ left: insertionLeft }}
             aria-hidden="true"
           />
+        )}
+        {(collapseHandle || splitSlots > 0) && (
+          <div
+            className="dock-tabs__actions"
+            style={
+              splitSlots
+                ? ({ '--dock-header-split-slots': splitSlots } as React.CSSProperties)
+                : undefined
+            }
+          >
+            {collapseHandle && (
+              <DockCollapseButton handle={collapseHandle} className="dock-tabs__collapse" />
+            )}
+          </div>
         )}
       </div>
     );

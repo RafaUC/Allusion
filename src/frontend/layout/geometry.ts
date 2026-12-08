@@ -58,4 +58,18 @@ export function pointInRect(x: number, y: number, rect: Rect): boolean {
   );
 }
 export const MIN_SPLIT_RATIO = 0.1;
+
+/**
+ * Grow factors for split panes after some of them are collapsed.
+ *
+ * Flexbox only distributes a fraction of the free space equal to the sum of the
+ * grow factors, so once a sibling is collapsed the remaining factors must be
+ * renormalized to 1 or the freed space is left empty. Collapsed panes get 0
+ * because CSS sizes them to a fixed rail/bar.
+ */
+export function normalizePaneGrow(collapsed: boolean[], sizes: number[]): number[] {
+  const total = sizes.reduce((sum, size, index) => (collapsed[index] ? sum : sum + size), 0);
+  return sizes.map((size, index) => (collapsed[index] ? 0 : total > 0 ? size / total : 0));
+}
+
 export const DEFAULT_FLOAT_SIZE = { width: 360, height: 480 };

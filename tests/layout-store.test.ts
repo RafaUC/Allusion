@@ -28,4 +28,13 @@ describe('LayoutStore construction (MobX decorators)', () => {
     expect(payload.version).toBe(1);
     expect(() => JSON.stringify(payload)).not.toThrow();
   });
+
+  test('setCollapsed updates the layout and persists the flag', () => {
+    const store = createStore();
+    store.setCollapsed({ kind: 'container', id: 'split-outliner' }, true);
+    expect(JSON.stringify(store.getPersistentPreferences())).toContain('"collapsed":true');
+
+    store.setCollapsed({ kind: 'container', id: 'split-outliner' }, false);
+    expect(JSON.stringify(store.getPersistentPreferences())).not.toContain('"collapsed":true');
+  });
 });

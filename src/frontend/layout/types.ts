@@ -21,6 +21,8 @@ export type DockNodeKind = 'split' | 'tab-group' | 'panel';
 export interface DockPanelNode {
   kind: 'panel';
   panelId: PanelId;
+  /** When true, the panel is collapsed to its handle/header thickness. */
+  collapsed?: boolean;
 }
 
 /** A tab group containing one or more non-base panels. */
@@ -30,6 +32,8 @@ export interface DockTabGroupNode {
   tabs: PanelId[];
   /** Must be a member of `tabs`. */
   activeTabId: PanelId;
+  /** When true, the group is collapsed to its tab-bar thickness. */
+  collapsed?: boolean;
 }
 
 /** A split container. `sizes` are normalized ratios aligned with `children`. */
@@ -40,9 +44,45 @@ export interface DockSplitNode {
   children: DockNode[];
   /** Normalized ratios in the same order as `children`; sum should be ~1. */
   sizes: number[];
+  /** When true, the whole split collapses to the thickness of its first bar. */
+  collapsed?: boolean;
 }
 
 export type DockNode = DockSplitNode | DockTabGroupNode | DockPanelNode;
+
+/** Identifies the node that a collapse control collapses. */
+export type DockCollapseTarget =
+  | { kind: 'panel'; panelId: PanelId }
+  | { kind: 'container'; id: string };
+
+/** Edge a collapsible node shrinks toward when it collapses. */
+export type DockCollapseDirection = 'left' | 'right' | 'up' | 'down';
+
+/**
+ * A collapsible dock node derived from the tree.
+ *
+ * Every split inside another split (except branches holding the base content
+ * panel) is collapsible, as is every non-base leaf. `axis` is the parent split's
+ * axis: collapsing shrinks the node along that axis (width for rows, height for
+ * columns). `direction` is the edge the node shrinks toward, so controls can
+ * point a chevron along the collapse axis.
+ */
+export interface DockCollapseHandle {
+  /** Node key: `split:<id>`, `panel:<id>` or `group:<id>`. */
+  key: string;
+  /** Node collapsed by this handle. */
+  target: DockCollapseTarget;
+  /** Nesting depth in the dock tree (root split = 0), used to stagger controls. */
+  depth: number;
+  /** Axis along which the node is collapsed. */
+  axis: DockAxis;
+  /** Edge the node collapses toward while expanded. */
+  direction: DockCollapseDirection;
+  /** Current collapsed state of the node. */
+  collapsed: boolean;
+  /** Display label for the collapsed rail. */
+  label: string;
+}
 
 /** Where a panel was last placed, used to restore it when reopened. */
 export interface LastPlacement {

@@ -1,5 +1,5 @@
 import { resolveDropAnchor, type AnchorCandidate } from '../src/frontend/layout/anchors';
-import { normalizeSizes } from '../src/frontend/layout/geometry';
+import { normalizePaneGrow, normalizeSizes } from '../src/frontend/layout/geometry';
 
 function candidate(overrides: Partial<AnchorCandidate> = {}): AnchorCandidate {
   return {
@@ -18,6 +18,21 @@ describe('layout geometry and anchors', () => {
     expect(sizes[2]).toBeGreaterThan(sizes[0]);
     const broken = normalizeSizes([0, 0, 0]);
     expect(broken.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 6);
+  });
+
+  test('normalizePaneGrow renormalizes the panes that survive a collapse', () => {
+    const sizes = [0.2, 0.6, 0.2];
+    expect(normalizePaneGrow([false, false, false], sizes)).toEqual(sizes);
+
+    // A collapsed pane must not leave a gap: flex-grow sums to 1 again and the
+    // remaining panes keep their relative ratio.
+    const afterFirst = normalizePaneGrow([true, false, false], sizes);
+    expect(afterFirst[0]).toBe(0);
+    expect(afterFirst[1] + afterFirst[2]).toBeCloseTo(1, 6);
+    expect(afterFirst[1] / afterFirst[2]).toBeCloseTo(0.6 / 0.2, 6);
+
+    // Everything collapsed: no grow factors, no division by zero.
+    expect(normalizePaneGrow([true, true, true], sizes)).toEqual([0, 0, 0]);
   });
 
   test('center of a tabbable candidate resolves to a tab anchor', () => {

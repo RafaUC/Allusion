@@ -20,6 +20,7 @@ import {
   openPanelInLayout,
   reorderTab as reorderTabInLayout,
   resizeSplit as resizeSplitInLayout,
+  setCollapsed as setCollapsedInLayout,
   togglePanelInLayout,
   undockPanel as undockPanelInLayout,
   undockTabGroup as undockTabGroupInLayout,
@@ -28,6 +29,7 @@ import { createInitialLayout, parsePersistedLayout } from '../layout/migration';
 import { isPanelOpen, openPanelIds } from '../layout/selectors';
 import type {
   DockAnchorTarget,
+  DockCollapseTarget,
   DockDragSession,
   DockDropMode,
   FloatingPanelState,
@@ -127,6 +129,13 @@ export default class LayoutStore {
     this.applyLayout('resizeSplit', resizeSplitInLayout(this.layout, splitId, sizes), {
       splitId,
       sizes,
+    });
+  }
+
+  @action.bound setCollapsed(target: DockCollapseTarget, collapsed: boolean): void {
+    this.applyLayout('setCollapsed', setCollapsedInLayout(this.layout, target, collapsed), {
+      target,
+      collapsed,
     });
   }
 

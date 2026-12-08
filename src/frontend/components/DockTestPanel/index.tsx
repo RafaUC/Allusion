@@ -10,6 +10,7 @@ import { DockRoot, type DockPanelRenderProps } from 'widgets/dock';
 import type { PanelId } from '../../layout/panelIds';
 import type {
   DockAnchorTarget,
+  DockCollapseTarget,
   DockDragSession,
   DockDropMode,
   DockNode,
@@ -32,6 +33,7 @@ import {
   openPanelInLayout,
   reorderTab as reorderTabInLayout,
   resizeSplit as resizeSplitInLayout,
+  setCollapsed as setCollapsedInLayout,
   undockPanel as undockPanelInLayout,
   undockTabGroup as undockTabGroupInLayout,
 } from '../../layout/tree';
@@ -220,6 +222,13 @@ class DockTestLayoutStore {
     this.applyLayout('resizeSplit', resizeSplitInLayout(this.layout, splitId, sizes), {
       splitId,
       sizes,
+    });
+  }
+
+  @action.bound setCollapsed(target: DockCollapseTarget, collapsed: boolean): void {
+    this.applyLayout('setCollapsed', setCollapsedInLayout(this.layout, target, collapsed), {
+      target,
+      collapsed,
     });
   }
 
