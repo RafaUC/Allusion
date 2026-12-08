@@ -44,12 +44,12 @@ export interface DockRootProps {
 interface DockRootContextValue {
   layoutStore: LayoutStore;
   renderPanel: (props: DockPanelRenderProps) => React.ReactNode;
-  /** Collapse handles keyed by node (`split:<id>`/`panel:<id>`/`group:<id>`). */
+  /** Collapse handles keyed by node (`split:<id>`/`group:<id>`). */
   collapseHandles: Map<string, DockCollapseHandle>;
   /**
    * Number of split collapse controls that overlap a leaf's top-right header,
-   * keyed by leaf (`panel:<id>`/`group:<id>`). The leaf reserves that many
-   * slots so its own actions sit left of the split controls.
+   * keyed by leaf (`group:<id>`). The leaf reserves that many slots so its own
+   * actions sit left of the split controls.
    */
   splitSlotsByLeaf: Map<string, number>;
   /** Header slot of each split's collapse control (0 = rightmost). */
@@ -124,8 +124,6 @@ export function useDockDragContext(): DockDragContextValue {
 export interface DockSplitSlot {
   /** Slot index at the leaf's top-right corner (0 = rightmost). */
   slot: number;
-  /** The top-right leaf is collapsed to a rail/bar, so controls shift left. */
-  leafCollapsed: boolean;
 }
 
 /** Key of the leaf whose header sits at a node's top-right corner. */
@@ -137,42 +135,32 @@ function getTopRightLeafKey(node: DockNode): string {
         ? current.children[current.children.length - 1]
         : current.children[0];
   }
-  return current.kind === 'panel' ? `panel:${current.panelId}` : `group:${current.id}`;
-}
-
-/** The leaf at `node`'s top-right corner. */
-function getTopRightLeaf(node: DockNode): DockNode {
-  let current = node;
-  while (current.kind === 'split') {
-    current =
-      current.axis === 'horizontal'
-        ? current.children[current.children.length - 1]
-        : current.children[0];
-  }
-  return current;
+  return `group:${current.id}`;
 }
 
 /**
  * Assigns each split collapse overlay a header slot at the top-right corner of
  * the split. Overlays that share one corner stack from the right edge; the leaf
  * under them reserves one slot per overlay so its own close/collapse controls
- * stay to the left. Slot 0 is the rightmost (shallowest split).
+ * stay to the left. Slot 0 is the rightmost (shallowest split). The reservation
+ * holds while the leaf is collapsed too: its action rail keeps the slots (a
+ * collapsed horizontal rail widens for them), so overlays never float beside
+ * the leaf's own controls.
  */
 function getSplitCornerSlots(
   root: DockNode,
   collapseHandles: Map<string, DockCollapseHandle>,
 ): { slotBySplit: Map<string, DockSplitSlot>; slotsByLeaf: Map<string, number> } {
-  const byLeaf = new Map<string, Array<{ id: string; depth: number; leafCollapsed: boolean }>>();
+  const byLeaf = new Map<string, Array<{ id: string; depth: number }>>();
   const visit = (node: DockNode) => {
     if (node.kind !== 'split') {
       return;
     }
     const handle = collapseHandles.get(`split:${node.id}`);
     if (handle) {
-      const leaf = getTopRightLeaf(node);
       const key = getTopRightLeafKey(node);
       const list = byLeaf.get(key) ?? [];
-      list.push({ id: node.id, depth: handle.depth, leafCollapsed: !!leaf.collapsed });
+      list.push({ id: node.id, depth: handle.depth });
       byLeaf.set(key, list);
     }
     node.children.forEach(visit);
@@ -183,9 +171,7 @@ function getSplitCornerSlots(
   const slotsByLeaf = new Map<string, number>();
   byLeaf.forEach((list, leafKey) => {
     const ordered = [...list].sort((a, b) => a.depth - b.depth);
-    ordered.forEach((entry, index) =>
-      slotBySplit.set(entry.id, { slot: index, leafCollapsed: entry.leafCollapsed }),
-    );
+    ordered.forEach((entry, index) => slotBySplit.set(entry.id, { slot: index }));
     slotsByLeaf.set(leafKey, ordered.length);
   });
   return { slotBySplit, slotsByLeaf };

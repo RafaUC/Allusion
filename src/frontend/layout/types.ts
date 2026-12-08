@@ -15,20 +15,17 @@ export type DockAxis = 'horizontal' | 'vertical';
 
 export type DockDropMode = 'split-left' | 'split-right' | 'split-top' | 'split-bottom' | 'tab';
 
-export type DockNodeKind = 'split' | 'tab-group' | 'panel';
+export type DockNodeKind = 'split' | 'tab-group';
 
-/** A leaf that renders one panel. `content` is only valid as a panel leaf. */
-export interface DockPanelNode {
-  kind: 'panel';
-  panelId: PanelId;
-  /** When true, the panel is collapsed to its handle/header thickness. */
-  collapsed?: boolean;
-}
-
-/** A tab group containing one or more non-base panels. */
+/**
+ * A leaf tab group. Every leaf of the dock tree is one of these, including a
+ * leaf that renders a single panel: when `tabs` has one entry the tab strip
+ * expands that tab to fill the bar instead of showing panel chrome.
+ */
 export interface DockTabGroupNode {
   kind: 'tab-group';
   id: string;
+  /** Always at least one entry. `content` is only valid as a sole tab. */
   tabs: PanelId[];
   /** Must be a member of `tabs`. */
   activeTabId: PanelId;
@@ -48,12 +45,10 @@ export interface DockSplitNode {
   collapsed?: boolean;
 }
 
-export type DockNode = DockSplitNode | DockTabGroupNode | DockPanelNode;
+export type DockNode = DockSplitNode | DockTabGroupNode;
 
 /** Identifies the node that a collapse control collapses. */
-export type DockCollapseTarget =
-  | { kind: 'panel'; panelId: PanelId }
-  | { kind: 'container'; id: string };
+export type DockCollapseTarget = { kind: 'container'; id: string };
 
 /** Edge a collapsible node shrinks toward when it collapses. */
 export type DockCollapseDirection = 'left' | 'right' | 'up' | 'down';
@@ -68,7 +63,7 @@ export type DockCollapseDirection = 'left' | 'right' | 'up' | 'down';
  * point a chevron along the collapse axis.
  */
 export interface DockCollapseHandle {
-  /** Node key: `split:<id>`, `panel:<id>` or `group:<id>`. */
+  /** Node key: `split:<id>` or `group:<id>`. */
   key: string;
   /** Node collapsed by this handle. */
   target: DockCollapseTarget;

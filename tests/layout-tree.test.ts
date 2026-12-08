@@ -21,13 +21,14 @@ import {
 } from '../src/frontend/layout/tree';
 import type { DockNode, DockSplitNode, DockTabGroupNode } from '../src/frontend/layout/types';
 
-function findTabGroup(node: DockNode): DockTabGroupNode | undefined {
+/** First group that actually holds more than one tab; single-tab leaves are not interesting here. */
+function findMultiTabGroup(node: DockNode): DockTabGroupNode | undefined {
   if (node.kind === 'tab-group') {
-    return node;
+    return node.tabs.length > 1 ? node : undefined;
   }
   if (node.kind === 'split') {
     for (const child of node.children) {
-      const group = findTabGroup(child);
+      const group = findMultiTabGroup(child);
       if (group) {
         return group;
       }
@@ -36,14 +37,16 @@ function findTabGroup(node: DockNode): DockTabGroupNode | undefined {
   return undefined;
 }
 
-function collectTabGroups(node: DockNode, out: DockTabGroupNode[] = []): DockTabGroupNode[] {
+function collectMultiTabGroups(node: DockNode, out: DockTabGroupNode[] = []): DockTabGroupNode[] {
   if (node.kind === 'tab-group') {
-    out.push(node);
+    if (node.tabs.length > 1) {
+      out.push(node);
+    }
     return out;
   }
   if (node.kind === 'split') {
     for (const child of node.children) {
-      collectTabGroups(child, out);
+      collectMultiTabGroups(child, out);
     }
   }
   return out;
@@ -93,7 +96,7 @@ describe('layout tree (pure)', () => {
   test('tab groups activate and reorder tabs without joining base content', () => {
     let layout = createDefaultLayout();
     layout = dockPanel(layout, 'tags', 'locations', 'tab', 42);
-    const group = findTabGroup(layout.root);
+    const group = findMultiTabGroup(layout.root);
     expect(group).toBeDefined();
     expect(group?.tabs).toEqual(['locations', 'tags']);
     expect(group?.activeTabId).toBe('tags');
@@ -103,14 +106,14 @@ describe('layout tree (pure)', () => {
       throw new Error('expected tab group');
     }
     layout = reorderTab(layout, group.id, 'tags', 0);
-    expect(findTabGroup(layout.root)?.tabs).toEqual(['tags', 'locations']);
-    expect(findTabGroup(layout.root)?.activeTabId).toBe('tags');
+    expect(findMultiTabGroup(layout.root)?.tabs).toEqual(['tags', 'locations']);
+    expect(findMultiTabGroup(layout.root)?.activeTabId).toBe('tags');
   });
 
   test('base content cannot join a tab group', () => {
     const layout = createDefaultLayout();
     const grouped = dockPanel(layout, 'content', 'locations', 'tab', 7);
-    expect(findTabGroup(grouped.root)).toBeUndefined();
+    expect(findMultiTabGroup(grouped.root)).toBeUndefined();
     expect(containsPanel(grouped.root, 'content')).toBe(true);
   });
 
@@ -126,40 +129,40 @@ describe('layout tree (pure)', () => {
   test('movePanelToTabGroup inserts at an explicit slot (cross-group)', () => {
     let layout = createDefaultLayout();
     layout = dockPanel(layout, 'tags', 'locations', 'tab', 42);
-    const group = findTabGroup(layout.root);
+    const group = findMultiTabGroup(layout.root);
     if (!group) {
       throw new Error('expected tab group');
     }
     expect(group.tabs).toEqual(['locations', 'tags']);
 
     layout = movePanelToTabGroup(layout, 'inspector', group.id, 1);
-    expect(findTabGroup(layout.root)?.tabs).toEqual(['locations', 'inspector', 'tags']);
+    expect(findMultiTabGroup(layout.root)?.tabs).toEqual(['locations', 'inspector', 'tags']);
     expect(containsPanel(layout.root, 'inspector')).toBe(true);
   });
 
   test('movePanelToTabGroup reorders inside the same group', () => {
     let layout = createDefaultLayout();
     layout = dockPanel(layout, 'tags', 'locations', 'tab', 42);
-    const group = findTabGroup(layout.root);
+    const group = findMultiTabGroup(layout.root);
     if (!group) {
       throw new Error('expected tab group');
     }
     layout = movePanelToTabGroup(layout, 'inspector', group.id, 2);
     layout = movePanelToTabGroup(layout, 'inspector', group.id, 0);
-    expect(findTabGroup(layout.root)?.tabs).toEqual(['inspector', 'locations', 'tags']);
+    expect(findMultiTabGroup(layout.root)?.tabs).toEqual(['inspector', 'locations', 'tags']);
   });
 
   test('movePanel splits a tab out of its own group', () => {
     let layout = createDefaultLayout();
     layout = dockPanel(layout, 'tags', 'locations', 'tab', 42);
-    expect(findTabGroup(layout.root)?.tabs).toEqual(['locations', 'tags']);
+    expect(findMultiTabGroup(layout.root)?.tabs).toEqual(['locations', 'tags']);
 
     // Dropping the active tab on a split anchor of its own group reports the
     // same panel as source and target. It must leave the group and create a
     // split with the remaining tabs instead of being ignored.
     layout = movePanel(layout, 'tags', 'tags', 'split-right', 43);
 
-    expect(findTabGroup(layout.root)).toBeUndefined();
+    expect(findMultiTabGroup(layout.root)).toBeUndefined();
     expect(containsPanel(layout.root, 'tags')).toBe(true);
     expect(containsPanel(layout.root, 'locations')).toBe(true);
     const locationsPath = findPanelPath(layout.root, 'locations');
@@ -175,12 +178,12 @@ describe('layout tree (pure)', () => {
     let layout = createDefaultLayout();
     layout = dockPanel(layout, 'tags', 'locations', 'tab', 42);
     layout = dockPanel(layout, 'file-info', 'inspector', 'tab', 43);
-    const groups = collectTabGroups(layout.root);
+    const groups = collectMultiTabGroups(layout.root);
     expect(groups).toHaveLength(2);
     const [source, target] = groups;
 
     layout = mergeTabGroups(layout, source.id, target.id);
-    const merged = collectTabGroups(layout.root);
+    const merged = collectMultiTabGroups(layout.root);
     expect(merged).toHaveLength(1);
     expect(merged[0].tabs).toEqual([...target.tabs, ...source.tabs]);
     expect(containsPanel(layout.root, source.tabs[0])).toBe(true);
@@ -190,15 +193,15 @@ describe('layout tree (pure)', () => {
   test('moveTabGroup moves the whole group onto a split anchor', () => {
     let layout = createDefaultLayout();
     layout = dockPanel(layout, 'tags', 'locations', 'tab', 42);
-    const group = findTabGroup(layout.root);
+    const group = findMultiTabGroup(layout.root);
     if (!group) {
       throw new Error('expected tab group');
     }
     const tabs = [...group.tabs];
 
     layout = moveTabGroup(layout, group.id, 'content', 'split-bottom', 99);
-    expect(findTabGroup(layout.root)?.id).toBe(group.id);
-    expect(findTabGroup(layout.root)?.tabs).toEqual(tabs);
+    expect(findMultiTabGroup(layout.root)?.id).toBe(group.id);
+    expect(findMultiTabGroup(layout.root)?.tabs).toEqual(tabs);
     expect(containsPanel(layout.root, 'content')).toBe(true);
   });
 
@@ -210,7 +213,12 @@ describe('layout tree (pure)', () => {
       throw new Error('expected split root');
     }
     expect(root.axis).toBe('vertical');
-    expect(root.children[0]).toEqual({ kind: 'panel', panelId: 'tags' });
+    expect(root.children[0]).toEqual({
+      kind: 'tab-group',
+      id: 'leaf-tags',
+      tabs: ['tags'],
+      activeTabId: 'tags',
+    });
     expect(root.sizes[0]).toBeCloseTo(0.25, 5);
     expect(containsPanel(root, 'content')).toBe(true);
   });
@@ -218,7 +226,7 @@ describe('layout tree (pure)', () => {
   test('dockTabGroupToLayoutEdge wraps the root with the whole group', () => {
     let layout = createDefaultLayout();
     layout = dockPanel(layout, 'tags', 'locations', 'tab', 42);
-    const group = findTabGroup(layout.root);
+    const group = findMultiTabGroup(layout.root);
     if (!group) {
       throw new Error('expected tab group');
     }
@@ -242,14 +250,14 @@ describe('layout tree (pure)', () => {
   test('undockTabGroup floats every tab of the group in one window', () => {
     let layout = createDefaultLayout();
     layout = dockPanel(layout, 'tags', 'locations', 'tab', 42);
-    const group = findTabGroup(layout.root);
+    const group = findMultiTabGroup(layout.root);
     if (!group) {
       throw new Error('expected tab group');
     }
     const tabs = [...group.tabs];
 
     layout = undockTabGroup(layout, group.id, { x: 10, y: 20, width: 300, height: 200 }, 88);
-    expect(collectTabGroups(layout.root)).toHaveLength(0);
+    expect(collectMultiTabGroups(layout.root)).toHaveLength(0);
     expect(layout.floatingPanels).toHaveLength(1);
     expect(layout.floatingPanels[0].panelIds).toEqual(tabs);
     for (const tabId of tabs) {
@@ -279,15 +287,15 @@ describe('layout tree (pure)', () => {
     expect(handles.has('split:split-main')).toBe(false);
     expect([...handles.values()].some((handle) => handle.label === 'content')).toBe(false);
 
-    // Leaf panels keep their own handles, pointing along the collapse axis.
-    expect(handles.get('panel:locations')).toMatchObject({
-      target: { kind: 'panel', panelId: 'locations' },
+    // Leaf groups keep their own handles, pointing along the collapse axis.
+    expect(handles.get('group:leaf-locations')).toMatchObject({
+      target: { kind: 'container', id: 'leaf-locations' },
       axis: 'vertical',
       direction: 'up',
       depth: 2,
     });
-    expect(handles.get('panel:saved-searches')?.direction).toBe('down');
-    expect(handles.get('panel:tags')?.axis).toBe('vertical');
+    expect(handles.get('group:leaf-saved-searches')?.direction).toBe('down');
+    expect(handles.get('group:leaf-tags')?.axis).toBe('vertical');
   });
 
   test('collapsing a split survives normalization and expands again', () => {
@@ -296,23 +304,23 @@ describe('layout tree (pure)', () => {
 
     expect(getCollapseHandles(layout.root).get('split:split-outliner')?.collapsed).toBe(true);
     // A collapsed split renders only its first leaf, so inner handles disappear.
-    expect(getCollapseHandles(layout.root).has('panel:locations')).toBe(false);
-    expect(getCollapseHandles(layout.root).has('panel:tags')).toBe(false);
+    expect(getCollapseHandles(layout.root).has('group:leaf-locations')).toBe(false);
+    expect(getCollapseHandles(layout.root).has('group:leaf-tags')).toBe(false);
 
     layout = resizeSplit(layout, 'split-main', [0.3, 0.5, 0.2]);
     expect(getCollapseHandles(layout.root).get('split:split-outliner')?.collapsed).toBe(true);
 
     layout = setCollapsed(layout, { kind: 'container', id: 'split-outliner' }, false);
     expect(getCollapseHandles(layout.root).get('split:split-outliner')?.collapsed).toBe(false);
-    expect(getCollapseHandles(layout.root).has('panel:locations')).toBe(true);
-    expect(getCollapseHandles(layout.root).has('panel:tags')).toBe(true);
+    expect(getCollapseHandles(layout.root).has('group:leaf-locations')).toBe(true);
+    expect(getCollapseHandles(layout.root).has('group:leaf-tags')).toBe(true);
   });
 
-  test('collapsing a panel uses its parent split axis', () => {
+  test('collapsing a leaf group uses its parent split axis', () => {
     let layout = createDefaultLayout();
-    layout = setCollapsed(layout, { kind: 'panel', panelId: 'tags' }, true);
+    layout = setCollapsed(layout, { kind: 'container', id: 'leaf-tags' }, true);
 
-    const handle = getCollapseHandles(layout.root).get('panel:tags');
+    const handle = getCollapseHandles(layout.root).get('group:leaf-tags');
     expect(handle?.axis).toBe('vertical');
     expect(handle?.direction).toBe('up');
     expect(handle?.collapsed).toBe(true);
@@ -324,14 +332,14 @@ describe('layout tree (pure)', () => {
     const rootCollapsed = setCollapsed(layout, { kind: 'container', id: 'split-main' }, true);
     expect((rootCollapsed.root as DockSplitNode).collapsed).toBeFalsy();
 
-    const contentCollapsed = setCollapsed(layout, { kind: 'panel', panelId: 'content' }, true);
+    const contentCollapsed = setCollapsed(layout, { kind: 'container', id: 'leaf-content' }, true);
     const root = contentCollapsed.root;
     if (root.kind !== 'split') {
       throw new Error('expected split root');
     }
     const content = root.children.find(
-      (child) => child.kind === 'panel' && child.panelId === 'content',
+      (child) => child.kind === 'tab-group' && child.id === 'leaf-content',
     );
-    expect(content && content.kind === 'panel' ? content.collapsed : true).toBeFalsy();
+    expect(content && content.kind === 'tab-group' ? content.collapsed : true).toBeFalsy();
   });
 });

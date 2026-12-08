@@ -106,7 +106,12 @@ function createInitialTestLayout(): LayoutModel {
         id: 'test-split-left',
         axis: 'vertical',
         children: [
-          { kind: 'panel', panelId: 'locations' },
+          {
+            kind: 'tab-group',
+            id: 'leaf-locations',
+            tabs: ['locations'],
+            activeTabId: 'locations',
+          },
           {
             kind: 'tab-group',
             id: 'test-tabs-left',
@@ -132,8 +137,18 @@ function createInitialTestLayout(): LayoutModel {
             id: 'test-split-right-bottom',
             axis: 'horizontal',
             children: [
-              { kind: 'panel', panelId: 'file-extra-properties-editor' },
-              { kind: 'panel', panelId: 'file-info' },
+              {
+                kind: 'tab-group',
+                id: 'leaf-file-extra-properties-editor',
+                tabs: ['file-extra-properties-editor'],
+                activeTabId: 'file-extra-properties-editor',
+              },
+              {
+                kind: 'tab-group',
+                id: 'leaf-file-info',
+                tabs: ['file-info'],
+                activeTabId: 'file-info',
+              },
             ],
             sizes: [0.5, 0.5],
           },

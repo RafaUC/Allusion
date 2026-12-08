@@ -8,7 +8,7 @@
  */
 export const DockLayers = [
   'dock-base',
-  'dock-panel',
+  'dock-leaf',
   'dock-drag-preview',
   'dock-anchor',
   'dock-float',
@@ -25,7 +25,7 @@ export const DOCK_LAYER_ATTRIBUTE = 'data-dock-layer';
 
 export const DOCK_LAYER_Z_INDEX: Readonly<Record<DockLayer, number>> = {
   'dock-base': 0,
-  'dock-panel': 10,
+  'dock-leaf': 10,
   'dock-drag-preview': 20,
   'dock-anchor': 30,
   'dock-float': 40,
@@ -38,14 +38,14 @@ export const DOCK_LAYER_Z_INDEX: Readonly<Record<DockLayer, number>> = {
 /**
  * DOM selectors owned by each layer.
  *
- * `dock-base` and `dock-panel` point at existing ids. Dialog, context menu and
+ * `dock-base` and `dock-leaf` point at existing ids. Dialog, context menu and
  * popover selectors are the current `widgets/popovers` containers; the dock
  * `dock-*` classes are introduced by Tasks 2.1-4.2. `FloatingPanel` still uses
  * `data-popover` and moves to the `dock-float` layer in Task 4.1.
  */
 export const DOCK_LAYER_SELECTORS: Readonly<Record<DockLayer, readonly string[]>> = {
   'dock-base': ['#main', '#content-view', '#gallery-content', '#list'],
-  'dock-panel': ['#outliner', '#inspector', '.dock-panel'],
+  'dock-leaf': ['#outliner', '#inspector', '.dock-tab-group'],
   'dock-drag-preview': ['.dock-drag-preview'],
   'dock-anchor': ['.dock-anchor', '.dock-anchor-region'],
   'dock-float': ['.dock-float'],
