@@ -208,13 +208,15 @@ header {
 
 // ACTIONBAR
 
+// The action bar is a fixed footer under the dock tree, outside the dock
+// container, so moving or floating panels cannot detach or cover it.
 #actionbar {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
+  position: relative;
+  flex: 0 0 2rem;
   height: 2rem;
   justify-content: center;
+  border-top: 0.0625rem solid var(--border-color);
+  background: var(--background-color-alt);
 
   .toolbar-button {
     margin: 0.25rem;

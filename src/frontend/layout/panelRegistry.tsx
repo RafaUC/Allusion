@@ -78,7 +78,11 @@ const DockFileInfo = observer(() => {
   return file ? <ExifViewer file={file} /> : null;
 });
 
-const DockContentView = () => <ContentView dockMode />;
+const DockContentView = () => (
+  <main id="main">
+    <ContentView dockMode />
+  </main>
+);
 
 /** Components are registered once; the layout determines which instances are mounted. */
 export const PANEL_REGISTRY: Record<PanelId, React.ComponentType> = {
@@ -86,7 +90,7 @@ export const PANEL_REGISTRY: Record<PanelId, React.ComponentType> = {
   locations: DockLocationsPanel,
   tags: DockTagsPanel,
   'saved-searches': DockSavedSearchesPanel,
-  inspector: Inspector,
+  inspector: () => <Inspector dockMode />,
   'file-tags-editor': DockFileTagsEditor,
   'file-extra-properties-editor': DockFileExtraPropertiesEditor,
   'file-info': DockFileInfo,

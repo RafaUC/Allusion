@@ -1,7 +1,6 @@
 import { action, makeObservable, observable } from 'mobx';
 
-import type { PanelId } from '../layout/panelIds';
-import { PanelIds } from '../layout/panelIds';
+import { BASE_PANEL_ID, PanelIds, type PanelId } from '../layout/panelIds';
 import {
   activateTab as activateTabInLayout,
   closePanelInLayout,
@@ -10,6 +9,7 @@ import {
   dockPanel as dockPanelInLayout,
   dockPanelToLayoutEdge as dockPanelToLayoutEdgeInLayout,
   dockTabGroupToLayoutEdge as dockTabGroupToLayoutEdgeInLayout,
+  findNodeById,
   focusPanel as focusPanelInLayout,
   formatLayoutSummary,
   movePanel as movePanelInLayout,
@@ -18,6 +18,7 @@ import {
   moveTabGroup as moveTabGroupInLayout,
   normalizeLayout,
   openPanelInLayout,
+  OUTLINER_SPLIT_ID,
   reorderTab as reorderTabInLayout,
   resizeSplit as resizeSplitInLayout,
   setCollapsed as setCollapsedInLayout,
@@ -228,7 +229,7 @@ export default class LayoutStore {
     console.debug(`${LOG_SCOPE} layout:resetLayout`, {
       before: this.summarizeLayout(this.layout),
     });
-    this.layout = createDefaultLayout();
+    this.layout = createInitialLayout();
     this.activeDragSession = null;
     this.hoveredAnchor = null;
     console.debug(`${LOG_SCOPE} layout:resetLayout:done`, {
@@ -250,6 +251,9 @@ export default class LayoutStore {
   }
 
   @action.bound setPanelOpen(panelId: PanelId, open: boolean): void {
+    if (panelId === BASE_PANEL_ID || isPanelOpen(this.layout, panelId) === open) {
+      return;
+    }
     if (open) {
       this.openPanel(panelId);
     } else {
@@ -257,10 +261,44 @@ export default class LayoutStore {
     }
   }
 
+  /**
+   * Applies several presence changes as one layout update. The legacy UiStore
+   * toggles the whole outliner at once; batching keeps that a single observer
+   * notification and avoids feedback loops with the UiStore adapters.
+   */
   @action.bound setPanelsOpen(panelIds: PanelId[], open: boolean): void {
+    let next = this.layout;
+    let changed = false;
     for (const panelId of panelIds) {
-      this.setPanelOpen(panelId, open);
+      if (panelId === BASE_PANEL_ID || isPanelOpen(next, panelId) === open) {
+        continue;
+      }
+      next = open
+        ? openPanelInLayout(next, panelId, this.nextIdSeed())
+        : closePanelInLayout(next, panelId);
+      changed = true;
     }
+    if (changed) {
+      this.applyLayout('setPanelsOpen', next, { panelIds, open });
+    }
+  }
+
+  /**
+   * Legacy outliner toggle adapter. Collapsing the outliner split keeps its
+   * panels placed, so expanding restores the original arrangement instead of
+   * rebuilding it.
+   */
+  @action.bound setOutlinerOpen(open: boolean): void {
+    const node = findNodeById(this.layout.root, OUTLINER_SPLIT_ID);
+    if (!node || node.kind !== 'split' || !!node.collapsed === !open) {
+      return;
+    }
+    this.setCollapsed({ kind: 'container', id: OUTLINER_SPLIT_ID }, !open);
+  }
+
+  isOutlinerOpen(): boolean {
+    const node = findNodeById(this.layout.root, OUTLINER_SPLIT_ID);
+    return node?.kind === 'split' ? !node.collapsed : false;
   }
 
   @action.bound openAllPanels(): void {

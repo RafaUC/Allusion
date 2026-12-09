@@ -41,12 +41,19 @@ export interface DockRootProps {
   root: DockNode;
   layoutStore: LayoutStore;
   renderPanel: (props: DockPanelRenderProps) => React.ReactNode;
+  /**
+   * Optional chrome rendered below a container, outside the panel tree. Used by
+   * the app shell to anchor the outliner action bar under the outliner split
+   * without turning it into a dockable panel.
+   */
+  renderContainerFooter?: (node: DockNode) => React.ReactNode;
   className?: string;
 }
 
 interface DockRootContextValue {
   layoutStore: LayoutStore;
   renderPanel: (props: DockPanelRenderProps) => React.ReactNode;
+  renderContainerFooter?: (node: DockNode) => React.ReactNode;
   /** Collapse handles keyed by node (`split:<id>`/`group:<id>`). */
   collapseHandles: Map<string, DockCollapseHandle>;
   /**
@@ -110,7 +117,9 @@ export function useDockDragContext(): DockDragContextValue {
  * Root renderer for a dock layout tree.
  * It owns pointer-drag orchestration and shares render/drag callbacks through context.
  */
-export const DockRoot = observer(({ root, layoutStore, renderPanel, className }: DockRootProps) => {
+export const DockRoot = observer((props: DockRootProps) => {
+  const { root, layoutStore, renderPanel, className } = props;
+  const renderContainerFooter = props.renderContainerFooter;
   const rootRef = useRef<HTMLDivElement>(null);
   const candidatesRef = useRef<Map<string, AnchorCandidate>>(new Map());
   const anchorKeyRef = useRef('');
@@ -352,6 +361,7 @@ export const DockRoot = observer(({ root, layoutStore, renderPanel, className }:
     () => ({
       layoutStore,
       renderPanel,
+      renderContainerFooter,
       collapseHandles,
       splitSlotsByLeaf: splitSlots.slotsByLeaf,
       splitSlotByNode: splitSlots.slotBySplit,
@@ -362,6 +372,7 @@ export const DockRoot = observer(({ root, layoutStore, renderPanel, className }:
     [
       layoutStore,
       renderPanel,
+      renderContainerFooter,
       collapseHandles,
       splitSlots,
       registerCandidate,

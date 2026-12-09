@@ -30,6 +30,23 @@
   min-height: 0;
 }
 
+// A split with non-panel chrome below it (the outliner action bar). The split
+// takes the remaining space and the footer keeps its intrinsic height.
+.dock-split-with-footer {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.dock-split-with-footer > .dock-split {
+  flex: 1 1 0;
+  height: auto;
+  min-height: 0;
+}
+
 .dock-split__pane {
   // Non-collapsed panes grow by their split ratio from a zero basis, so the
   // space freed by a collapsed sibling is redistributed instead of left empty.
@@ -102,7 +119,17 @@
   min-height: 0;
 }
 
-// The base content fills its dock leaf rather than reserving space for the main toolbar.
+// The base content fills its dock leaf rather than reserving space for the main
+// toolbar. `#main` keeps the gallery wrapper the app expects.
+.dock-tab-panel > #main {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.dock-tab-panel > #main > #content-view,
 .dock-tab-panel > #content-view {
   position: relative;
   inset: auto;

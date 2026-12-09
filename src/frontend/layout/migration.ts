@@ -7,12 +7,32 @@
  * saved layout payload (or it is invalid), the default layout is used and users
  * can rearrange panels after the update.
  */
-import { createDefaultLayout } from './tree';
+import { closePanelInLayout, createDefaultLayout } from './tree';
 import { parseLayoutPayload } from './validation';
 import type { LayoutModel, LayoutMigrationResult } from './types';
 
+/**
+ * Panels that the pre-dock app kept hidden until the user asked for them. The
+ * default dock layout starts with the outliner and content visible and these
+ * panels closed; they stay in `panelState` so they can be reopened.
+ */
+const INITIALLY_CLOSED_PANELS = [
+  'inspector',
+  'file-tags-editor',
+  'file-extra-properties-editor',
+  'file-info',
+] as const;
+
+/**
+ * Production default. `createDefaultLayout` keeps every panel placed for the
+ * pure tests; the application starts from the same arrangement but with the
+ * inspector and editors detached, matching the legacy shell's defaults.
+ */
 export function createInitialLayout(): LayoutModel {
-  return createDefaultLayout();
+  return INITIALLY_CLOSED_PANELS.reduce(
+    (layout, panelId) => closePanelInLayout(layout, panelId),
+    createDefaultLayout(),
+  );
 }
 
 export function parsePersistedLayout(value: unknown): LayoutMigrationResult {

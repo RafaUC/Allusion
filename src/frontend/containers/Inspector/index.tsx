@@ -11,14 +11,20 @@ import ExifViewer from 'src/frontend/components/ExifViewer';
 import { Thumbnail } from '../ContentView/GalleryItem';
 import TagSelectorSettingsButton from 'src/frontend/components/TagSelectorSettingsButton';
 
-const Inspector = observer(() => {
+interface InspectorProps {
+  /** Presence is driven by the dock layout instead of the legacy UiStore flags. */
+  dockMode?: boolean;
+}
+
+const Inspector = observer(({ dockMode = false }: InspectorProps) => {
   const { uiStore, fileStore } = useStore();
   const epSectionHeaderId = useId();
 
   if (
     uiStore.firstItemIndex >= fileStore.fileList.length ||
-    (uiStore.isSlideMode && !uiStore.isSlideInspectorOpen) ||
-    (!uiStore.isSlideMode && !uiStore.isOverviewInspectorOpen)
+    (!dockMode &&
+      ((uiStore.isSlideMode && !uiStore.isSlideInspectorOpen) ||
+        (!uiStore.isSlideMode && !uiStore.isOverviewInspectorOpen)))
   ) {
     return (
       <aside id="inspector" className="inspector">

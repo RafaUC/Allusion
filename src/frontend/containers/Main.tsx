@@ -3,14 +3,12 @@ import { observer } from 'mobx-react-lite';
 import React, { useEffect, useRef } from 'react';
 
 import { ContextMenuLayer } from 'widgets/menus';
-import { Split } from 'widgets/split';
 import { useStore } from '../contexts/StoreContext';
 import { DnDAttribute, TagDnDProvider } from '../contexts/TagDnDContext';
 import { useAction } from '../hooks/mobx';
 import { comboMatches, getKeyCombo, parseKeyCombo } from '../hotkeyParser';
 import AppToolbar from './AppToolbar';
-import ContentView from './ContentView';
-import Outliner from './Outliner';
+import DockWorkspace from './DockWorkspace';
 
 const Main = () => {
   const { uiStore } = useStore();
@@ -66,20 +64,9 @@ const Main = () => {
           <div onKeyDown={handleShortcuts}>
             <AppToolbar />
           </div>
-          <Split
-            id="window-splitter"
-            primary={<Outliner />}
-            secondary={
-              <main id="main" onKeyDown={handleShortcuts}>
-                <ContentView />
-              </main>
-            }
-            axis="vertical"
-            align="left"
-            splitPoint={uiStore.outlinerWidth}
-            isExpanded={uiStore.isOutlinerOpen}
-            onMove={uiStore.moveOutlinerSplitter}
-          />
+          <div id="dock-workspace" className="dock-workspace" onKeyDown={handleShortcuts}>
+            <DockWorkspace />
+          </div>
         </div>
       </TagDnDProvider>
     </ContextMenuLayer>
