@@ -14,9 +14,9 @@ import type {
 } from '../types';
 import { splitSpecForMode } from '../geometry';
 import { setPanelOpenState } from './panelState';
-import { normalizeLayoutInPlace } from './normalize';
+import { withLayout } from './normalize';
 import { closePanelInLayout } from './presence';
-import { cloneLayout, isSplit, isTabGroup, leafNode, makeId } from './nodes';
+import { cloneLayout, isSplit, isTabGroup, leafNode, makeId, splitAround } from './nodes';
 import {
   detachPanel,
   insertAtTarget,
@@ -54,26 +54,26 @@ export function dockPanel(
   if (panelId === BASE_PANEL_ID) {
     return layout;
   }
-  const next = cloneLayout(layout);
-  detachPanel(next, panelId);
-  const target = containsPanel(next.root, targetPanelId)
-    ? targetPanelId
-    : getFallbackTargetPanelId(next.root);
-  next.root =
-    (insertAtTarget(next.root, target, panelId, mode, idSeed) as DockNode | null) ?? next.root;
-  if (!containsPanel(next.root, panelId)) {
+  return withLayout(layout, (next) => {
+    detachPanel(next, panelId);
+    const target = containsPanel(next.root, targetPanelId)
+      ? targetPanelId
+      : getFallbackTargetPanelId(next.root);
     next.root =
-      (insertAtTarget(
-        next.root,
-        getFallbackTargetPanelId(next.root),
-        panelId,
-        'split-right',
-        idSeed,
-      ) as DockNode | null) ?? next.root;
-  }
-  next.panelState = setPanelOpenState(next.panelState, panelId, true);
-  next.focusedPanelId = panelId;
-  return normalizeLayoutInPlace(next).layout;
+      (insertAtTarget(next.root, target, panelId, mode, idSeed) as DockNode | null) ?? next.root;
+    if (!containsPanel(next.root, panelId)) {
+      next.root =
+        (insertAtTarget(
+          next.root,
+          getFallbackTargetPanelId(next.root),
+          panelId,
+          'split-right',
+          idSeed,
+        ) as DockNode | null) ?? next.root;
+    }
+    next.panelState = setPanelOpenState(next.panelState, panelId, true);
+    next.focusedPanelId = panelId;
+  });
 }
 
 export function undockPanel(
@@ -85,18 +85,18 @@ export function undockPanel(
   if (panelId === BASE_PANEL_ID || !canPanelFloat(panelId)) {
     return layout;
   }
-  const next = cloneLayout(layout);
-  detachPanel(next, panelId);
-  next.floatingPanels.push({
-    id: makeId('float', idSeed),
-    panelIds: [panelId],
-    activePanelId: panelId,
-    bounds,
-    zIndex: 1,
+  return withLayout(layout, (next) => {
+    detachPanel(next, panelId);
+    next.floatingPanels.push({
+      id: makeId('float', idSeed),
+      panelIds: [panelId],
+      activePanelId: panelId,
+      bounds,
+      zIndex: 1,
+    });
+    next.panelState = setPanelOpenState(next.panelState, panelId, true);
+    next.focusedPanelId = panelId;
   });
-  next.panelState = setPanelOpenState(next.panelState, panelId, true);
-  next.focusedPanelId = panelId;
-  return normalizeLayoutInPlace(next).layout;
 }
 
 export function movePanel(
@@ -152,13 +152,12 @@ export function movePanelToTabGroup(
     }
     return reorderTab(layout, targetGroupId, panelId, insertAt);
   }
-  const next = cloneLayout(layout);
-  detachPanel(next, panelId);
-  const updated = insertPanelIntoGroupById(next.root, targetGroupId, panelId, index);
-  next.root = updated;
-  next.panelState = setPanelOpenState(next.panelState, panelId, true);
-  next.focusedPanelId = panelId;
-  return normalizeLayoutInPlace(next).layout;
+  return withLayout(layout, (next) => {
+    detachPanel(next, panelId);
+    next.root = insertPanelIntoGroupById(next.root, targetGroupId, panelId, index);
+    next.panelState = setPanelOpenState(next.panelState, panelId, true);
+    next.focusedPanelId = panelId;
+  });
 }
 
 /**
@@ -183,24 +182,24 @@ export function mergeTabGroups(
   if (movingTabs.length === 0) {
     return layout;
   }
-  const next = cloneLayout(layout);
-  const withoutSource = removeNodeById(next.root, sourceGroupId);
-  if (!withoutSource || !findTabGroupById(withoutSource, targetGroupId)) {
-    return layout;
-  }
-  let insertAt =
-    index === undefined ? target.tabs.length : Math.max(0, Math.min(index, target.tabs.length));
-  let root = withoutSource;
-  for (const tabId of movingTabs) {
-    root = insertPanelIntoGroupById(root, targetGroupId, tabId, insertAt);
-    insertAt += 1;
-  }
-  next.root = setTabGroupActiveById(root, targetGroupId, movingTabs[0]);
-  for (const tabId of movingTabs) {
-    next.panelState = setPanelOpenState(next.panelState, tabId, true);
-  }
-  next.focusedPanelId = movingTabs[0];
-  return normalizeLayoutInPlace(next).layout;
+  return withLayout(layout, (next) => {
+    const withoutSource = removeNodeById(next.root, sourceGroupId);
+    if (!withoutSource || !findTabGroupById(withoutSource, targetGroupId)) {
+      return false;
+    }
+    let insertAt =
+      index === undefined ? target.tabs.length : Math.max(0, Math.min(index, target.tabs.length));
+    let root = withoutSource;
+    for (const tabId of movingTabs) {
+      root = insertPanelIntoGroupById(root, targetGroupId, tabId, insertAt);
+      insertAt += 1;
+    }
+    next.root = setTabGroupActiveById(root, targetGroupId, movingTabs[0]);
+    for (const tabId of movingTabs) {
+      next.panelState = setPanelOpenState(next.panelState, tabId, true);
+    }
+    next.focusedPanelId = movingTabs[0];
+  });
 }
 
 /**
@@ -221,25 +220,25 @@ export function moveTabGroup(
   if (!group || group.tabs.includes(targetPanelId) || !containsPanel(layout.root, targetPanelId)) {
     return layout;
   }
-  const withoutGroup = removeNodeById(layout.root, groupId);
-  if (!withoutGroup || !containsPanel(withoutGroup, targetPanelId)) {
-    return layout;
-  }
-  const nextRoot = insertNodeAtTarget(
-    withoutGroup,
-    targetPanelId,
-    copyTabGroupNode(group),
-    mode,
-    idSeed,
-  );
-  // insertNodeAtTarget returns the input unchanged when no insertion happened.
-  if (!nextRoot || nextRoot === withoutGroup) {
-    return layout;
-  }
-  const next = cloneLayout(layout);
-  next.root = nextRoot;
-  next.focusedPanelId = group.activeTabId;
-  return normalizeLayoutInPlace(next).layout;
+  return withLayout(layout, (next) => {
+    const withoutGroup = removeNodeById(next.root, groupId);
+    if (!withoutGroup || !containsPanel(withoutGroup, targetPanelId)) {
+      return false;
+    }
+    const nextRoot = insertNodeAtTarget(
+      withoutGroup,
+      targetPanelId,
+      copyTabGroupNode(group),
+      mode,
+      idSeed,
+    );
+    // insertNodeAtTarget returns the input unchanged when no insertion happened.
+    if (!nextRoot || nextRoot === withoutGroup) {
+      return false;
+    }
+    next.root = nextRoot;
+    next.focusedPanelId = group.activeTabId;
+  });
 }
 
 /** Default ratio used when docking a panel/group to an outer layout edge. */
@@ -256,17 +255,9 @@ function wrapRootAtEdge(
   if (!spec) {
     return null;
   }
-  const children = spec.before ? [inserted, root] : [root, inserted];
-  const sizes = spec.before
-    ? [LAYOUT_EDGE_SIZE, 1 - LAYOUT_EDGE_SIZE]
-    : [1 - LAYOUT_EDGE_SIZE, LAYOUT_EDGE_SIZE];
-  return normalizeNode({
-    kind: 'split',
-    id: makeId('split', idSeed),
-    axis: spec.axis,
-    children,
-    sizes,
-  });
+  return normalizeNode(
+    splitAround(spec.axis, spec.before, inserted, root, idSeed, LAYOUT_EDGE_SIZE),
+  );
 }
 
 /**
@@ -282,17 +273,17 @@ export function dockPanelToLayoutEdge(
   if (panelId === BASE_PANEL_ID || mode === 'tab') {
     return layout;
   }
-  const next = cloneLayout(layout);
-  // Prunes the panel from the tree and cleans stale float records in one step.
-  detachPanel(next, panelId);
-  const wrapped = wrapRootAtEdge(next.root, leafNode(panelId), mode, idSeed);
-  if (!wrapped) {
-    return layout;
-  }
-  next.root = wrapped;
-  next.panelState = setPanelOpenState(next.panelState, panelId, true);
-  next.focusedPanelId = panelId;
-  return normalizeLayoutInPlace(next).layout;
+  return withLayout(layout, (next) => {
+    // Prunes the panel from the tree and cleans stale float records in one step.
+    detachPanel(next, panelId);
+    const wrapped = wrapRootAtEdge(next.root, leafNode(panelId), mode, idSeed);
+    if (!wrapped) {
+      return false;
+    }
+    next.root = wrapped;
+    next.panelState = setPanelOpenState(next.panelState, panelId, true);
+    next.focusedPanelId = panelId;
+  });
 }
 
 /** Docks a whole tab group to an outer edge of the layout. */
@@ -317,10 +308,10 @@ export function dockTabGroupToLayoutEdge(
   if (!wrapped) {
     return layout;
   }
-  const next = cloneLayout(layout);
-  next.root = wrapped;
-  next.focusedPanelId = group.activeTabId;
-  return normalizeLayoutInPlace(next).layout;
+  return withLayout(layout, (next) => {
+    next.root = wrapped;
+    next.focusedPanelId = group.activeTabId;
+  });
 }
 
 /**
@@ -346,25 +337,25 @@ export function undockTabGroup(
     return layout;
   }
   const activePanelId = panelIds.includes(group.activeTabId) ? group.activeTabId : panelIds[0];
-  const next = cloneLayout(layout);
-  next.root = withoutGroup;
-  for (const id of panelIds) {
-    // Also clears stale float records holding the panel. In a consistent
-    // layout the moving panels only live in the tree, so this is defensive.
-    detachPanel(next, id);
-  }
-  next.floatingPanels.push({
-    id: makeId('float', idSeed),
-    panelIds,
-    activePanelId,
-    bounds,
-    zIndex: 1,
+  return withLayout(layout, (next) => {
+    next.root = withoutGroup;
+    for (const id of panelIds) {
+      // Also clears stale float records holding the panel. In a consistent
+      // layout the moving panels only live in the tree, so this is defensive.
+      detachPanel(next, id);
+    }
+    next.floatingPanels.push({
+      id: makeId('float', idSeed),
+      panelIds,
+      activePanelId,
+      bounds,
+      zIndex: 1,
+    });
+    for (const id of panelIds) {
+      next.panelState = setPanelOpenState(next.panelState, id, true);
+    }
+    next.focusedPanelId = activePanelId;
   });
-  for (const id of panelIds) {
-    next.panelState = setPanelOpenState(next.panelState, id, true);
-  }
-  next.focusedPanelId = activePanelId;
-  return normalizeLayoutInPlace(next).layout;
 }
 
 export function resizeSplit(layout: LayoutModel, splitId: string, sizes: number[]): LayoutModel {
@@ -413,20 +404,21 @@ export function reorderTab(
   if (panelId === BASE_PANEL_ID) {
     return layout;
   }
-  const next = cloneLayout(layout);
-  let changed = false;
-  next.root =
-    mapTree(next.root, (node) => {
-      if (isTabGroup(node) && node.id === groupId && node.tabs.includes(panelId)) {
-        const tabs = node.tabs.filter((id) => id !== panelId);
-        const index = Math.max(0, Math.min(tabs.length, Math.round(targetIndex)));
-        tabs.splice(index, 0, panelId);
-        if (tabs.join('|') !== node.tabs.join('|')) {
-          changed = true;
+  return withLayout(layout, (next) => {
+    let changed = false;
+    next.root =
+      mapTree(next.root, (node) => {
+        if (isTabGroup(node) && node.id === groupId && node.tabs.includes(panelId)) {
+          const tabs = node.tabs.filter((id) => id !== panelId);
+          const index = Math.max(0, Math.min(tabs.length, Math.round(targetIndex)));
+          tabs.splice(index, 0, panelId);
+          if (tabs.join('|') !== node.tabs.join('|')) {
+            changed = true;
+          }
+          return { ...node, tabs };
         }
-        return { ...node, tabs };
-      }
-      return node;
-    }) ?? next.root;
-  return changed ? normalizeLayoutInPlace(next).layout : layout;
+        return node;
+      }) ?? next.root;
+    return changed;
+  });
 }

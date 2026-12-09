@@ -13,8 +13,8 @@ import type {
   DockNode,
   LayoutModel,
 } from '../types';
-import { cloneLayout, isSplit, isTabGroup } from './nodes';
-import { normalizeLayoutInPlace } from './normalize';
+import { isSplit, isTabGroup } from './nodes';
+import { withLayout } from './normalize';
 import { getFirstLeafLabel, mapTree } from './traversal';
 
 function getCollapseTarget(node: DockNode): DockCollapseTarget {
@@ -108,16 +108,16 @@ export function setCollapsed(
   target: DockCollapseTarget,
   collapsed: boolean,
 ): LayoutModel {
-  const next = cloneLayout(layout);
-  next.root =
-    mapTree(next.root, (node) => {
-      if ((isSplit(node) || isTabGroup(node)) && node.id === target.id) {
-        if (!!node.collapsed === collapsed) {
-          return node;
+  return withLayout(layout, (next) => {
+    next.root =
+      mapTree(next.root, (node) => {
+        if ((isSplit(node) || isTabGroup(node)) && node.id === target.id) {
+          if (!!node.collapsed === collapsed) {
+            return node;
+          }
+          return { ...node, collapsed };
         }
-        return { ...node, collapsed };
-      }
-      return node;
-    }) ?? next.root;
-  return normalizeLayoutInPlace(next).layout;
+        return node;
+      }) ?? next.root;
+  });
 }

@@ -17,8 +17,8 @@ import type {
 import { LAYOUT_SCHEMA_VERSION } from '../types';
 import { MIN_SPLIT_RATIO, splitSpecForMode } from '../geometry';
 import { createDefaultPanelState, setPanelOpenState } from './panelState';
-import { normalizeLayoutInPlace } from './normalize';
-import { cloneLayout, isSplit, leafNode, makeId } from './nodes';
+import { withLayout } from './normalize';
+import { isSplit, leafNode, splitAround } from './nodes';
 import {
   collectPanelIds,
   containsPanel,
@@ -178,14 +178,11 @@ function insertLeafBesidePanel(
       ? Math.min(Math.max(share, MIN_SPLIT_RATIO), 1 - MIN_SPLIT_RATIO)
       : 0.5;
   const leaf = leafNode(panelId);
-  const split: DockSplitNode = {
-    kind: 'split',
-    id: makeId('split', idSeed),
-    axis: spec.axis,
-    children: spec.before ? [leaf, anchor.group] : [anchor.group, leaf],
-    sizes: spec.before ? [ratio, 1 - ratio] : [1 - ratio, ratio],
-  };
-  return replaceNodeById(root, anchor.group.id, split);
+  return replaceNodeById(
+    root,
+    anchor.group.id,
+    splitAround(spec.axis, spec.before, leaf, anchor.group, idSeed, ratio),
+  );
 }
 
 /**
@@ -307,93 +304,93 @@ export function openPanelInLayout(layout: LayoutModel, panelId: PanelId, idSeed 
   if (panelId === BASE_PANEL_ID) {
     return layout;
   }
-  const next = cloneLayout(layout);
-  const state = next.panelState[panelId] ?? createDefaultPanelState(false);
-  if (
-    state.open &&
-    (containsPanel(next.root, panelId) ||
-      next.floatingPanels.some((f) => f.panelIds.includes(panelId)))
-  ) {
-    return next;
-  }
+  return withLayout(layout, (next) => {
+    const state = next.panelState[panelId] ?? createDefaultPanelState(false);
+    if (
+      state.open &&
+      (containsPanel(next.root, panelId) ||
+        next.floatingPanels.some((f) => f.panelIds.includes(panelId)))
+    ) {
+      return false;
+    }
 
-  let donorPanelId: PanelId | undefined;
-  const restored = restorePanelPlacement(
-    next.root,
-    panelId,
-    state.lastPlacement,
-    next.panelState,
-    idSeed,
-  );
-  if (restored && containsPanel(restored.root, panelId)) {
-    next.root = restored.root;
-    donorPanelId = restored.donorPanelId;
-  } else {
-    const targetPanelId = getFallbackTargetPanelId(next.root);
-    const asTab = insertAtTarget(
+    let donorPanelId: PanelId | undefined;
+    const restored = restorePanelPlacement(
       next.root,
-      targetPanelId,
       panelId,
-      'tab',
+      state.lastPlacement,
+      next.panelState,
       idSeed,
-    ) as DockNode | null;
-    if (asTab && containsPanel(asTab, panelId)) {
-      next.root = asTab;
+    );
+    if (restored && containsPanel(restored.root, panelId)) {
+      next.root = restored.root;
+      donorPanelId = restored.donorPanelId;
     } else {
-      // The fallback target is usually the base content panel, which cannot
-      // host tabs: split beside it and remember it as the space donor.
-      const split = insertAtTarget(
+      const targetPanelId = getFallbackTargetPanelId(next.root);
+      const asTab = insertAtTarget(
         next.root,
         targetPanelId,
         panelId,
-        'split-right',
+        'tab',
         idSeed,
       ) as DockNode | null;
-      if (split && containsPanel(split, panelId)) {
-        next.root = split;
-        donorPanelId = targetPanelId;
+      if (asTab && containsPanel(asTab, panelId)) {
+        next.root = asTab;
+      } else {
+        // The fallback target is usually the base content panel, which cannot
+        // host tabs: split beside it and remember it as the space donor.
+        const split = insertAtTarget(
+          next.root,
+          targetPanelId,
+          panelId,
+          'split-right',
+          idSeed,
+        ) as DockNode | null;
+        if (split && containsPanel(split, panelId)) {
+          next.root = split;
+          donorPanelId = targetPanelId;
+        }
       }
     }
-  }
 
-  next.panelState = setPanelOpenState(
-    next.panelState,
-    panelId,
-    true,
-    describePlacement(next.root, panelId, donorPanelId) ?? state.lastPlacement,
-  );
-  next.focusedPanelId = panelId;
-  return normalizeLayoutInPlace(next).layout;
+    next.panelState = setPanelOpenState(
+      next.panelState,
+      panelId,
+      true,
+      describePlacement(next.root, panelId, donorPanelId) ?? state.lastPlacement,
+    );
+    next.focusedPanelId = panelId;
+  });
 }
 
 export function closePanelInLayout(layout: LayoutModel, panelId: PanelId): LayoutModel {
   if (panelId === BASE_PANEL_ID) {
     return layout;
   }
-  const next = cloneLayout(layout);
-  const wasOpen = next.panelState[panelId].open ?? containsPanel(next.root, panelId);
-  if (!wasOpen && !containsPanel(next.root, panelId)) {
-    return next;
-  }
-  // Describe the placement before detaching: the parent split, index and size
-  // are needed to put the panel back and to return its space to the donor.
-  const stored = next.panelState[panelId].lastPlacement;
-  const placement = describePlacement(next.root, panelId, stored?.donorPanelId);
-  const donorPanelId =
-    stored?.donorPanelId ??
-    (placement ? siblingDonorForPlacement(next.root, placement) : undefined);
-  const nextPlacement = placement ? { ...placement, donorPanelId } : stored;
-  detachPanel(next, panelId, donorPanelId);
-  next.panelState = setPanelOpenState(
-    next.panelState,
-    panelId,
-    false,
-    nextPlacement ?? next.panelState[panelId].lastPlacement,
-  );
-  if (next.focusedPanelId === panelId) {
-    next.focusedPanelId = BASE_PANEL_ID;
-  }
-  return normalizeLayoutInPlace(next).layout;
+  return withLayout(layout, (next) => {
+    const wasOpen = next.panelState[panelId].open ?? containsPanel(next.root, panelId);
+    if (!wasOpen && !containsPanel(next.root, panelId)) {
+      return false;
+    }
+    // Describe the placement before detaching: the parent split, index and size
+    // are needed to put the panel back and to return its space to the donor.
+    const stored = next.panelState[panelId].lastPlacement;
+    const placement = describePlacement(next.root, panelId, stored?.donorPanelId);
+    const donorPanelId =
+      stored?.donorPanelId ??
+      (placement ? siblingDonorForPlacement(next.root, placement) : undefined);
+    const nextPlacement = placement ? { ...placement, donorPanelId } : stored;
+    detachPanel(next, panelId, donorPanelId);
+    next.panelState = setPanelOpenState(
+      next.panelState,
+      panelId,
+      false,
+      nextPlacement ?? next.panelState[panelId].lastPlacement,
+    );
+    if (next.focusedPanelId === panelId) {
+      next.focusedPanelId = BASE_PANEL_ID;
+    }
+  });
 }
 
 export function togglePanelInLayout(

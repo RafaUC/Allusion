@@ -8,7 +8,7 @@
 import { BASE_PANEL_ID, canPanelTab, type PanelId } from '../panelIds';
 import type { DockDropMode, DockNode, DockTabGroupNode, LayoutModel } from '../types';
 import { splitSpecForMode } from '../geometry';
-import { isSplit, isTabGroup, leafNode, makeId } from './nodes';
+import { isSplit, isTabGroup, leafNode, splitAround } from './nodes';
 import { normalizeSplit } from './nodeNormalize';
 import { containsPanel, mapTree } from './traversal';
 
@@ -182,15 +182,7 @@ export function insertNodeAtTarget(
     if (!node.tabs.includes(targetPanelId)) {
       return node;
     }
-    const first = spec.before ? inserted : node;
-    const second = spec.before ? node : inserted;
-    return {
-      kind: 'split',
-      id: makeId('split', idSeed),
-      axis: spec.axis,
-      children: [first, second],
-      sizes: [0.5, 0.5],
-    };
+    return splitAround(spec.axis, spec.before, inserted, node, idSeed);
   }
   if (!isSplit(node)) {
     return node;
@@ -212,8 +204,46 @@ export function insertNodeAtTarget(
 }
 
 /**
+ * Inserts `panelId` as a tab beside `targetPanelId` inside its tab group,
+ * descending into the first branch that holds the target.
+ */
+function insertPanelTabAtTarget(
+  node: DockNode,
+  targetPanelId: PanelId,
+  panelId: PanelId,
+): DockNode {
+  if (isTabGroup(node)) {
+    if (!node.tabs.includes(targetPanelId)) {
+      return node;
+    }
+    if (node.tabs.includes(BASE_PANEL_ID) || panelId === BASE_PANEL_ID || !canPanelTab(panelId)) {
+      return node;
+    }
+    const targetIndex = node.tabs.indexOf(targetPanelId);
+    return insertPanelIntoTabGroup(node, panelId, targetIndex + 1);
+  }
+  if (isSplit(node)) {
+    for (let i = 0; i < node.children.length; i++) {
+      const child = node.children[i];
+      if (!containsPanel(child, targetPanelId)) {
+        continue;
+      }
+      const next = insertPanelTabAtTarget(child, targetPanelId, panelId);
+      if (next === child) {
+        return node;
+      }
+      const children = node.children.slice();
+      children[i] = next;
+      return { ...node, children };
+    }
+  }
+  return node;
+}
+
+/**
  * Inserts a panel beside `targetPanelId` (split modes) or into its tab group
- * (tab mode), descending into the first branch that holds the target.
+ * (tab mode). Split modes wrap the panel in a leaf and reuse
+ * `insertNodeAtTarget`; tab mode only merges into the target's group.
  */
 export function insertAtTarget(
   node: DockNode,
@@ -222,47 +252,8 @@ export function insertAtTarget(
   mode: DockDropMode,
   idSeed: number,
 ): DockNode | null {
-  const spec = splitSpecForMode(mode);
-  if (isTabGroup(node)) {
-    if (!node.tabs.includes(targetPanelId)) {
-      return node;
-    }
-    if (mode === 'tab') {
-      if (node.tabs.includes(BASE_PANEL_ID) || panelId === BASE_PANEL_ID || !canPanelTab(panelId)) {
-        return node;
-      }
-      const targetIndex = node.tabs.indexOf(targetPanelId);
-      return insertPanelIntoTabGroup(node, panelId, targetIndex + 1);
-    }
-    if (!spec) {
-      return node;
-    }
-    const newLeaf = leafNode(panelId);
-    const first = spec.before ? newLeaf : node;
-    const second = spec.before ? node : newLeaf;
-    return {
-      kind: 'split',
-      id: makeId('split', idSeed),
-      axis: spec.axis,
-      children: [first, second],
-      sizes: [0.5, 0.5],
-    };
+  if (mode === 'tab') {
+    return insertPanelTabAtTarget(node, targetPanelId, panelId);
   }
-
-  if (isSplit(node)) {
-    for (let i = 0; i < node.children.length; i++) {
-      const child = node.children[i];
-      if (!containsPanel(child, targetPanelId)) {
-        continue;
-      }
-      const next = insertAtTarget(child, targetPanelId, panelId, mode, idSeed);
-      if (next === child) {
-        return node;
-      }
-      const children = node.children.slice();
-      children[i] = next as DockNode;
-      return { ...node, children };
-    }
-  }
-  return node;
+  return insertNodeAtTarget(node, targetPanelId, leafNode(panelId), mode, idSeed);
 }

@@ -119,3 +119,21 @@ export function normalizeLayoutInPlace(draft: LayoutModel): OperationResult {
 
   return { layout: next, issues };
 }
+
+/**
+ * Clones `layout`, lets `mutate` edit the draft, then normalizes the result.
+ * This centralizes the guard/clone/normalize prologue shared by the mutation
+ * operations. Return `false` from `mutate` to discard the draft and keep the
+ * original layout untouched (for operations that bail out after inspecting
+ * state); returning `true` or nothing commits and normalizes.
+ */
+export function withLayout(
+  layout: LayoutModel,
+  mutate: (draft: LayoutModel) => boolean | void,
+): LayoutModel {
+  const draft = cloneLayout(layout);
+  if (mutate(draft) === false) {
+    return layout;
+  }
+  return normalizeLayoutInPlace(draft).layout;
+}
