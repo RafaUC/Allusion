@@ -13,8 +13,9 @@ import type {
   DockNode,
   LayoutModel,
 } from '../types';
-import { cloneLayout, getFirstLeafLabel, isSplit, isTabGroup, mapTree } from './primitives';
+import { cloneLayout, isSplit, isTabGroup } from './nodes';
 import { normalizeLayout } from './normalize';
+import { getFirstLeafLabel, mapTree } from './traversal';
 
 function getCollapseTarget(node: DockNode): DockCollapseTarget {
   return { kind: 'container', id: node.id };

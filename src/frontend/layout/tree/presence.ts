@@ -16,26 +16,25 @@ import type {
 } from '../types';
 import { LAYOUT_SCHEMA_VERSION } from '../types';
 import { MIN_SPLIT_RATIO, splitSpecForMode } from '../geometry';
+import { createDefaultPanelState, setPanelOpenState } from './panelState';
+import { normalizeLayout } from './normalize';
+import { cloneLayout, isSplit, leafNode, makeId } from './nodes';
 import {
-  cloneLayout,
   collectPanelIds,
   containsPanel,
-  detachPanel,
   findNodeById,
   findOwningTabGroup,
   findPanelPath,
   findTabGroupById,
   getFallbackTargetPanelId,
   getNodeAtPath,
+} from './traversal';
+import {
+  detachPanel,
   insertAtTarget,
   insertPanelIntoGroupById,
-  isSplit,
-  leafNode,
-  makeId,
   replaceNodeById,
-} from './primitives';
-import { createDefaultPanelState, setPanelOpenState } from './panelState';
-import { normalizeLayout } from './normalize';
+} from './nodeMutations';
 
 export const OUTLINER_SPLIT_ID = 'split-outliner';
 

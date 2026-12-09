@@ -13,18 +13,10 @@ import type {
   OperationResult,
 } from '../types';
 import { LAYOUT_SCHEMA_VERSION } from '../types';
-import {
-  cloneLayout,
-  collectDuplicatePanelIds,
-  collectPanelIds,
-  containsPanel,
-  isTabGroup,
-  leafNode,
-  mapTree,
-  normalizeNode,
-  normalizeTabGroup,
-} from './primitives';
+import { normalizeNode, normalizeTabGroup } from './nodeNormalize';
+import { cloneLayout, isTabGroup, leafNode } from './nodes';
 import { createDefaultPanelState, ensurePanelState } from './panelState';
+import { collectDuplicatePanelIds, collectPanelIds, containsPanel, mapTree } from './traversal';
 
 /** Clears `collapsed` on any node that contains the base content panel. */
 function clearCollapsedOnContentBranches(node: DockNode): DockNode {

@@ -13,29 +13,26 @@ import type {
   LayoutModel,
 } from '../types';
 import { splitSpecForMode } from '../geometry';
-import {
-  cloneLayout,
-  containsPanel,
-  detachPanel,
-  findOwningTabGroup,
-  findTabGroupById,
-  getFallbackTargetPanelId,
-  insertAtTarget,
-  insertNodeAtTarget,
-  insertPanelIntoGroupById,
-  isSplit,
-  isTabGroup,
-  leafNode,
-  makeId,
-  mapTree,
-  normalizeNode,
-  normalizeSplitSizes,
-  removeNodeById,
-  setTabGroupActiveById,
-} from './primitives';
 import { setPanelOpenState } from './panelState';
 import { normalizeLayout } from './normalize';
 import { closePanelInLayout } from './presence';
+import { cloneLayout, isSplit, isTabGroup, leafNode, makeId } from './nodes';
+import {
+  detachPanel,
+  insertAtTarget,
+  insertNodeAtTarget,
+  insertPanelIntoGroupById,
+  removeNodeById,
+  setTabGroupActiveById,
+} from './nodeMutations';
+import {
+  containsPanel,
+  findOwningTabGroup,
+  findTabGroupById,
+  getFallbackTargetPanelId,
+  mapTree,
+} from './traversal';
+import { normalizeNode, normalizeSplitSizes } from './nodeNormalize';
 
 /** Copy of a tab-group node, cut free from its parent's size bookkeeping. */
 function copyTabGroupNode(group: DockTabGroupNode): DockTabGroupNode {
