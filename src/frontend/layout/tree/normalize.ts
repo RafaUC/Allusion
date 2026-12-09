@@ -30,9 +30,23 @@ function clearCollapsedOnContentBranches(node: DockNode): DockNode {
   );
 }
 
+/**
+ * Clones the layout, then normalizes the clone. Use this at trust boundaries
+ * (persisted payloads, public `setLayout`) where the input must not be touched.
+ */
 export function normalizeLayout(layout: LayoutModel): OperationResult {
+  return normalizeLayoutInPlace(cloneLayout(layout));
+}
+
+/**
+ * Normalizes a layout without cloning the tree first. Callers must own `draft`
+ * (every operation builds a fresh clone before calling this), so this removes
+ * one deep clone from the mutation hot path. `ensurePanelState` returns a new
+ * top-level object and all tree rebuilds are pure, so `draft` is not mutated.
+ */
+export function normalizeLayoutInPlace(draft: LayoutModel): OperationResult {
   const issues: LayoutIssue[] = [];
-  const next = ensurePanelState(cloneLayout(layout));
+  const next = ensurePanelState(draft);
 
   const dupes = collectDuplicatePanelIds(next.root);
   if (dupes.length > 0) {
@@ -103,9 +117,5 @@ export function normalizeLayout(layout: LayoutModel): OperationResult {
   // Ensure version
   next.version = LAYOUT_SCHEMA_VERSION;
 
-  return {
-    layout: next,
-    issues,
-    changed: JSON.stringify(next) !== JSON.stringify(layout),
-  };
+  return { layout: next, issues };
 }

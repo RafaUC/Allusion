@@ -14,7 +14,7 @@ import type {
 } from '../types';
 import { splitSpecForMode } from '../geometry';
 import { setPanelOpenState } from './panelState';
-import { normalizeLayout } from './normalize';
+import { normalizeLayoutInPlace } from './normalize';
 import { closePanelInLayout } from './presence';
 import { cloneLayout, isSplit, isTabGroup, leafNode, makeId } from './nodes';
 import {
@@ -73,7 +73,7 @@ export function dockPanel(
   }
   next.panelState = setPanelOpenState(next.panelState, panelId, true);
   next.focusedPanelId = panelId;
-  return normalizeLayout(next).layout;
+  return normalizeLayoutInPlace(next).layout;
 }
 
 export function undockPanel(
@@ -96,7 +96,7 @@ export function undockPanel(
   });
   next.panelState = setPanelOpenState(next.panelState, panelId, true);
   next.focusedPanelId = panelId;
-  return normalizeLayout(next).layout;
+  return normalizeLayoutInPlace(next).layout;
 }
 
 export function movePanel(
@@ -158,7 +158,7 @@ export function movePanelToTabGroup(
   next.root = updated;
   next.panelState = setPanelOpenState(next.panelState, panelId, true);
   next.focusedPanelId = panelId;
-  return normalizeLayout(next).layout;
+  return normalizeLayoutInPlace(next).layout;
 }
 
 /**
@@ -200,7 +200,7 @@ export function mergeTabGroups(
     next.panelState = setPanelOpenState(next.panelState, tabId, true);
   }
   next.focusedPanelId = movingTabs[0];
-  return normalizeLayout(next).layout;
+  return normalizeLayoutInPlace(next).layout;
 }
 
 /**
@@ -239,7 +239,7 @@ export function moveTabGroup(
   const next = cloneLayout(layout);
   next.root = nextRoot;
   next.focusedPanelId = group.activeTabId;
-  return normalizeLayout(next).layout;
+  return normalizeLayoutInPlace(next).layout;
 }
 
 /** Default ratio used when docking a panel/group to an outer layout edge. */
@@ -292,7 +292,7 @@ export function dockPanelToLayoutEdge(
   next.root = wrapped;
   next.panelState = setPanelOpenState(next.panelState, panelId, true);
   next.focusedPanelId = panelId;
-  return normalizeLayout(next).layout;
+  return normalizeLayoutInPlace(next).layout;
 }
 
 /** Docks a whole tab group to an outer edge of the layout. */
@@ -320,7 +320,7 @@ export function dockTabGroupToLayoutEdge(
   const next = cloneLayout(layout);
   next.root = wrapped;
   next.focusedPanelId = group.activeTabId;
-  return normalizeLayout(next).layout;
+  return normalizeLayoutInPlace(next).layout;
 }
 
 /**
@@ -364,7 +364,7 @@ export function undockTabGroup(
     next.panelState = setPanelOpenState(next.panelState, id, true);
   }
   next.focusedPanelId = activePanelId;
-  return normalizeLayout(next).layout;
+  return normalizeLayoutInPlace(next).layout;
 }
 
 export function resizeSplit(layout: LayoutModel, splitId: string, sizes: number[]): LayoutModel {
@@ -428,5 +428,5 @@ export function reorderTab(
       }
       return node;
     }) ?? next.root;
-  return changed ? normalizeLayout(next).layout : layout;
+  return changed ? normalizeLayoutInPlace(next).layout : layout;
 }

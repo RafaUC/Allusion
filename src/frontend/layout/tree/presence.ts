@@ -17,7 +17,7 @@ import type {
 import { LAYOUT_SCHEMA_VERSION } from '../types';
 import { MIN_SPLIT_RATIO, splitSpecForMode } from '../geometry';
 import { createDefaultPanelState, setPanelOpenState } from './panelState';
-import { normalizeLayout } from './normalize';
+import { normalizeLayoutInPlace } from './normalize';
 import { cloneLayout, isSplit, leafNode, makeId } from './nodes';
 import {
   collectPanelIds,
@@ -363,7 +363,7 @@ export function openPanelInLayout(layout: LayoutModel, panelId: PanelId, idSeed 
     describePlacement(next.root, panelId, donorPanelId) ?? state.lastPlacement,
   );
   next.focusedPanelId = panelId;
-  return normalizeLayout(next).layout;
+  return normalizeLayoutInPlace(next).layout;
 }
 
 export function closePanelInLayout(layout: LayoutModel, panelId: PanelId): LayoutModel {
@@ -393,7 +393,7 @@ export function closePanelInLayout(layout: LayoutModel, panelId: PanelId): Layou
   if (next.focusedPanelId === panelId) {
     next.focusedPanelId = BASE_PANEL_ID;
   }
-  return normalizeLayout(next).layout;
+  return normalizeLayoutInPlace(next).layout;
 }
 
 export function togglePanelInLayout(

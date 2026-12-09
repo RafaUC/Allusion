@@ -14,7 +14,7 @@ import type {
   LayoutModel,
 } from '../types';
 import { cloneLayout, isSplit, isTabGroup } from './nodes';
-import { normalizeLayout } from './normalize';
+import { normalizeLayoutInPlace } from './normalize';
 import { getFirstLeafLabel, mapTree } from './traversal';
 
 function getCollapseTarget(node: DockNode): DockCollapseTarget {
@@ -119,5 +119,5 @@ export function setCollapsed(
       }
       return node;
     }) ?? next.root;
-  return normalizeLayout(next).layout;
+  return normalizeLayoutInPlace(next).layout;
 }

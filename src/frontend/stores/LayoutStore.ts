@@ -16,7 +16,7 @@ import {
   mergeTabGroups as mergeTabGroupsInLayout,
   movePanelToTabGroup as movePanelToTabGroupInLayout,
   moveTabGroup as moveTabGroupInLayout,
-  normalizeLayout,
+  normalizeLayoutInPlace,
   openPanelInLayout,
   OUTLINER_SPLIT_ID,
   reorderTab as reorderTabInLayout,
@@ -52,6 +52,13 @@ import type RootStore from './RootStore';
 export const LAYOUT_STORAGE_KEY = 'layout';
 const LOG_SCOPE = '[LayoutStore]';
 
+/**
+ * Flip to `true` to trace layout mutations in the console. Off by default:
+ * building the before/after summaries is a full recursive walk of the tree and
+ * `applyLayout` runs on the continuous resize-drag hot path.
+ */
+const DEBUG_LAYOUT: boolean = false;
+
 export default class LayoutStore {
   private readonly rootStore: RootStore;
 
@@ -75,10 +82,6 @@ export default class LayoutStore {
     return this.idSeed;
   }
 
-  private summarizeLayout(layout: LayoutModel): string {
-    return formatLayoutSummary(layout);
-  }
-
   private applyLayout(
     reason: string,
     nextLayout: LayoutModel,
@@ -86,23 +89,24 @@ export default class LayoutStore {
     options?: { normalize?: boolean },
   ): void {
     const { normalize = true } = options ?? {};
-    const before = this.summarizeLayout(this.layout);
     // Ops that already return fully normalized, valid layouts (resizeSplit)
-    // skip the normalization pass: it deep-clones and serializes the tree on
-    // every call, and this is the continuous resize-drag hot path.
+    // skip the normalization pass. When it runs, it works on the owned draft
+    // in place, so no extra deep clone happens here.
     const normalized = normalize
-      ? normalizeLayout(nextLayout)
+      ? normalizeLayoutInPlace(nextLayout)
       : { layout: nextLayout, issues: [] as never[] };
-    const after = this.summarizeLayout(normalized.layout);
-    const changed = before !== after;
 
-    console.debug(`${LOG_SCOPE} layout:${reason}`, {
-      ...(meta ?? {}),
-      changed,
-      issues: normalized.issues,
-      before,
-      after,
-    });
+    if (DEBUG_LAYOUT) {
+      const before = formatLayoutSummary(this.layout);
+      const after = formatLayoutSummary(normalized.layout);
+      console.debug(`${LOG_SCOPE} layout:${reason}`, {
+        ...(meta ?? {}),
+        changed: before !== after,
+        issues: normalized.issues,
+        before,
+        after,
+      });
+    }
 
     this.layout = normalized.layout;
   }
@@ -239,15 +243,19 @@ export default class LayoutStore {
   }
 
   @action.bound resetLayout(): void {
-    console.debug(`${LOG_SCOPE} layout:resetLayout`, {
-      before: this.summarizeLayout(this.layout),
-    });
+    if (DEBUG_LAYOUT) {
+      console.debug(`${LOG_SCOPE} layout:resetLayout`, {
+        before: formatLayoutSummary(this.layout),
+      });
+    }
     this.layout = createInitialLayout();
     this.activeDragSession = null;
     this.hoveredAnchor = null;
-    console.debug(`${LOG_SCOPE} layout:resetLayout:done`, {
-      after: this.summarizeLayout(this.layout),
-    });
+    if (DEBUG_LAYOUT) {
+      console.debug(`${LOG_SCOPE} layout:resetLayout:done`, {
+        after: formatLayoutSummary(this.layout),
+      });
+    }
   }
 
   @action.bound resetToolbarOrder(): void {
@@ -428,10 +436,12 @@ export default class LayoutStore {
   }
 
   @action.bound startDragSession(session: DockDragSession): void {
-    console.debug(`${LOG_SCOPE} drag:start`, {
-      session,
-      layout: this.summarizeLayout(this.layout),
-    });
+    if (DEBUG_LAYOUT) {
+      console.debug(`${LOG_SCOPE} drag:start`, {
+        session,
+        layout: formatLayoutSummary(this.layout),
+      });
+    }
     this.activeDragSession = session;
   }
 
@@ -440,7 +450,9 @@ export default class LayoutStore {
   }
 
   @action.bound clearDragSession(): void {
-    console.debug(`${LOG_SCOPE} drag:clear`, { layout: this.summarizeLayout(this.layout) });
+    if (DEBUG_LAYOUT) {
+      console.debug(`${LOG_SCOPE} drag:clear`, { layout: formatLayoutSummary(this.layout) });
+    }
     this.activeDragSession = null;
     this.hoveredAnchor = null;
   }
