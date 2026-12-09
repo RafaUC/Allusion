@@ -27,13 +27,13 @@ import { normalizeSplitSizes } from '../layout/tree/nodeNormalize';
  */
 
 /** Whether `node` is a split container. */
-export function isClientDockSplit(node: ClientDockNode): node is ClientDockSplit {
-  return node.kind === 'split';
+export function isClientDockSplit(node: ClientDockNode | undefined): node is ClientDockSplit {
+  return node?.kind === 'split';
 }
 
 /** Whether `node` is a tab-group leaf. */
-export function isClientDockTabGroup(node: ClientDockNode): node is ClientDockTabGroup {
-  return node.kind === 'tab-group';
+export function isClientDockTabGroup(node: ClientDockNode | undefined): node is ClientDockTabGroup {
+  return node?.kind === 'tab-group';
 }
 
 export abstract class ClientDockNode {
@@ -255,6 +255,24 @@ export class ClientDockTabGroup extends ClientDockNode {
       return false;
     }
     this.activeTabId = panelId;
+    return true;
+  }
+
+  /**
+   * Moves `panelId` to `index` inside this group. Returns false when the tab is
+   * not a member or the order does not change.
+   */
+  @action moveTab(panelId: PanelId, index: number): boolean {
+    if (!this.tabs.includes(panelId)) {
+      return false;
+    }
+    const tabs = this.tabs.filter((tab) => tab !== panelId);
+    const at = Math.max(0, Math.min(Math.round(index), tabs.length));
+    tabs.splice(at, 0, panelId);
+    if (tabs.join('|') === this.tabs.join('|')) {
+      return false;
+    }
+    this.tabs.replace(tabs);
     return true;
   }
 

@@ -1,33 +1,22 @@
 import { action, computed, makeObservable, observable } from 'mobx';
 
-import { BASE_PANEL_ID, PanelIds, type PanelId } from '../layout/panelIds';
 import {
-  activateTab as activateTabInLayout,
-  closePanelInLayout,
-  closeTab as closeTabInLayout,
-  createDefaultLayout,
-  dockPanel as dockPanelInLayout,
-  dockPanelToLayoutEdge as dockPanelToLayoutEdgeInLayout,
-  dockTabGroupToLayoutEdge as dockTabGroupToLayoutEdgeInLayout,
-  findNodeById,
-  focusPanel as focusPanelInLayout,
-  formatLayoutSummary,
-  movePanel as movePanelInLayout,
-  mergeTabGroups as mergeTabGroupsInLayout,
-  movePanelToTabGroup as movePanelToTabGroupInLayout,
-  moveTabGroup as moveTabGroupInLayout,
-  normalizeLayoutInPlace,
-  openPanelInLayout,
-  OUTLINER_SPLIT_ID,
-  reorderTab as reorderTabInLayout,
-  resizeSplit as resizeSplitInLayout,
-  setCollapsed as setCollapsedInLayout,
-  togglePanelInLayout,
-  undockPanel as undockPanelInLayout,
-  undockTabGroup as undockTabGroupInLayout,
-} from '../layout/tree';
+  ClientDockNode,
+  ClientDockSplit,
+  ClientDockTabGroup,
+  isClientDockSplit,
+  isClientDockTabGroup,
+} from '../entities/DockNode';
+import { MIN_SPLIT_RATIO, splitSpecForMode } from '../layout/geometry';
 import { createInitialLayout, parsePersistedLayout } from '../layout/migration';
-import { isPanelOpen, openPanelIds } from '../layout/selectors';
+import {
+  BASE_PANEL_ID,
+  canPanelFloat,
+  canPanelTab,
+  isPanelId,
+  PanelIds,
+  type PanelId,
+} from '../layout/panelIds';
 import {
   createDefaultToolbarVisibility,
   DEFAULT_TOOLBAR_ORDER,
@@ -37,14 +26,19 @@ import {
   type ToolbarItemId,
   type ToolbarItemVisibility,
 } from '../layout/toolbarLayout';
+import { OUTLINER_SPLIT_ID } from '../layout/tree';
 import type {
   DockAnchorTarget,
+  DockAxis,
   DockCollapseTarget,
   DockDragSession,
   DockDropMode,
+  DockNode,
   FloatingPanelState,
+  LastPlacement,
   LayoutModel,
   LayoutPersistencePayload,
+  PanelState,
 } from '../layout/types';
 import { LAYOUT_SCHEMA_VERSION } from '../layout/types';
 import type RootStore from './RootStore';
@@ -55,247 +49,535 @@ const LOG_SCOPE = '[LayoutStore]';
 /**
  * Flip to `true` to trace layout mutations in the console. Off by default:
  * building the before/after summaries is a full recursive walk of the tree and
- * `applyLayout` runs on the continuous resize-drag hot path.
+ * resize drags run continuously.
  */
 const DEBUG_LAYOUT: boolean = false;
 
+/**
+ * Dev-only graph assertions. Cheap enough for development/test runs; disabled
+ * in packaged builds so the hot path only pays for the mutation itself.
+ */
+const ASSERT_LAYOUT_INTEGRITY: boolean = process.env.NODE_ENV !== 'production';
+
+/** Default ratio used when docking a panel/group to an outer layout edge. */
+const LAYOUT_EDGE_SIZE = 0.25;
+
+/** Insertion mode that places a leaf at `index` in a split with `axis`. */
+function splitModeForPosition(axis: DockAxis, index: number, count: number): DockDropMode {
+  const last = index >= count - 1;
+  if (axis === 'horizontal') {
+    return last ? 'split-right' : 'split-left';
+  }
+  return last ? 'split-bottom' : 'split-top';
+}
+
+/** Clamps a remembered pane share to a usable split ratio. */
+function clampShare(share: number | undefined): number {
+  return share && share > 0 && share < 1
+    ? Math.min(Math.max(share, MIN_SPLIT_RATIO), 1 - MIN_SPLIT_RATIO)
+    : 0.5;
+}
+
+/**
+ * Reactive owner of the dock layout.
+ *
+ * The tree is a mutable graph of `ClientDockNode` entities: every split and tab
+ * group is registered in `nodes` (keyed by id) and `_root` points at the tree
+ * root. Mutation methods keep the graph consistent through entity actions and
+ * private store helpers; callers never patch nodes directly.
+ *
+ * Persistence is store-level: the whole graph is serialized into the versioned
+ * preferences payload, and loading only validates plus merges defaults (no
+ * migration logic). Graph↔DTO conversion lives here as private helpers.
+ *
+ * Toolbar order/visibility and the toolbar actions over panels belong to this
+ * store as well.
+ */
 export default class LayoutStore {
   private readonly rootStore: RootStore;
 
-  @observable.ref layout: LayoutModel = createDefaultLayout();
-  @observable.ref activeDragSession: DockDragSession | null = null;
-  @observable.ref hoveredAnchor: DockAnchorTarget | null = null;
+  /** Every live split and tab group, keyed by node id. Store-private; use `nodes` to read. */
+  private readonly nodeRegistry = observable.map<string, ClientDockNode>();
+  @observable private _root: ClientDockNode | null = null;
+  private readonly floatingPanelList = observable<FloatingPanelState>([]);
+  /** Presence/restore state per registered panel. Store-private; use `panelStates` to read. */
+  private readonly panelStateRegistry = observable.map<PanelId, PanelState>();
+  @observable private _focusedPanelId: PanelId = BASE_PANEL_ID;
+
+  /**
+   * Transient drag snapshots. These are immutable values replaced wholesale on
+   * every gesture step, so reference observability is the right semantics:
+   * deep conversion would wrap a throwaway object on the drag hot path and
+   * invite nested mutation that the store never performs.
+   */
+  @observable.ref private _activeDragSession: DockDragSession | null = null;
+  @observable.ref private _hoveredAnchor: DockAnchorTarget | null = null;
   /** Left-to-right order of the main toolbar items. */
-  @observable.ref toolbarOrder: ToolbarItemId[] = [...DEFAULT_TOOLBAR_ORDER];
+  private readonly toolbarOrderList = observable<ToolbarItemId>([...DEFAULT_TOOLBAR_ORDER]);
   /** Which toolbar items are visible. The `more` menu is always visible. */
-  @observable.ref toolbarItemVisibility: ToolbarItemVisibility = createDefaultToolbarVisibility();
-  /** Monotonic seed for generated ids inside pure operations. */
+  @observable private _toolbarItemVisibility: ToolbarItemVisibility =
+    createDefaultToolbarVisibility();
+  /** Monotonic seed for generated split/float ids. */
   private idSeed = 1;
 
   constructor(rootStore: RootStore) {
     this.rootStore = rootStore;
     makeObservable(this);
+    this._installLayoutDTO(createInitialLayout());
   }
 
-  private nextIdSeed(): number {
-    this.idSeed += 1;
-    return this.idSeed;
+  // ---------------------------------------------------------------------------
+  // Read-only state views (writes go through the actions below)
+  // ---------------------------------------------------------------------------
+
+  /** Live node graph, keyed by node id. */
+  get nodes(): ReadonlyMap<string, ClientDockNode> {
+    return this.nodeRegistry;
   }
 
-  private applyLayout(
-    reason: string,
-    nextLayout: LayoutModel,
-    meta?: Record<string, unknown>,
-    options?: { normalize?: boolean },
-  ): void {
-    const { normalize = true } = options ?? {};
-    // Ops that already return fully normalized, valid layouts (resizeSplit)
-    // skip the normalization pass. When it runs, it works on the owned draft
-    // in place, so no extra deep clone happens here.
-    const normalized = normalize
-      ? normalizeLayoutInPlace(nextLayout)
-      : { layout: nextLayout, issues: [] as never[] };
+  /** Presence/restore state per registered panel. */
+  get panelStates(): ReadonlyMap<PanelId, PanelState> {
+    return this.panelStateRegistry;
+  }
 
-    if (DEBUG_LAYOUT) {
-      const before = formatLayoutSummary(this.layout);
-      const after = formatLayoutSummary(normalized.layout);
-      console.debug(`${LOG_SCOPE} layout:${reason}`, {
-        ...(meta ?? {}),
-        changed: before !== after,
-        issues: normalized.issues,
-        before,
-        after,
-      });
+  /** Floating panel records. Replaced through actions only. */
+  get floatingPanels(): readonly FloatingPanelState[] {
+    return this.floatingPanelList;
+  }
+
+  get focusedPanelId(): PanelId {
+    return this._focusedPanelId;
+  }
+
+  get activeDragSession(): DockDragSession | null {
+    return this._activeDragSession;
+  }
+
+  get hoveredAnchor(): DockAnchorTarget | null {
+    return this._hoveredAnchor;
+  }
+
+  /** Left-to-right order of the main toolbar items. */
+  get toolbarOrder(): readonly ToolbarItemId[] {
+    return this.toolbarOrderList;
+  }
+
+  /** Which toolbar items are visible. The `more` menu is always visible. */
+  get toolbarItemVisibility(): Readonly<ToolbarItemVisibility> {
+    return this._toolbarItemVisibility;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Derived state
+  // ---------------------------------------------------------------------------
+
+  @computed get root(): ClientDockNode {
+    const root = this._root;
+    if (!root) {
+      throw new Error('LayoutStore root is not initialized');
     }
-
-    this.layout = normalized.layout;
+    return root;
   }
+
+  /**
+   * JSON-safe snapshot of the graph in the persisted v1 shape. Kept as a
+   * computed so consumers that still read `layoutStore.layout` stay reactive
+   * and only pay for serialization when the layout actually changes.
+   */
+  @computed get layout(): LayoutModel {
+    const root = this._root;
+    const panelState = {} as Record<PanelId, PanelState>;
+    for (const id of PanelIds) {
+      const state = this.panelStateRegistry.get(id) ?? { open: id === BASE_PANEL_ID };
+      panelState[id] = state.lastPlacement
+        ? { open: state.open, lastPlacement: { ...state.lastPlacement } }
+        : { open: state.open };
+    }
+    return {
+      version: LAYOUT_SCHEMA_VERSION,
+      root: root
+        ? root.serialize()
+        : {
+            kind: 'tab-group',
+            id: `leaf-${BASE_PANEL_ID}`,
+            tabs: [BASE_PANEL_ID],
+            activeTabId: BASE_PANEL_ID,
+          },
+      floatingPanels: this.floatingPanelList.map((float) => ({
+        ...float,
+        panelIds: float.panelIds.slice(),
+      })),
+      panelState,
+      focusedPanelId: this._focusedPanelId,
+    };
+  }
+
+  @computed get isOutlinerOpen(): boolean {
+    const node = this.nodeRegistry.get(OUTLINER_SPLIT_ID);
+    return isClientDockSplit(node) ? !node.collapsed : false;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Public mutation API (kept in sync with the former pure operations)
+  // ---------------------------------------------------------------------------
 
   @action.bound setLayout(layout: LayoutModel): void {
-    this.applyLayout('setLayout', layout);
+    this._installLayoutDTO(parsePersistedLayout({ version: LAYOUT_SCHEMA_VERSION, layout }).layout);
   }
 
   @action.bound dockPanel(panelId: PanelId, targetPanelId: PanelId, mode: DockDropMode): void {
-    this.applyLayout(
-      'dockPanel',
-      dockPanelInLayout(this.layout, panelId, targetPanelId, mode, this.nextIdSeed()),
-      {
-        panelId,
-        targetPanelId,
-        mode,
-      },
-    );
+    if (panelId === BASE_PANEL_ID) {
+      return;
+    }
+    this._detachPanel(panelId);
+    const target = this._containsPanel(this.root, targetPanelId)
+      ? targetPanelId
+      : this._fallbackTarget();
+    this._insertPanelAtTarget(target, panelId, mode);
+    if (!this._containsPanel(this.root, panelId)) {
+      this._insertPanelAtTarget(this._fallbackTarget(), panelId, 'split-right');
+    }
+    this._setPanelOpen(panelId, true);
+    this._focusedPanelId = panelId;
+    this._applyGraph('dockPanel', { panelId, targetPanelId, mode });
   }
 
   @action.bound undockPanel(panelId: PanelId, bounds: FloatingPanelState['bounds']): void {
-    this.applyLayout(
-      'undockPanel',
-      undockPanelInLayout(this.layout, panelId, bounds, this.nextIdSeed()),
-      {
-        panelId,
-        bounds,
-      },
-    );
+    if (panelId === BASE_PANEL_ID || !canPanelFloat(panelId)) {
+      return;
+    }
+    this._detachPanel(panelId);
+    this.floatingPanelList.push({
+      id: this._nextNodeId('float'),
+      panelIds: [panelId],
+      activePanelId: panelId,
+      bounds,
+      zIndex: 1,
+    });
+    this._setPanelOpen(panelId, true);
+    this._focusedPanelId = panelId;
+    this._applyGraph('undockPanel', { panelId, bounds });
   }
 
   @action.bound movePanel(panelId: PanelId, targetPanelId: PanelId, mode: DockDropMode): void {
-    this.applyLayout(
-      'movePanel',
-      movePanelInLayout(this.layout, panelId, targetPanelId, mode, this.nextIdSeed()),
-      {
-        panelId,
-        targetPanelId,
-        mode,
-      },
-    );
+    if (panelId === BASE_PANEL_ID) {
+      return;
+    }
+    if (panelId === targetPanelId) {
+      // A panel dropped on its own split anchor cannot be duplicated. When it
+      // is a tab, detach it from its group and split it against the rest.
+      const owner = this._findOwningTabGroup(panelId);
+      if (!owner || mode === 'tab') {
+        return;
+      }
+      const sibling = owner.group.tabs.find((id) => id !== panelId);
+      if (!sibling) {
+        return;
+      }
+      this.dockPanel(panelId, sibling, mode);
+      return;
+    }
+    this.dockPanel(panelId, targetPanelId, mode);
   }
 
   @action.bound resizeSplit(splitId: string, sizes: number[]): void {
-    this.applyLayout(
-      'resizeSplit',
-      resizeSplitInLayout(this.layout, splitId, sizes),
-      {
-        splitId,
-        sizes,
-      },
-      // resizeSplit normalizes its own sizes; normalization would only deep-
-      // clone and re-serialize the tree on every step of a resize drag.
-      { normalize: false },
-    );
+    const split = this.nodeRegistry.get(splitId);
+    if (!isClientDockSplit(split) || sizes.length !== split.children.length) {
+      return;
+    }
+    split.setSizes(sizes);
+    if (ASSERT_LAYOUT_INTEGRITY) {
+      this._assertIntegrity();
+    }
   }
 
   @action.bound setCollapsed(target: DockCollapseTarget, collapsed: boolean): void {
-    this.applyLayout('setCollapsed', setCollapsedInLayout(this.layout, target, collapsed), {
-      target,
-      collapsed,
-    });
+    const node = this.nodeRegistry.get(target.id);
+    if (!node || node.collapsed === collapsed) {
+      return;
+    }
+    node.collapsed = collapsed;
+    this._applyGraph('setCollapsed', { target, collapsed });
   }
 
   @action.bound movePanelToTabGroup(panelId: PanelId, targetGroupId: string, index: number): void {
-    this.applyLayout(
-      'movePanelToTabGroup',
-      movePanelToTabGroupInLayout(this.layout, panelId, targetGroupId, index),
-      { panelId, targetGroupId, index },
-    );
+    if (panelId === BASE_PANEL_ID) {
+      return;
+    }
+    const target = this._findTabGroupById(targetGroupId);
+    if (!target) {
+      return;
+    }
+    const owner = this._findOwningTabGroup(panelId);
+    if (owner && owner.group.id === targetGroupId) {
+      // Reorder inside the same group: the drop slot was measured against the
+      // current tab order, so compensate when the tab is removed.
+      let insertAt = Math.max(0, Math.min(index, owner.group.tabs.length));
+      if (owner.index < insertAt) {
+        insertAt -= 1;
+      }
+      this.reorderTab(targetGroupId, panelId, insertAt);
+      return;
+    }
+    this._detachPanel(panelId);
+    target.insertTab(panelId, index);
+    this._setPanelOpen(panelId, true);
+    this._focusedPanelId = panelId;
+    this._applyGraph('movePanelToTabGroup', { panelId, targetGroupId, index });
   }
 
   @action.bound mergeTabGroups(sourceGroupId: string, targetGroupId: string, index?: number): void {
-    this.applyLayout(
-      'mergeTabGroups',
-      mergeTabGroupsInLayout(this.layout, sourceGroupId, targetGroupId, index),
-      { sourceGroupId, targetGroupId, index },
-    );
+    if (sourceGroupId === targetGroupId) {
+      return;
+    }
+    const source = this._findTabGroupById(sourceGroupId);
+    const target = this._findTabGroupById(targetGroupId);
+    if (!source || !target) {
+      return;
+    }
+    const movingTabs = source.tabs.filter((id) => id !== BASE_PANEL_ID);
+    if (movingTabs.length === 0) {
+      return;
+    }
+    const targetTabCount = target.tabs.length;
+    this._removeNodeProportionally(source);
+    this._unregisterSubtree(source);
+    if (!this._findTabGroupById(targetGroupId)) {
+      this._applyGraph('mergeTabGroups', { sourceGroupId, targetGroupId });
+      return;
+    }
+    let insertAt =
+      index === undefined ? targetTabCount : Math.max(0, Math.min(index, targetTabCount));
+    for (const tabId of movingTabs) {
+      target.insertTab(tabId, insertAt);
+      insertAt += 1;
+    }
+    target.activateTab(movingTabs[0]);
+    for (const tabId of movingTabs) {
+      this._setPanelOpen(tabId, true);
+    }
+    this._focusedPanelId = movingTabs[0];
+    this._applyGraph('mergeTabGroups', { sourceGroupId, targetGroupId, index });
   }
 
   @action.bound moveTabGroup(groupId: string, targetPanelId: PanelId, mode: DockDropMode): void {
-    this.applyLayout(
-      'moveTabGroup',
-      moveTabGroupInLayout(this.layout, groupId, targetPanelId, mode, this.nextIdSeed()),
-      { groupId, targetPanelId, mode },
-    );
+    if (mode === 'tab') {
+      return;
+    }
+    const group = this._findTabGroupById(groupId);
+    if (
+      !group ||
+      group.tabs.includes(targetPanelId) ||
+      !this._containsPanel(this.root, targetPanelId)
+    ) {
+      return;
+    }
+    this._removeNodeProportionally(group);
+    if (!this._containsPanel(this.root, targetPanelId)) {
+      this._applyGraph('moveTabGroup', { groupId, targetPanelId, mode });
+      return;
+    }
+    if (!this._splitBesidePanel(targetPanelId, group, mode)) {
+      this._applyGraph('moveTabGroup', { groupId, targetPanelId, mode });
+      return;
+    }
+    this._focusedPanelId = group.activeTabId;
+    this._applyGraph('moveTabGroup', { groupId, targetPanelId, mode });
   }
 
   @action.bound dockPanelToLayoutEdge(panelId: PanelId, mode: DockDropMode): void {
-    this.applyLayout(
-      'dockPanelToLayoutEdge',
-      dockPanelToLayoutEdgeInLayout(this.layout, panelId, mode, this.nextIdSeed()),
-      { panelId, mode },
-    );
+    if (panelId === BASE_PANEL_ID || mode === 'tab') {
+      return;
+    }
+    this._detachPanel(panelId);
+    const leaf = this._createLeaf(panelId);
+    if (!this._wrapRootAtEdge(leaf, mode)) {
+      this._unregisterSubtree(leaf);
+      return;
+    }
+    this._setPanelOpen(panelId, true);
+    this._focusedPanelId = panelId;
+    this._applyGraph('dockPanelToLayoutEdge', { panelId, mode });
   }
 
   @action.bound dockTabGroupToLayoutEdge(groupId: string, mode: DockDropMode): void {
-    this.applyLayout(
-      'dockTabGroupToLayoutEdge',
-      dockTabGroupToLayoutEdgeInLayout(this.layout, groupId, mode, this.nextIdSeed()),
-      { groupId, mode },
-    );
+    if (mode === 'tab') {
+      return;
+    }
+    const group = this._findTabGroupById(groupId);
+    if (!group) {
+      return;
+    }
+    this._removeNodeProportionally(group);
+    if (!this._wrapRootAtEdge(group, mode)) {
+      this._applyGraph('dockTabGroupToLayoutEdge', { groupId, mode });
+      return;
+    }
+    this._focusedPanelId = group.activeTabId;
+    this._applyGraph('dockTabGroupToLayoutEdge', { groupId, mode });
   }
 
   @action.bound undockTabGroup(groupId: string, bounds: FloatingPanelState['bounds']): void {
-    this.applyLayout(
-      'undockTabGroup',
-      undockTabGroupInLayout(this.layout, groupId, bounds, this.nextIdSeed()),
-      { groupId, bounds },
-    );
+    const group = this._findTabGroupById(groupId);
+    if (!group) {
+      return;
+    }
+    const panelIds = group.tabs.filter((id) => id !== BASE_PANEL_ID && canPanelFloat(id));
+    if (panelIds.length === 0) {
+      return;
+    }
+    this._removeNodeProportionally(group);
+    this._unregisterSubtree(group);
+    for (const id of panelIds) {
+      this._removePanelFromFloating(id);
+    }
+    const activePanelId = panelIds.includes(group.activeTabId) ? group.activeTabId : panelIds[0];
+    this.floatingPanelList.push({
+      id: this._nextNodeId('float'),
+      panelIds,
+      activePanelId,
+      bounds,
+      zIndex: 1,
+    });
+    for (const id of panelIds) {
+      this._setPanelOpen(id, true);
+    }
+    this._focusedPanelId = activePanelId;
+    this._applyGraph('undockTabGroup', { groupId, bounds });
   }
 
   @action.bound activateTab(groupId: string, panelId: PanelId): void {
-    this.applyLayout('activateTab', activateTabInLayout(this.layout, groupId, panelId), {
-      groupId,
-      panelId,
-    });
+    this._findTabGroupById(groupId)?.activateTab(panelId);
+    this._focusedPanelId = panelId;
   }
 
   @action.bound reorderTab(groupId: string, panelId: PanelId, targetIndex: number): void {
-    this.applyLayout('reorderTab', reorderTabInLayout(this.layout, groupId, panelId, targetIndex), {
-      groupId,
-      panelId,
-      targetIndex,
-    });
+    if (panelId === BASE_PANEL_ID) {
+      return;
+    }
+    const group = this._findTabGroupById(groupId);
+    if (!group || !group.moveTab(panelId, targetIndex)) {
+      return;
+    }
+    this._applyGraph('reorderTab', { groupId, panelId, targetIndex });
   }
 
   @action.bound closeTab(panelId: PanelId): void {
-    this.applyLayout('closeTab', closeTabInLayout(this.layout, panelId), { panelId });
+    this.closePanel(panelId);
   }
 
   @action.bound focusPanel(panelId: PanelId): void {
-    this.applyLayout('focusPanel', focusPanelInLayout(this.layout, panelId), { panelId });
+    if (!isPanelId(panelId)) {
+      return;
+    }
+    this._focusedPanelId = panelId;
   }
 
   @action.bound resetLayout(): void {
-    if (DEBUG_LAYOUT) {
-      console.debug(`${LOG_SCOPE} layout:resetLayout`, {
-        before: formatLayoutSummary(this.layout),
-      });
-    }
-    this.layout = createInitialLayout();
-    this.activeDragSession = null;
-    this.hoveredAnchor = null;
-    if (DEBUG_LAYOUT) {
-      console.debug(`${LOG_SCOPE} layout:resetLayout:done`, {
-        after: formatLayoutSummary(this.layout),
-      });
-    }
+    this._installLayoutDTO(createInitialLayout());
+    this._activeDragSession = null;
+    this._hoveredAnchor = null;
   }
 
+  // ---------------------------------------------------------------------------
+  // Toolbar
+  // ---------------------------------------------------------------------------
+
   @action.bound resetToolbarOrder(): void {
-    this.toolbarOrder = [...DEFAULT_TOOLBAR_ORDER];
+    this.toolbarOrderList.replace([...DEFAULT_TOOLBAR_ORDER]);
   }
 
   @action.bound setToolbarOrder(order: ToolbarItemId[]): void {
-    this.toolbarOrder = sanitizeToolbarOrder(order);
+    this.toolbarOrderList.replace(sanitizeToolbarOrder(order));
   }
 
   @action.bound setToolbarItemVisible(id: ToggleableToolbarItemId, visible: boolean): void {
-    this.toolbarItemVisibility = { ...this.toolbarItemVisibility, [id]: visible };
+    this._toolbarItemVisibility = { ...this._toolbarItemVisibility, [id]: visible };
   }
 
   @action.bound toggleToolbarItemVisibility(id: ToggleableToolbarItemId): void {
-    this.setToolbarItemVisible(id, !this.toolbarItemVisibility[id]);
+    this.setToolbarItemVisible(id, !this._toolbarItemVisibility[id]);
   }
 
   @action.bound resetToolbarVisibility(): void {
-    this.toolbarItemVisibility = createDefaultToolbarVisibility();
+    this._toolbarItemVisibility = createDefaultToolbarVisibility();
   }
 
   isToolbarItemVisible(id: ToolbarItemId): boolean {
-    return id === 'more' || this.toolbarItemVisibility[id] !== false;
+    return id === 'more' || this._toolbarItemVisibility[id] !== false;
   }
 
+  // ---------------------------------------------------------------------------
+  // Panel presence
+  // ---------------------------------------------------------------------------
+
   @action.bound openPanel(panelId: PanelId): void {
-    this.setLayout(openPanelInLayout(this.layout, panelId, this.nextIdSeed()));
+    if (panelId === BASE_PANEL_ID) {
+      return;
+    }
+    const state = this.panelStateRegistry.get(panelId) ?? { open: false };
+    if (state.open && this._isPanelPlaced(panelId)) {
+      return;
+    }
+
+    let donorPanelId: PanelId | undefined;
+    const restored = this._restorePanelPlacement(panelId, state.lastPlacement);
+    if (restored?.restored && this._containsPanel(this.root, panelId)) {
+      donorPanelId = restored.donorPanelId;
+    } else {
+      const targetPanelId = this._fallbackTarget();
+      if (!this._insertPanelTab(targetPanelId, panelId)) {
+        // The fallback target is usually the base content panel, which cannot
+        // host tabs: split beside it and remember it as the space donor.
+        const leaf = this._createLeaf(panelId);
+        if (this._splitBesidePanel(targetPanelId, leaf, 'split-right')) {
+          donorPanelId = targetPanelId;
+        } else {
+          this._unregisterSubtree(leaf);
+        }
+      }
+    }
+
+    const placement = this._describePlacement(panelId, donorPanelId) ?? state.lastPlacement;
+    this._setPanelState(panelId, true, placement);
+    this._focusedPanelId = panelId;
+    this._applyGraph('openPanel', { panelId });
   }
 
   @action.bound closePanel(panelId: PanelId): void {
-    this.setLayout(closePanelInLayout(this.layout, panelId));
+    if (panelId === BASE_PANEL_ID) {
+      return;
+    }
+    const state = this.panelStateRegistry.get(panelId) ?? { open: false };
+    if (!state.open && !this._containsPanel(this.root, panelId)) {
+      return;
+    }
+    // Describe the placement before detaching: the parent split, index and
+    // share are needed to put the panel back and to return its space to the
+    // donor.
+    const placement = this._describePlacement(panelId, state.lastPlacement?.donorPanelId);
+    const donorPanelId =
+      state.lastPlacement?.donorPanelId ??
+      (placement ? this._siblingDonorForPlacement(placement) : undefined);
+    const nextPlacement = placement ? { ...placement, donorPanelId } : state.lastPlacement;
+    this._detachPanel(panelId, donorPanelId);
+    this._setPanelState(panelId, false, nextPlacement);
+    if (this._focusedPanelId === panelId) {
+      this._focusedPanelId = BASE_PANEL_ID;
+    }
+    this._applyGraph('closePanel', { panelId });
   }
 
   @action.bound togglePanel(panelId: PanelId): void {
-    this.setLayout(togglePanelInLayout(this.layout, panelId, this.nextIdSeed()));
+    if (this.isPanelOpen(panelId)) {
+      this.closePanel(panelId);
+    } else {
+      this.openPanel(panelId);
+    }
   }
 
   @action.bound setPanelOpen(panelId: PanelId, open: boolean): void {
-    if (panelId === BASE_PANEL_ID || isPanelOpen(this.layout, panelId) === open) {
+    if (panelId === BASE_PANEL_ID || this.isPanelOpen(panelId) === open) {
       return;
     }
     if (open) {
@@ -305,36 +587,15 @@ export default class LayoutStore {
     }
   }
 
-  /**
-   * Applies several presence changes as one layout update. The legacy UiStore
-   * toggles the whole outliner at once; batching keeps that a single observer
-   * notification and avoids feedback loops with the UiStore adapters.
-   */
   @action.bound setPanelsOpen(panelIds: PanelId[], open: boolean): void {
-    let next = this.layout;
-    let changed = false;
     for (const panelId of panelIds) {
-      if (panelId === BASE_PANEL_ID || isPanelOpen(next, panelId) === open) {
-        continue;
-      }
-      next = open
-        ? openPanelInLayout(next, panelId, this.nextIdSeed())
-        : closePanelInLayout(next, panelId);
-      changed = true;
-    }
-    if (changed) {
-      this.applyLayout('setPanelsOpen', next, { panelIds, open });
+      this.setPanelOpen(panelId, open);
     }
   }
 
-  /**
-   * Legacy outliner toggle adapter. Collapsing the outliner split keeps its
-   * panels placed, so expanding restores the original arrangement instead of
-   * rebuilding it.
-   */
   @action.bound setOutlinerOpen(open: boolean): void {
-    const node = findNodeById(this.layout.root, OUTLINER_SPLIT_ID);
-    if (!node || node.kind !== 'split' || !!node.collapsed === !open) {
+    const node = this.nodeRegistry.get(OUTLINER_SPLIT_ID);
+    if (!isClientDockSplit(node) || node.collapsed === !open) {
       return;
     }
     this.setCollapsed({ kind: 'container', id: OUTLINER_SPLIT_ID }, !open);
@@ -348,15 +609,6 @@ export default class LayoutStore {
     this.setOutlinerOpen(true);
   }
 
-  @computed get isOutlinerOpen(): boolean {
-    const node = findNodeById(this.layout.root, OUTLINER_SPLIT_ID);
-    return node?.kind === 'split' ? !node.collapsed : false;
-  }
-
-  /**
-   * Mode-neutral inspector presence. Slide and overview mode previously kept
-   * separate UiStore flags for the same dock panel; the layout now owns it.
-   */
   @action.bound toggleInspector(): void {
     this.togglePanel('inspector');
   }
@@ -413,7 +665,7 @@ export default class LayoutStore {
 
   @action.bound openAllPanels(): void {
     for (const panelId of PanelIds) {
-      if (!isPanelOpen(this.layout, panelId)) {
+      if (!this.isPanelOpen(panelId)) {
         this.openPanel(panelId);
       }
     }
@@ -424,37 +676,20 @@ export default class LayoutStore {
   }
 
   isPanelOpen(panelId: PanelId): boolean {
-    return isPanelOpen(this.layout, panelId);
+    const state = this.panelStateRegistry.get(panelId);
+    return state ? state.open : this._isPanelPlaced(panelId);
   }
 
   getOpenPanelIds(): PanelId[] {
-    return openPanelIds(this.layout);
+    return PanelIds.filter((id) => this.isPanelOpen(id));
   }
+
+  // ---------------------------------------------------------------------------
+  // Persistence
+  // ---------------------------------------------------------------------------
 
   clearPersistentPreferences(): void {
     localStorage.removeItem(LAYOUT_STORAGE_KEY);
-  }
-
-  @action.bound startDragSession(session: DockDragSession): void {
-    if (DEBUG_LAYOUT) {
-      console.debug(`${LOG_SCOPE} drag:start`, {
-        session,
-        layout: formatLayoutSummary(this.layout),
-      });
-    }
-    this.activeDragSession = session;
-  }
-
-  @action.bound setHoveredAnchor(anchor: DockAnchorTarget | null): void {
-    this.hoveredAnchor = anchor;
-  }
-
-  @action.bound clearDragSession(): void {
-    if (DEBUG_LAYOUT) {
-      console.debug(`${LOG_SCOPE} drag:clear`, { layout: formatLayoutSummary(this.layout) });
-    }
-    this.activeDragSession = null;
-    this.hoveredAnchor = null;
   }
 
   @action.bound recoverPersistentPreferences(): void {
@@ -462,29 +697,31 @@ export default class LayoutStore {
     if (!raw) {
       // No saved layout: start from defaults. Legacy UiStore layout fields are
       // intentionally not migrated.
-      this.layout = createInitialLayout();
-      this.toolbarOrder = [...DEFAULT_TOOLBAR_ORDER];
-      this.toolbarItemVisibility = createDefaultToolbarVisibility();
+      this._installLayoutDTO(createInitialLayout());
+      this.toolbarOrderList.replace([...DEFAULT_TOOLBAR_ORDER]);
+      this._toolbarItemVisibility = createDefaultToolbarVisibility();
       return;
     }
     try {
       const parsed = JSON.parse(raw) as unknown;
-      this.layout = parsePersistedLayout(parsed).layout;
-      this.toolbarOrder = sanitizeToolbarOrder(
-        parsed && typeof parsed === 'object' && 'toolbarOrder' in parsed
-          ? (parsed as { toolbarOrder: unknown }).toolbarOrder
-          : undefined,
+      this._installLayoutDTO(parsePersistedLayout(parsed).layout);
+      this.toolbarOrderList.replace(
+        sanitizeToolbarOrder(
+          parsed && typeof parsed === 'object' && 'toolbarOrder' in parsed
+            ? (parsed as { toolbarOrder: unknown }).toolbarOrder
+            : undefined,
+        ),
       );
-      this.toolbarItemVisibility = sanitizeToolbarVisibility(
+      this._toolbarItemVisibility = sanitizeToolbarVisibility(
         parsed && typeof parsed === 'object' && 'toolbarItemVisibility' in parsed
           ? (parsed as { toolbarItemVisibility: unknown }).toolbarItemVisibility
           : undefined,
       );
     } catch (e) {
       console.error('Cannot parse layout preferences, falling back to default', e);
-      this.layout = createDefaultLayout();
-      this.toolbarOrder = [...DEFAULT_TOOLBAR_ORDER];
-      this.toolbarItemVisibility = createDefaultToolbarVisibility();
+      this._installLayoutDTO(createInitialLayout());
+      this.toolbarOrderList.replace([...DEFAULT_TOOLBAR_ORDER]);
+      this._toolbarItemVisibility = createDefaultToolbarVisibility();
     }
   }
 
@@ -492,8 +729,739 @@ export default class LayoutStore {
     return {
       version: LAYOUT_SCHEMA_VERSION,
       layout: this.layout,
-      toolbarOrder: this.toolbarOrder.slice(),
-      toolbarItemVisibility: { ...this.toolbarItemVisibility },
+      toolbarOrder: this.toolbarOrderList.slice(),
+      toolbarItemVisibility: { ...this._toolbarItemVisibility },
     };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Drag session
+  // ---------------------------------------------------------------------------
+
+  @action.bound startDragSession(session: DockDragSession): void {
+    if (DEBUG_LAYOUT) {
+      console.debug(`${LOG_SCOPE} drag:start`, { session, layout: this.layout });
+    }
+    this._activeDragSession = session;
+  }
+
+  @action.bound setHoveredAnchor(anchor: DockAnchorTarget | null): void {
+    this._hoveredAnchor = anchor;
+  }
+
+  @action.bound clearDragSession(): void {
+    if (DEBUG_LAYOUT) {
+      console.debug(`${LOG_SCOPE} drag:clear`, { layout: this.layout });
+    }
+    this._activeDragSession = null;
+    this._hoveredAnchor = null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Graph ↔ DTO conversion (store-private; no standalone codec module)
+  // ---------------------------------------------------------------------------
+
+  @action
+  private _installLayoutDTO(dto: LayoutModel): void {
+    for (const node of this.nodeRegistry.values()) {
+      node.dispose();
+    }
+    this.nodeRegistry.clear();
+    this.panelStateRegistry.clear();
+    for (const id of PanelIds) {
+      // Persisted/partial payloads may omit entries; the validator normally
+      // fills them, but installation stays defensive here.
+      const state = (dto.panelState as Partial<Record<PanelId, PanelState>>)[id];
+      this.panelStateRegistry.set(
+        id,
+        state
+          ? {
+              open: state.open,
+              ...(state.lastPlacement ? { lastPlacement: { ...state.lastPlacement } } : {}),
+            }
+          : { open: id === BASE_PANEL_ID },
+      );
+    }
+    this.floatingPanelList.replace(
+      dto.floatingPanels.map((float) => ({
+        ...float,
+        panelIds: float.panelIds.slice(),
+      })),
+    );
+    this._focusedPanelId =
+      dto.focusedPanelId && isPanelId(dto.focusedPanelId) ? dto.focusedPanelId : BASE_PANEL_ID;
+    this._root = this._buildNode(dto.root);
+    this._root.attachTo(undefined);
+    this._applyGraph('installLayout');
+  }
+
+  private _buildNode(dto: DockNode): ClientDockNode {
+    if (dto.kind === 'tab-group') {
+      const group = new ClientDockTabGroup(
+        dto.id,
+        dto.tabs.slice(),
+        dto.activeTabId,
+        !!dto.collapsed,
+      );
+      this.nodeRegistry.set(group.id, group);
+      return group;
+    }
+    const split = new ClientDockSplit(dto.id, dto.axis, !!dto.collapsed);
+    this.nodeRegistry.set(split.id, split);
+    split.setChildren(
+      dto.children.map((child) => this._buildNode(child)),
+      dto.sizes.slice(),
+    );
+    return split;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Graph queries
+  // ---------------------------------------------------------------------------
+
+  private *_walkNodes(node: ClientDockNode): Generator<ClientDockNode> {
+    yield node;
+    if (isClientDockSplit(node)) {
+      for (const child of node.children) {
+        yield* this._walkNodes(child);
+      }
+    }
+  }
+
+  private _containsPanel(node: ClientDockNode, panelId: PanelId): boolean {
+    if (isClientDockTabGroup(node)) {
+      return node.tabs.includes(panelId);
+    }
+    if (isClientDockSplit(node)) {
+      return node.children.some((child) => this._containsPanel(child, panelId));
+    }
+    return false;
+  }
+
+  private _collectPanelIds(node: ClientDockNode, out: PanelId[] = []): PanelId[] {
+    for (const walked of this._walkNodes(node)) {
+      if (isClientDockTabGroup(walked)) {
+        out.push(...walked.tabs);
+      }
+    }
+    return out;
+  }
+
+  private _findTabGroupById(id: string): ClientDockTabGroup | undefined {
+    const node = this.nodeRegistry.get(id);
+    return isClientDockTabGroup(node) ? node : undefined;
+  }
+
+  private _findOwningTabGroup(
+    panelId: PanelId,
+  ): { group: ClientDockTabGroup; index: number } | undefined {
+    for (const node of this._walkNodes(this.root)) {
+      if (isClientDockTabGroup(node)) {
+        const index = node.tabs.indexOf(panelId);
+        if (index >= 0) {
+          return { group: node, index };
+        }
+      }
+    }
+    return undefined;
+  }
+
+  private _isPanelPlaced(panelId: PanelId): boolean {
+    return (
+      this._containsPanel(this.root, panelId) ||
+      this.floatingPanelList.some((float) => float.panelIds.includes(panelId))
+    );
+  }
+
+  private _isFloating(panelId: PanelId): boolean {
+    return this.floatingPanelList.some((float) => float.panelIds.includes(panelId));
+  }
+
+  private _fallbackTarget(): PanelId {
+    if (this._containsPanel(this.root, BASE_PANEL_ID)) {
+      return BASE_PANEL_ID;
+    }
+    const ids = this._collectPanelIds(this.root);
+    return ids[0] ?? BASE_PANEL_ID;
+  }
+
+  private _nextNodeId(prefix: string): string {
+    let id: string;
+    do {
+      id = `${prefix}-${this.nextIdSeed()}`;
+    } while (this.nodeRegistry.has(id));
+    return id;
+  }
+
+  private nextIdSeed(): number {
+    this.idSeed += 1;
+    return this.idSeed;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Graph mutations
+  // ---------------------------------------------------------------------------
+
+  private _createLeaf(panelId: PanelId, collapsed = false): ClientDockTabGroup {
+    const id = `leaf-${panelId}`;
+    const existing = this.nodeRegistry.get(id);
+    if (isClientDockTabGroup(existing)) {
+      return existing;
+    }
+    const leaf = new ClientDockTabGroup(id, [panelId], panelId, collapsed);
+    this.nodeRegistry.set(leaf.id, leaf);
+    return leaf;
+  }
+
+  private _insertPanelAtTarget(
+    targetPanelId: PanelId,
+    panelId: PanelId,
+    mode: DockDropMode,
+  ): boolean {
+    if (mode === 'tab') {
+      return this._insertPanelTab(targetPanelId, panelId);
+    }
+    const leaf = this._createLeaf(panelId);
+    if (this._splitBesidePanel(targetPanelId, leaf, mode)) {
+      return true;
+    }
+    this._unregisterSubtree(leaf);
+    return false;
+  }
+
+  private _insertPanelTab(targetPanelId: PanelId, panelId: PanelId): boolean {
+    const owner = this._findOwningTabGroup(targetPanelId);
+    if (!owner) {
+      return false;
+    }
+    const group = owner.group;
+    if (group.tabs.includes(BASE_PANEL_ID) || panelId === BASE_PANEL_ID || !canPanelTab(panelId)) {
+      return false;
+    }
+    group.insertTab(panelId, group.tabs.indexOf(targetPanelId) + 1);
+    return true;
+  }
+
+  /**
+   * Replaces the leaf holding `anchorPanelId` with a new split around it.
+   * `inserted` must already be registered in the node map.
+   */
+  private _splitBesidePanel(
+    anchorPanelId: PanelId,
+    inserted: ClientDockNode,
+    mode: DockDropMode,
+    share = 0.5,
+  ): boolean {
+    const spec = splitSpecForMode(mode);
+    const anchor = this._findOwningTabGroup(anchorPanelId);
+    if (!spec || !anchor) {
+      return false;
+    }
+    const ratio = clampShare(share);
+    const inverse = 1 - ratio;
+    const split = new ClientDockSplit(this._nextNodeId('split'), spec.axis);
+    this.nodeRegistry.set(split.id, split);
+    const oldParent = anchor.group.parent;
+    const oldIndex = oldParent?.indexOf(anchor.group) ?? -1;
+    if (oldParent) {
+      oldParent.replaceChild(oldIndex, split);
+    } else if (this._root === anchor.group) {
+      this._root = split;
+      split.attachTo(undefined);
+    } else {
+      this.nodeRegistry.delete(split.id);
+      split.dispose();
+      return false;
+    }
+    split.setChildren(
+      spec.before ? [inserted, anchor.group] : [anchor.group, inserted],
+      spec.before ? [ratio, inverse] : [inverse, ratio],
+    );
+    return true;
+  }
+
+  /** Wraps the whole layout root in an extra split with `inserted` on one side. */
+  private _wrapRootAtEdge(inserted: ClientDockNode, mode: DockDropMode): boolean {
+    const spec = splitSpecForMode(mode);
+    const oldRoot = this._root;
+    if (!spec) {
+      return false;
+    }
+    const split = new ClientDockSplit(this._nextNodeId('split'), spec.axis);
+    this.nodeRegistry.set(split.id, split);
+    if (oldRoot) {
+      split.setChildren(
+        spec.before ? [inserted, oldRoot] : [oldRoot, inserted],
+        spec.before
+          ? [LAYOUT_EDGE_SIZE, 1 - LAYOUT_EDGE_SIZE]
+          : [1 - LAYOUT_EDGE_SIZE, LAYOUT_EDGE_SIZE],
+      );
+    } else {
+      split.setChildren([inserted], [1]);
+    }
+    this._root = split;
+    split.attachTo(undefined);
+    return true;
+  }
+
+  /**
+   * Removes a node from its parent while keeping it registered (used when the
+   * node is re-inserted elsewhere). Remaining siblings keep their relative
+   * shares, matching the former proportional normalization.
+   */
+  private _removeNodeProportionally(node: ClientDockNode): void {
+    const parent = node.parent;
+    if (!parent) {
+      if (this._root === node) {
+        this._root = null;
+      }
+      return;
+    }
+    const index = parent.indexOf(node);
+    parent.setChildren(
+      parent.children.filter((_, i) => i !== index),
+      parent.sizes.filter((_, i) => i !== index),
+    );
+  }
+
+  /**
+   * Detaches `panelId` from the tree and from any floating record. When its
+   * leaf disappears, the freed share goes to the donor panel (or the previous
+   * sibling) instead of being spread across every sibling.
+   */
+  private _detachPanel(panelId: PanelId, donorPanelId?: PanelId): void {
+    this._removePanelFromFloating(panelId);
+    const owner = this._findOwningTabGroup(panelId);
+    if (!owner) {
+      return;
+    }
+    const group = owner.group;
+    if (group.tabs.length > 1) {
+      group.removeTab(panelId);
+      return;
+    }
+    const parent = group.parent;
+    if (!parent) {
+      if (this._root === group) {
+        this._root = null;
+        this._unregisterSubtree(group);
+      }
+      return;
+    }
+    const index = parent.indexOf(group);
+    const donorIndex = donorPanelId
+      ? parent.children.findIndex(
+          (child, childIndex) => childIndex !== index && this._containsPanel(child, donorPanelId),
+        )
+      : -1;
+    const receiverIndex =
+      donorIndex >= 0 ? (donorIndex > index ? donorIndex - 1 : donorIndex) : undefined;
+    const removed = parent.removeChildAt(index, receiverIndex);
+    if (removed) {
+      this._unregisterSubtree(removed);
+    }
+  }
+
+  private _removePanelFromFloating(panelId: PanelId): void {
+    const next: FloatingPanelState[] = [];
+    for (const float of this.floatingPanelList) {
+      if (!float.panelIds.includes(panelId)) {
+        next.push(float);
+        continue;
+      }
+      const panelIds = float.panelIds.filter((id) => id !== panelId);
+      if (panelIds.length === 0) {
+        continue;
+      }
+      next.push({
+        ...float,
+        panelIds,
+        activePanelId: float.activePanelId === panelId ? panelIds[0] : float.activePanelId,
+      });
+    }
+    if (next.length !== this.floatingPanelList.length) {
+      this.floatingPanelList.replace(next);
+    }
+  }
+
+  private _setPanelOpen(panelId: PanelId, open: boolean): void {
+    this._setPanelState(panelId, open);
+  }
+
+  private _setPanelState(panelId: PanelId, open: boolean, lastPlacement?: LastPlacement): void {
+    const previous = this.panelStateRegistry.get(panelId) ?? { open };
+    this.panelStateRegistry.set(panelId, {
+      open,
+      lastPlacement: lastPlacement ?? previous.lastPlacement,
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Placement bookkeeping (open/close restore)
+  // ---------------------------------------------------------------------------
+
+  private _describePlacement(panelId: PanelId, donorPanelId?: PanelId): LastPlacement | undefined {
+    const owner = this._findOwningTabGroup(panelId);
+    if (!owner) {
+      return undefined;
+    }
+    if (owner.group.tabs.length > 1) {
+      return { containerId: owner.group.id, index: owner.index, mode: 'tab', donorPanelId };
+    }
+    const parent = owner.group.parent;
+    if (!parent) {
+      return { containerId: owner.group.id, index: owner.index, mode: 'tab', donorPanelId };
+    }
+    const index = parent.indexOf(owner.group);
+    return {
+      containerId: parent.id,
+      index,
+      mode: splitModeForPosition(parent.axis, index, parent.children.length),
+      share: parent.sizes[index],
+      donorPanelId,
+    };
+  }
+
+  private _siblingDonorForPlacement(placement: LastPlacement): PanelId | undefined {
+    if (placement.mode === 'tab' || placement.mode === 'replace') {
+      return undefined;
+    }
+    const container = this.nodeRegistry.get(placement.containerId);
+    if (!isClientDockSplit(container) || container.children.length < 2) {
+      return undefined;
+    }
+    const donorIndex = Math.min(
+      placement.index > 0 ? placement.index - 1 : 1,
+      container.children.length - 1,
+    );
+    return this._collectPanelIds(container.children[donorIndex])[0];
+  }
+
+  private _restorePanelPlacement(
+    panelId: PanelId,
+    placement: LastPlacement | undefined,
+    visited: Set<PanelId> = new Set(),
+  ): { restored: boolean; donorPanelId?: PanelId } | null {
+    if (!placement) {
+      return null;
+    }
+    if (placement.mode === 'tab') {
+      const group = this._findTabGroupById(placement.containerId);
+      if (group && !group.tabs.includes(BASE_PANEL_ID) && canPanelTab(panelId)) {
+        group.insertTab(panelId, placement.index);
+        return { restored: true, donorPanelId: placement.donorPanelId };
+      }
+      return this._restoreBesideDonor(panelId, placement, visited);
+    }
+    if (placement.mode === 'replace') {
+      return null;
+    }
+    const container = this.nodeRegistry.get(placement.containerId);
+    if (!isClientDockSplit(container)) {
+      return this._restoreBesideDonor(panelId, placement, visited);
+    }
+    const spec = splitSpecForMode(placement.mode);
+    if (!spec || spec.axis !== container.axis) {
+      return this._restoreBesideDonor(panelId, placement, visited);
+    }
+    const index = Math.min(Math.max(placement.index, 0), container.children.length);
+    const share =
+      placement.share && placement.share > 0
+        ? placement.share
+        : 1 / (container.children.length + 1);
+    const sizes = container.sizes.slice();
+    const donorPanelId = placement.donorPanelId;
+    const donorIndex = donorPanelId
+      ? container.children.findIndex((child) => this._containsPanel(child, donorPanelId))
+      : -1;
+    if (donorIndex >= 0 && sizes[donorIndex] > share) {
+      sizes[donorIndex] -= share;
+    } else {
+      // No recorded donor left: take a proportional bite from every sibling.
+      for (let i = 0; i < sizes.length; i++) {
+        sizes[i] *= 1 - share;
+      }
+    }
+    sizes.splice(index, 0, share);
+    const children = container.children.slice();
+    const leaf = this._createLeaf(panelId);
+    children.splice(index, 0, leaf);
+    container.setChildren(children, sizes);
+    return { restored: true, donorPanelId };
+  }
+
+  private _restoreBesideDonor(
+    panelId: PanelId,
+    placement: LastPlacement,
+    visited: Set<PanelId>,
+  ): { restored: boolean; donorPanelId?: PanelId } | null {
+    const donorPanelId = placement.donorPanelId;
+    if (!donorPanelId || donorPanelId === panelId || visited.has(donorPanelId)) {
+      return null;
+    }
+    visited.add(donorPanelId);
+    const donor = this._findOwningTabGroup(donorPanelId);
+    if (donor) {
+      if (
+        placement.mode === 'tab' &&
+        !donor.group.tabs.includes(BASE_PANEL_ID) &&
+        canPanelTab(panelId)
+      ) {
+        donor.group.insertTab(panelId, donor.index + 1);
+        return { restored: true, donorPanelId };
+      }
+      const mode =
+        placement.mode === 'tab' || placement.mode === 'replace' ? 'split-right' : placement.mode;
+      const leaf = this._createLeaf(panelId);
+      if (this._splitBesidePanel(donorPanelId, leaf, mode, placement.share)) {
+        return { restored: true, donorPanelId };
+      }
+      this._unregisterSubtree(leaf);
+      return null;
+    }
+    const donorPlacement = this.panelStateRegistry.get(donorPanelId)?.lastPlacement;
+    return donorPlacement ? this._restorePanelPlacement(panelId, donorPlacement, visited) : null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Normalization + integrity
+  // ---------------------------------------------------------------------------
+
+  private _applyGraph(reason: string, meta?: Record<string, unknown>): void {
+    if (DEBUG_LAYOUT) {
+      console.debug(`${LOG_SCOPE} layout:${reason}`, { ...(meta ?? {}), layout: this.layout });
+    }
+    this._normalizeGraph();
+    if (ASSERT_LAYOUT_INTEGRITY) {
+      this._assertIntegrity();
+    }
+  }
+
+  private _normalizeGraph(): void {
+    const seen = new Set<PanelId>();
+    let root = this._root ? this._normalizeNode(this._root, seen) : null;
+
+    // Content must exist and always sit alone in its own leaf.
+    if (!root || !this._containsPanel(root, BASE_PANEL_ID)) {
+      const content = this._createLeaf(BASE_PANEL_ID);
+      if (root) {
+        const split = new ClientDockSplit(this._nextNodeId('split-main'), 'horizontal');
+        this.nodeRegistry.set(split.id, split);
+        split.setChildren([content, root], [0.7, 0.3]);
+        root = split;
+      } else {
+        root = content;
+      }
+      root = this._normalizeNode(root, new Set()) ?? content;
+    }
+
+    root.attachTo(undefined);
+    this._root = root;
+    this._clearCollapsedOnContent(root);
+    this._sanitizeFloatingPanels(root);
+    this._syncPanelStates(root);
+    if (!isPanelId(this._focusedPanelId)) {
+      this._focusedPanelId = BASE_PANEL_ID;
+    }
+  }
+
+  private _normalizeNode(node: ClientDockNode, seen: Set<PanelId>): ClientDockNode | null {
+    if (isClientDockTabGroup(node)) {
+      return this._normalizeTabGroup(node, seen);
+    }
+    if (!isClientDockSplit(node)) {
+      return null;
+    }
+    const children: ClientDockNode[] = [];
+    const sizes: number[] = [];
+    for (let i = 0; i < node.children.length; i++) {
+      const child = this._normalizeNode(node.children[i], seen);
+      if (!child) {
+        continue;
+      }
+      children.push(child);
+      sizes.push(node.sizes[i]);
+    }
+    if (children.length === 0) {
+      this._deleteNode(node);
+      return null;
+    }
+    if (children.length === 1) {
+      this._deleteNode(node);
+      return children[0];
+    }
+
+    const flatChildren: ClientDockNode[] = [];
+    const flatSizes: number[] = [];
+    for (let i = 0; i < children.length; i++) {
+      const child = children[i];
+      const size = sizes[i];
+      // A collapsed same-axis child stays its own node so its collapse state
+      // survives normalization; flattening it would lose the flag.
+      if (isClientDockSplit(child) && child.axis === node.axis && !child.collapsed) {
+        for (let j = 0; j < child.children.length; j++) {
+          flatChildren.push(child.children[j]);
+          flatSizes.push(size * child.sizes[j]);
+        }
+        this._deleteNode(child);
+      } else {
+        flatChildren.push(child);
+        flatSizes.push(size);
+      }
+    }
+    node.setChildren(flatChildren, flatSizes);
+    return node;
+  }
+
+  private _normalizeTabGroup(
+    group: ClientDockTabGroup,
+    seen: Set<PanelId>,
+  ): ClientDockTabGroup | null {
+    const tabs: PanelId[] = [];
+    for (const tab of group.tabs) {
+      if (!isPanelId(tab) || seen.has(tab)) {
+        continue;
+      }
+      seen.add(tab);
+      tabs.push(tab);
+    }
+    if (tabs.length === 0) {
+      this._deleteNode(group);
+      return null;
+    }
+    // The base content panel is a leaf of its own; it never shares a strip.
+    const contents = tabs.filter((tab) => tab !== BASE_PANEL_ID);
+    if (contents.length === 0) {
+      group.tabs.replace([BASE_PANEL_ID]);
+      group.activeTabId = BASE_PANEL_ID;
+      return group;
+    }
+    const activeTabId = contents.includes(group.activeTabId) ? group.activeTabId : contents[0];
+    if (
+      group.tabs.length !== contents.length ||
+      group.tabs.some((tab, index) => tab !== contents[index])
+    ) {
+      group.tabs.replace(contents);
+    }
+    group.activeTabId = activeTabId;
+    return group;
+  }
+
+  private _clearCollapsedOnContent(node: ClientDockNode): void {
+    for (const walked of this._walkNodes(node)) {
+      if (walked.collapsed && this._containsPanel(walked, BASE_PANEL_ID)) {
+        walked.collapsed = false;
+      }
+    }
+  }
+
+  private _sanitizeFloatingPanels(root: ClientDockNode): void {
+    const seen = new Set<PanelId>(this._collectPanelIds(root));
+    const next: FloatingPanelState[] = [];
+    for (const float of this.floatingPanelList) {
+      const panelIds = float.panelIds.filter(
+        (id) => isPanelId(id) && id !== BASE_PANEL_ID && canPanelFloat(id) && !seen.has(id),
+      );
+      panelIds.forEach((id) => seen.add(id));
+      const activePanelId = panelIds.includes(float.activePanelId)
+        ? float.activePanelId
+        : panelIds[0];
+      if (panelIds.length > 0) {
+        next.push({ ...float, panelIds, activePanelId });
+      }
+    }
+    this.floatingPanelList.replace(next);
+  }
+
+  private _syncPanelStates(root: ClientDockNode): void {
+    const present = new Set<PanelId>(this._collectPanelIds(root));
+    for (const float of this.floatingPanelList) {
+      float.panelIds.forEach((id) => present.add(id));
+    }
+    for (const id of PanelIds) {
+      const previous = this.panelStateRegistry.get(id) ?? { open: id === BASE_PANEL_ID };
+      this.panelStateRegistry.set(id, {
+        ...previous,
+        open: id === BASE_PANEL_ID ? true : present.has(id),
+      });
+    }
+  }
+
+  private _deleteNode(node: ClientDockNode): void {
+    this.nodeRegistry.delete(node.id);
+    node.dispose();
+  }
+
+  private _unregisterSubtree(node: ClientDockNode): void {
+    if (isClientDockSplit(node)) {
+      for (const child of node.children) {
+        this._unregisterSubtree(child);
+      }
+    }
+    this._deleteNode(node);
+  }
+
+  private _assertIntegrity(): void {
+    const root = this._root;
+    if (!root) {
+      throw new Error('LayoutStore integrity: root is missing');
+    }
+    if (root.parent) {
+      throw new Error('LayoutStore integrity: root has a parent');
+    }
+    const visited = new Set<string>();
+    const panels = new Set<PanelId>();
+    const visit = (node: ClientDockNode): void => {
+      if (visited.has(node.id)) {
+        throw new Error(`LayoutStore integrity: duplicate node id ${node.id}`);
+      }
+      visited.add(node.id);
+      if (this.nodeRegistry.get(node.id) !== node) {
+        throw new Error(`LayoutStore integrity: node ${node.id} is not registered`);
+      }
+      if (isClientDockSplit(node)) {
+        if (node.children.length === 0) {
+          throw new Error(`LayoutStore integrity: empty split ${node.id}`);
+        }
+        if (node.children.length !== node.sizes.length) {
+          throw new Error(`LayoutStore integrity: sizes misaligned in ${node.id}`);
+        }
+        const total = node.sizes.reduce((sum, size) => sum + size, 0);
+        if (Math.abs(total - 1) > 1e-6) {
+          throw new Error(`LayoutStore integrity: sizes of ${node.id} sum to ${total}`);
+        }
+        for (const child of node.children) {
+          if (child.parent !== node) {
+            throw new Error(`LayoutStore integrity: parent link broken in ${node.id}`);
+          }
+          visit(child);
+        }
+        return;
+      }
+      if (!isClientDockTabGroup(node)) {
+        return;
+      }
+      if (node.tabs.length === 0) {
+        throw new Error(`LayoutStore integrity: empty tab group ${node.id}`);
+      }
+      if (!node.tabs.includes(node.activeTabId)) {
+        throw new Error(`LayoutStore integrity: active tab missing in ${node.id}`);
+      }
+      for (const tab of node.tabs) {
+        if (panels.has(tab)) {
+          throw new Error(`LayoutStore integrity: duplicate panel ${tab}`);
+        }
+        panels.add(tab);
+      }
+    };
+    visit(root);
+    for (const id of this.nodeRegistry.keys()) {
+      if (!visited.has(id)) {
+        throw new Error(`LayoutStore integrity: stale node ${id}`);
+      }
+    }
+    if (!panels.has(BASE_PANEL_ID)) {
+      throw new Error('LayoutStore integrity: base content panel is missing');
+    }
   }
 }
