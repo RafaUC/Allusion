@@ -274,7 +274,6 @@ export default class LayoutStore {
     return id === 'more' || this.toolbarItemVisibility[id] !== false;
   }
 
-  // Task 1.5 presence actions (minimal now; full semantics completed in Task 1.5).
   @action.bound openPanel(panelId: PanelId): void {
     this.setLayout(openPanelInLayout(this.layout, panelId, this.nextIdSeed()));
   }

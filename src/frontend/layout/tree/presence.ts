@@ -15,7 +15,7 @@ import type {
   PanelState,
 } from '../types';
 import { LAYOUT_SCHEMA_VERSION } from '../types';
-import { splitSpecForMode } from '../geometry';
+import { MIN_SPLIT_RATIO, splitSpecForMode } from '../geometry';
 import {
   cloneLayout,
   collectPanelIds,
@@ -31,6 +31,7 @@ import {
   insertPanelIntoGroupById,
   isSplit,
   leafNode,
+  makeId,
   replaceNodeById,
 } from './primitives';
 import { createDefaultPanelState, setPanelOpenState } from './panelState';
@@ -148,37 +149,135 @@ function siblingDonorForPlacement(root: DockNode, placement: LastPlacement): Pan
   return collectPanelIds(container.children[donorIndex])[0];
 }
 
+interface RestoredPlacement {
+  root: DockNode;
+  /** Live panel that lent the space to the restored pane, when known. */
+  donorPanelId?: PanelId;
+}
+
+/**
+ * Splits the pane of a live panel to make room for `panelId`. `share` is the
+ * share the panel had in the container it was closed in; reusing it as the
+ * fraction of the anchor's pane makes a two-pane split reopen with its original
+ * ratio instead of a forced 50/50.
+ */
+function insertLeafBesidePanel(
+  root: DockNode,
+  anchorPanelId: PanelId,
+  panelId: PanelId,
+  mode: DockDropMode,
+  share: number | undefined,
+  idSeed: number,
+): DockNode | null {
+  const spec = splitSpecForMode(mode);
+  const anchor = findOwningTabGroup(root, anchorPanelId);
+  if (!spec || !anchor) {
+    return null;
+  }
+  const ratio =
+    share && share > 0 && share < 1
+      ? Math.min(Math.max(share, MIN_SPLIT_RATIO), 1 - MIN_SPLIT_RATIO)
+      : 0.5;
+  const leaf = leafNode(panelId);
+  const split: DockSplitNode = {
+    kind: 'split',
+    id: makeId('split', idSeed),
+    axis: spec.axis,
+    children: spec.before ? [leaf, anchor.group] : [anchor.group, leaf],
+    sizes: spec.before ? [ratio, 1 - ratio] : [1 - ratio, ratio],
+  };
+  return replaceNodeById(root, anchor.group.id, split);
+}
+
+/**
+ * Fallback for a placement whose recorded container no longer exists: closing
+ * a panel can dissolve the two-pane split it lived in, leaving `containerId`
+ * stale. Rebuilds the spot beside the recorded donor; when the donor is gone
+ * too, its own last placement describes the last viable spot, so the chain is
+ * followed (donor of the donor, and so on) until a live pane or container is
+ * found.
+ */
+function restoreBesideDonor(
+  root: DockNode,
+  panelId: PanelId,
+  placement: LastPlacement,
+  panelState: Record<PanelId, PanelState>,
+  idSeed: number,
+  visited: Set<PanelId>,
+): RestoredPlacement | null {
+  const donorPanelId = placement.donorPanelId;
+  if (!donorPanelId || donorPanelId === panelId || visited.has(donorPanelId)) {
+    return null;
+  }
+  visited.add(donorPanelId);
+  const donor = findOwningTabGroup(root, donorPanelId);
+  if (donor) {
+    if (
+      placement.mode === 'tab' &&
+      !donor.group.tabs.includes(BASE_PANEL_ID) &&
+      canPanelTab(panelId)
+    ) {
+      return {
+        root: insertPanelIntoGroupById(root, donor.group.id, panelId, donor.index + 1),
+        donorPanelId,
+      };
+    }
+    const mode =
+      placement.mode === 'tab' || placement.mode === 'replace' ? 'split-right' : placement.mode;
+    const beside = insertLeafBesidePanel(
+      root,
+      donorPanelId,
+      panelId,
+      mode,
+      placement.share,
+      idSeed,
+    );
+    return beside ? { root: beside, donorPanelId } : null;
+  }
+  const donorState = panelState[donorPanelId] as PanelState | undefined;
+  const donorPlacement = donorState?.lastPlacement;
+  return donorPlacement
+    ? restorePanelPlacement(root, panelId, donorPlacement, panelState, idSeed, visited)
+    : null;
+}
+
 /**
  * Reinserts a panel at its recorded placement. Reopening beside a split takes
  * the recorded share back from the recorded donor, so the size of every other
- * pane stays untouched. Returns null when the recorded container is gone (the
- * caller then falls back to the default target).
+ * pane stays untouched. When the recorded container was dissolved by a previous
+ * close, the donor chain is used to rebuild the last spot that still fits.
  */
 function restorePanelPlacement(
   root: DockNode,
   panelId: PanelId,
   placement: LastPlacement | undefined,
-): DockNode | null {
+  panelState: Record<PanelId, PanelState>,
+  idSeed: number,
+  visited: Set<PanelId> = new Set(),
+): RestoredPlacement | null {
   if (!placement) {
     return null;
   }
   if (placement.mode === 'tab') {
     const group = findTabGroupById(root, placement.containerId);
-    if (!group || group.tabs.includes(BASE_PANEL_ID) || !canPanelTab(panelId)) {
-      return null;
+    if (group && !group.tabs.includes(BASE_PANEL_ID) && canPanelTab(panelId)) {
+      return {
+        root: insertPanelIntoGroupById(root, placement.containerId, panelId, placement.index),
+        donorPanelId: placement.donorPanelId,
+      };
     }
-    return insertPanelIntoGroupById(root, placement.containerId, panelId, placement.index);
+    return restoreBesideDonor(root, panelId, placement, panelState, idSeed, visited);
   }
   if (placement.mode === 'replace') {
     return null;
   }
   const container = findNodeById(root, placement.containerId);
   if (!container || !isSplit(container)) {
-    return null;
+    return restoreBesideDonor(root, panelId, placement, panelState, idSeed, visited);
   }
   const spec = splitSpecForMode(placement.mode);
   if (!spec || spec.axis !== container.axis) {
-    return null;
+    return restoreBesideDonor(root, panelId, placement, panelState, idSeed, visited);
   }
   const index = Math.min(Math.max(placement.index, 0), container.children.length);
   const share =
@@ -199,7 +298,10 @@ function restorePanelPlacement(
   sizes.splice(index, 0, share);
   const children = container.children.slice();
   children.splice(index, 0, leafNode(panelId));
-  return replaceNodeById(root, container.id, { ...container, children, sizes });
+  return {
+    root: replaceNodeById(root, container.id, { ...container, children, sizes }),
+    donorPanelId,
+  };
 }
 
 export function openPanelInLayout(layout: LayoutModel, panelId: PanelId, idSeed = 1): LayoutModel {
@@ -217,10 +319,16 @@ export function openPanelInLayout(layout: LayoutModel, panelId: PanelId, idSeed 
   }
 
   let donorPanelId: PanelId | undefined;
-  const restored = restorePanelPlacement(next.root, panelId, state.lastPlacement);
-  if (restored && containsPanel(restored, panelId)) {
-    next.root = restored;
-    donorPanelId = state.lastPlacement?.donorPanelId;
+  const restored = restorePanelPlacement(
+    next.root,
+    panelId,
+    state.lastPlacement,
+    next.panelState,
+    idSeed,
+  );
+  if (restored && containsPanel(restored.root, panelId)) {
+    next.root = restored.root;
+    donorPanelId = restored.donorPanelId;
   } else {
     const targetPanelId = getFallbackTargetPanelId(next.root);
     const asTab = insertAtTarget(
