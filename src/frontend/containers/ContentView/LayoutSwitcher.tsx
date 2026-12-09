@@ -23,7 +23,7 @@ interface LayoutProps {
 }
 
 const Layout = ({ contentRect, dockMode = false }: LayoutProps) => {
-  const { fileStore, uiStore } = useStore();
+  const { fileStore, uiStore, layoutStore } = useStore();
 
   // Todo: Select by dragging a rectangle shape
   // Could maybe be accomplished with https://developer.mozilla.org/en-US/docs/Web/API/Intersection_Observer_API
@@ -94,12 +94,18 @@ const Layout = ({ contentRect, dockMode = false }: LayoutProps) => {
         // When the activeElement GalleryItem goes out of view, focus will be handed over to the body element:
         // -> Gallery keyboard shortkeys stop working. So, force focus on Gallery container instead
         // But not when the TagEditor overlay is open: it will close onBlur
-        if (!uiStore.isFileTagsEditorOpen && !uiStore.isFileExtraPropertiesEditorOpen) {
+        if (
+          !layoutStore.isPanelOpen('file-tags-editor') &&
+          !layoutStore.isPanelOpen('file-extra-properties-editor')
+        ) {
           FocusManager.focusGallery();
         }
       } else if (e.key === 'ArrowRight' && index < fileStore.fileList.length - 1) {
         index += 1;
-        if (!uiStore.isFileTagsEditorOpen && !uiStore.isFileExtraPropertiesEditorOpen) {
+        if (
+          !layoutStore.isPanelOpen('file-tags-editor') &&
+          !layoutStore.isPanelOpen('file-extra-properties-editor')
+        ) {
           FocusManager.focusGallery();
         }
         // ctrl + space = jump to next single item, useful when using the file tag editor
@@ -145,7 +151,8 @@ const Layout = ({ contentRect, dockMode = false }: LayoutProps) => {
     return null;
   }
 
-  const { overviewInspectorWidth, isOverviewInspectorOpen } = uiStore;
+  const { overviewInspectorWidth } = uiStore;
+  const isOverviewInspectorOpen = layoutStore.isPanelOpen('inspector');
   const contentWidth = getContentWidth(
     contentRect.width,
     overviewInspectorWidth,

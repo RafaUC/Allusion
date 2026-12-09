@@ -39,14 +39,14 @@ describe('dock integration defaults and legacy adapters', () => {
     const store = new LayoutStore({} as never);
     store.setLayout(createInitialLayout());
 
-    expect(store.isOutlinerOpen()).toBe(true);
+    expect(store.isOutlinerOpen).toBe(true);
     store.setOutlinerOpen(false);
-    expect(store.isOutlinerOpen()).toBe(false);
+    expect(store.isOutlinerOpen).toBe(false);
     // Collapsing keeps the panels placed so expanding restores the layout.
     expect(containsPanel(store.layout.root, 'locations')).toBe(true);
 
     store.setOutlinerOpen(true);
-    expect(store.isOutlinerOpen()).toBe(true);
+    expect(store.isOutlinerOpen).toBe(true);
   });
 
   test('setPanelOpen is idempotent and never closes the base content panel', () => {

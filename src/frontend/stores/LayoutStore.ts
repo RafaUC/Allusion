@@ -1,4 +1,4 @@
-import { action, makeObservable, observable } from 'mobx';
+import { action, computed, makeObservable, observable } from 'mobx';
 
 import { BASE_PANEL_ID, PanelIds, type PanelId } from '../layout/panelIds';
 import {
@@ -28,6 +28,15 @@ import {
 } from '../layout/tree';
 import { createInitialLayout, parsePersistedLayout } from '../layout/migration';
 import { isPanelOpen, openPanelIds } from '../layout/selectors';
+import {
+  createDefaultToolbarVisibility,
+  DEFAULT_TOOLBAR_ORDER,
+  sanitizeToolbarOrder,
+  sanitizeToolbarVisibility,
+  type ToggleableToolbarItemId,
+  type ToolbarItemId,
+  type ToolbarItemVisibility,
+} from '../layout/toolbarLayout';
 import type {
   DockAnchorTarget,
   DockCollapseTarget,
@@ -49,6 +58,10 @@ export default class LayoutStore {
   @observable.ref layout: LayoutModel = createDefaultLayout();
   @observable.ref activeDragSession: DockDragSession | null = null;
   @observable.ref hoveredAnchor: DockAnchorTarget | null = null;
+  /** Left-to-right order of the main toolbar items. */
+  @observable.ref toolbarOrder: ToolbarItemId[] = [...DEFAULT_TOOLBAR_ORDER];
+  /** Which toolbar items are visible. The `more` menu is always visible. */
+  @observable.ref toolbarItemVisibility: ToolbarItemVisibility = createDefaultToolbarVisibility();
   /** Monotonic seed for generated ids inside pure operations. */
   private idSeed = 1;
 
@@ -237,6 +250,30 @@ export default class LayoutStore {
     });
   }
 
+  @action.bound resetToolbarOrder(): void {
+    this.toolbarOrder = [...DEFAULT_TOOLBAR_ORDER];
+  }
+
+  @action.bound setToolbarOrder(order: ToolbarItemId[]): void {
+    this.toolbarOrder = sanitizeToolbarOrder(order);
+  }
+
+  @action.bound setToolbarItemVisible(id: ToggleableToolbarItemId, visible: boolean): void {
+    this.toolbarItemVisibility = { ...this.toolbarItemVisibility, [id]: visible };
+  }
+
+  @action.bound toggleToolbarItemVisibility(id: ToggleableToolbarItemId): void {
+    this.setToolbarItemVisible(id, !this.toolbarItemVisibility[id]);
+  }
+
+  @action.bound resetToolbarVisibility(): void {
+    this.toolbarItemVisibility = createDefaultToolbarVisibility();
+  }
+
+  isToolbarItemVisible(id: ToolbarItemId): boolean {
+    return id === 'more' || this.toolbarItemVisibility[id] !== false;
+  }
+
   // Task 1.5 presence actions (minimal now; full semantics completed in Task 1.5).
   @action.bound openPanel(panelId: PanelId): void {
     this.setLayout(openPanelInLayout(this.layout, panelId, this.nextIdSeed()));
@@ -296,9 +333,75 @@ export default class LayoutStore {
     this.setCollapsed({ kind: 'container', id: OUTLINER_SPLIT_ID }, !open);
   }
 
-  isOutlinerOpen(): boolean {
+  @action.bound toggleOutliner(): void {
+    this.setOutlinerOpen(!this.isOutlinerOpen);
+  }
+
+  @action.bound openOutliner(): void {
+    this.setOutlinerOpen(true);
+  }
+
+  @computed get isOutlinerOpen(): boolean {
     const node = findNodeById(this.layout.root, OUTLINER_SPLIT_ID);
     return node?.kind === 'split' ? !node.collapsed : false;
+  }
+
+  /**
+   * Mode-neutral inspector presence. Slide and overview mode previously kept
+   * separate UiStore flags for the same dock panel; the layout now owns it.
+   */
+  @action.bound toggleInspector(): void {
+    this.togglePanel('inspector');
+  }
+
+  @action.bound openInspector(): void {
+    this.openPanel('inspector');
+  }
+
+  @action.bound closeInspector(): void {
+    this.closePanel('inspector');
+  }
+
+  @action.bound toggleFileTagsEditor(): void {
+    this.togglePanel('file-tags-editor');
+    this.rootStore.uiStore.setFocusTagEditor(true);
+  }
+
+  @action.bound openFileTagsEditor(): void {
+    this.openPanel('file-tags-editor');
+    this.rootStore.uiStore.setFocusTagEditor(true);
+  }
+
+  @action.bound closeFileTagsEditor(): void {
+    this.closePanel('file-tags-editor');
+  }
+
+  @action.bound toggleFileExtraPropertiesEditor(): void {
+    this.togglePanel('file-extra-properties-editor');
+  }
+
+  @action.bound openFileExtraPropertiesEditor(): void {
+    if (this.rootStore.uiStore.fileSelection.size > 0) {
+      this.openPanel('file-extra-properties-editor');
+    }
+  }
+
+  @action.bound closeFileExtraPropertiesEditor(): void {
+    this.closePanel('file-extra-properties-editor');
+  }
+
+  @action.bound toggleFileExifEditor(): void {
+    this.togglePanel('file-info');
+  }
+
+  @action.bound openFileExifEditor(): void {
+    if (this.rootStore.uiStore.fileSelection.size > 0) {
+      this.openPanel('file-info');
+    }
+  }
+
+  @action.bound closeFileExifEditor(): void {
+    this.closePanel('file-info');
   }
 
   @action.bound openAllPanels(): void {
@@ -349,14 +452,28 @@ export default class LayoutStore {
       // No saved layout: start from defaults. Legacy UiStore layout fields are
       // intentionally not migrated.
       this.layout = createInitialLayout();
+      this.toolbarOrder = [...DEFAULT_TOOLBAR_ORDER];
+      this.toolbarItemVisibility = createDefaultToolbarVisibility();
       return;
     }
     try {
       const parsed = JSON.parse(raw) as unknown;
       this.layout = parsePersistedLayout(parsed).layout;
+      this.toolbarOrder = sanitizeToolbarOrder(
+        parsed && typeof parsed === 'object' && 'toolbarOrder' in parsed
+          ? (parsed as { toolbarOrder: unknown }).toolbarOrder
+          : undefined,
+      );
+      this.toolbarItemVisibility = sanitizeToolbarVisibility(
+        parsed && typeof parsed === 'object' && 'toolbarItemVisibility' in parsed
+          ? (parsed as { toolbarItemVisibility: unknown }).toolbarItemVisibility
+          : undefined,
+      );
     } catch (e) {
       console.error('Cannot parse layout preferences, falling back to default', e);
       this.layout = createDefaultLayout();
+      this.toolbarOrder = [...DEFAULT_TOOLBAR_ORDER];
+      this.toolbarItemVisibility = createDefaultToolbarVisibility();
     }
   }
 
@@ -364,6 +481,8 @@ export default class LayoutStore {
     return {
       version: LAYOUT_SCHEMA_VERSION,
       layout: this.layout,
+      toolbarOrder: this.toolbarOrder.slice(),
+      toolbarItemVisibility: { ...this.toolbarItemVisibility },
     };
   }
 }

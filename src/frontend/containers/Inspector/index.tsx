@@ -17,14 +17,12 @@ interface InspectorProps {
 }
 
 const Inspector = observer(({ dockMode = false }: InspectorProps) => {
-  const { uiStore, fileStore } = useStore();
+  const { uiStore, fileStore, layoutStore } = useStore();
   const epSectionHeaderId = useId();
 
   if (
     uiStore.firstItemIndex >= fileStore.fileList.length ||
-    (!dockMode &&
-      ((uiStore.isSlideMode && !uiStore.isSlideInspectorOpen) ||
-        (!uiStore.isSlideMode && !uiStore.isOverviewInspectorOpen)))
+    (!dockMode && !layoutStore.isPanelOpen('inspector'))
   ) {
     return (
       <aside id="inspector" className="inspector">

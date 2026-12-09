@@ -23,8 +23,8 @@ interface SlideModeProps {
 }
 
 const SlideMode = observer(({ contentRect, dockMode = false }: SlideModeProps) => {
-  const { uiStore } = useStore();
-  const isInspectorOpen = uiStore.isSlideInspectorOpen;
+  const { uiStore, layoutStore } = useStore();
+  const isInspectorOpen = layoutStore.isPanelOpen('inspector');
   const inspectorWidth = uiStore.slideInspectorWidth;
   const contentWidth = getContentWidth(
     contentRect.width,

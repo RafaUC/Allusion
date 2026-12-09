@@ -10,7 +10,7 @@ import { useStore } from './contexts/StoreContext';
 import { useWorkerListener } from './image/ThumbnailGeneration';
 
 const PreviewApp = observer(() => {
-  const { uiStore, fileStore } = useStore();
+  const { uiStore, fileStore, layoutStore } = useStore();
 
   // Listen to responses of Web Workers
   useWorkerListener();
@@ -63,8 +63,8 @@ const PreviewApp = observer(() => {
 
           <ToolbarButton
             icon={IconSet.INFO}
-            onClick={uiStore.toggleSlideInspector}
-            checked={uiStore.isSlideInspectorOpen}
+            onClick={layoutStore.toggleInspector}
+            checked={layoutStore.isPanelOpen('inspector')}
             text="Toggle the inspector panel"
             tooltip="Toggle the inspector panel"
           />

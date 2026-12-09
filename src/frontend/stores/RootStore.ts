@@ -7,7 +7,6 @@ import FileStore from './FileStore';
 import TagStore from './TagStore';
 import UiStore from './UiStore';
 import LayoutStore from './LayoutStore';
-import { attachLayoutUiAdapters } from './layoutUiAdapters';
 import LocationStore from './LocationStore';
 import ExifIO from 'common/ExifIO';
 import ImageLoader from '../image/ImageLoader';
@@ -99,12 +98,6 @@ class RootStore {
     // It depends on tag store being initialized for reconstructing search criteria
     rootStore.uiStore.recoverPersistentPreferences();
     rootStore.layoutStore.recoverPersistentPreferences();
-    // Keep the legacy visibility flags and the dock presence in sync once both
-    // stores have recovered; the layout wins on startup.
-    attachLayoutUiAdapters({
-      layoutStore: rootStore.layoutStore,
-      uiStore: rootStore.uiStore,
-    });
     rootStore.fileStore.recoverPersistentPreferences();
     const isSlideMode = runInAction(() => rootStore.uiStore.isSlideMode);
 

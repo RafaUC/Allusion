@@ -9,7 +9,7 @@ import TagsPanel, { OutlinerActionBar } from './TagsPanel';
 import FileEditorsPanel from './FileEditorsPanel';
 
 const Outliner = () => {
-  const { uiStore } = useStore();
+  const { uiStore, layoutStore } = useStore();
 
   // Would be more consistent to store these in the UIStore,
   // but that would only be needed when the values need to be changed from other places
@@ -18,7 +18,7 @@ const Outliner = () => {
   //const [heights, setHeights] = useLocalStorage('outliner-heights', [0, 0, 0]);
 
   return (
-    <nav id="outliner" aria-expanded={uiStore.isOutlinerOpen}>
+    <nav id="outliner" aria-expanded={layoutStore.isOutlinerOpen}>
       <div
         id="outliner-content"
         className={uiStore.showTreeConnectorLines ? 'show-hierarchy-connector' : ''}

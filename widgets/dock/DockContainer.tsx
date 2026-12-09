@@ -17,7 +17,7 @@ import { DockHeaderActions } from './DockHeaderActions';
  * the node prop only changes when the layout itself changes.
  */
 const DockContainerBase = ({ node }: { node: DockNode }) => {
-  const { collapseHandles, renderContainerFooter } = useDockRenderContext();
+  const { collapseHandles } = useDockRenderContext();
   // Stable across renders so memoized splits keep their identity.
   const renderNode = useCallback((child: DockNode) => <DockContainer node={child} />, []);
 
@@ -46,20 +46,7 @@ const DockContainerBase = ({ node }: { node: DockNode }) => {
         </div>
       );
     }
-    const split = <DockSplit node={node} renderNode={renderNode} />;
-    const footer = renderContainerFooter?.(node);
-    if (!footer) {
-      return split;
-    }
-    // Container chrome (e.g. the outliner action bar) sits below the split but
-    // stays outside the panel tree, so moving or floating panels cannot detach
-    // or cover it.
-    return (
-      <div className="dock-split-with-footer" data-dock-container-id={node.id}>
-        {split}
-        {footer}
-      </div>
-    );
+    return <DockSplit node={node} renderNode={renderNode} />;
   }
   return <DockTabGroup node={node} />;
 };

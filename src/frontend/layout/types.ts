@@ -8,6 +8,7 @@
  * persisting pixel values.
  */
 import type { PanelId } from './panelIds';
+import type { ToolbarItemId, ToolbarItemVisibility } from './toolbarLayout';
 
 export const LAYOUT_SCHEMA_VERSION = 1 as const;
 
@@ -174,6 +175,10 @@ export interface OperationResult {
 export interface LayoutPersistencePayload {
   version: typeof LAYOUT_SCHEMA_VERSION;
   layout: LayoutModel;
+  /** Left-to-right order of the main toolbar items. */
+  toolbarOrder: ToolbarItemId[];
+  /** Which main toolbar items are visible (the More menu always is). */
+  toolbarItemVisibility: ToolbarItemVisibility;
 }
 
 export type LayoutMigrationSource = 'v0' | 'v1' | 'unknown';
