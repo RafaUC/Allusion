@@ -6,6 +6,7 @@ declare const __PROJECT_ROOT__: string;
 declare const __COMMIT_SHA__: string;
 declare const __BUILD_TIME__: string;
 
+declare module '*.css';
 declare module '*.scss';
 declare module '*.svg' {
   import React = require('react');
