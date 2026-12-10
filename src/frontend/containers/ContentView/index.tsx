@@ -18,7 +18,12 @@ import useIsWindowMaximized from 'src/frontend/hooks/useIsWindowMaximized';
 import { ManyOpenExternal } from 'src/frontend/components/WarningAlert';
 import ContentProgressBar from './ContentProgressBar';
 
-const ContentView = observer(() => {
+interface ContentViewProps {
+  /** The inspector is rendered separately by the dock instead of inside the gallery. */
+  dockMode?: boolean;
+}
+
+const ContentView = observer(({ dockMode = false }: ContentViewProps) => {
   const {
     uiStore,
     fileStore: { fileList, fileDimensions },
@@ -31,12 +36,16 @@ const ContentView = observer(() => {
       style={{ '--thumbnail-radius': `${uiStore.thumbnailRadius}%` } as React.CSSProperties}
     >
       <ContentProgressBar />
-      {fileList.length === 0 || fileDimensions.length === 0 ? <Placeholder /> : <Content />}
+      {fileList.length === 0 || fileDimensions.length === 0 ? (
+        <Placeholder />
+      ) : (
+        <Content dockMode={dockMode} />
+      )}
     </div>
   );
 });
 
-const Content = observer(() => {
+const Content = observer(({ dockMode }: ContentViewProps) => {
   const { fileStore, uiStore } = useStore();
   const dndData = useTagDnD();
   const { fileList } = fileStore;
@@ -116,7 +125,7 @@ const Content = observer(() => {
       onClick={clearFileSelection}
       onKeyDown={handleKeyDown}
     >
-      <Layout contentRect={contentRect} />
+      <Layout contentRect={contentRect} dockMode={dockMode} />
       <MoveFilesToTrashBin />
       <ManyOpenExternal />
     </div>

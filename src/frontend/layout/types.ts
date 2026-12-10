@@ -8,6 +8,7 @@
  * persisting pixel values.
  */
 import type { PanelId } from './panelIds';
+import type { ToolbarItemId, ToolbarItemVisibility } from './toolbarLayout';
 
 export const LAYOUT_SCHEMA_VERSION = 1 as const;
 
@@ -87,6 +88,16 @@ export interface LastPlacement {
   index: number;
   /** How the panel was placed relative to the container/anchor. */
   mode: DockDropMode | 'replace';
+  /**
+   * Panel that lent the space this panel occupies. Closing the panel hands its
+   * share back to this panel so repeated open/close cycles do not drift.
+   */
+  donorPanelId?: PanelId;
+  /**
+   * Share of the parent split the panel's leaf occupied when it was closed.
+   * Reopening takes that same share back from the donor.
+   */
+  share?: number;
 }
 
 /** Per-panel presence/restore state. Kept outside the tree so closed panels retain placement. */
@@ -164,6 +175,10 @@ export interface OperationResult {
 export interface LayoutPersistencePayload {
   version: typeof LAYOUT_SCHEMA_VERSION;
   layout: LayoutModel;
+  /** Left-to-right order of the main toolbar items. */
+  toolbarOrder: ToolbarItemId[];
+  /** Which main toolbar items are visible (the More menu always is). */
+  toolbarItemVisibility: ToolbarItemVisibility;
 }
 
 export type LayoutMigrationSource = 'v0' | 'v1' | 'unknown';

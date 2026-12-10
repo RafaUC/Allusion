@@ -53,7 +53,7 @@ export const JumpMenuItems = () => {
 };
 
 export const FileViewerMenuItems = ({ file }: { file: ClientFile }) => {
-  const { uiStore, locationStore, fileStore } = useStore();
+  const { uiStore, locationStore, fileStore, layoutStore } = useStore();
 
   const handleClearSelectedFileTags = () => {
     // Currently copy tags to clipboard as backup in case of error by the user
@@ -108,7 +108,7 @@ export const FileViewerMenuItems = ({ file }: { file: ClientFile }) => {
       />
       <MenuSubItem text="Tagging..." icon={IconSet.TAG_ADD}>
         <MenuItem
-          onClick={uiStore.openFileTagsEditor}
+          onClick={layoutStore.openFileTagsEditor}
           text="Open Tag Selector"
           icon={IconSet.TAG}
         />

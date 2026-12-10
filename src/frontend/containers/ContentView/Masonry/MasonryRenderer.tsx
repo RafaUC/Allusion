@@ -27,7 +27,7 @@ const MASONRY_PADDING = 8; // Note: keep in sync with .masonry class padding
 const worker = new MasonryWorkerAdapter();
 
 const MasonryRenderer = observer(({ contentRect, select, lastSelectionIndex }: GalleryProps) => {
-  const { fileStore, uiStore } = useStore();
+  const { fileStore, uiStore, layoutStore } = useStore();
   const [containerHeight, setContainerHeight] = useState<number>();
   // The timestamp from when the layout was last updated
   const [layoutTimestamp, setLayoutTimestamp] = useState<Date>(new Date());
@@ -96,7 +96,7 @@ const MasonryRenderer = observer(({ contentRect, select, lastSelectionIndex }: G
       select(fileStore.fileList[index], e.ctrlKey || e.metaKey, e.shiftKey);
 
       // Don't change focus when TagEditor overlay is open: is closes onBlur
-      if (!uiStore.isFileTagsEditorOpen) {
+      if (!layoutStore.isPanelOpen('file-tags-editor')) {
         FocusManager.focusGallery();
       }
     });

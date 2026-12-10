@@ -281,6 +281,33 @@ export function findTabGroupById(node: DockNode, groupId: string): DockTabGroupN
   return undefined;
 }
 
+/** Finds any split or tab group by its container id. */
+export function findNodeById(node: DockNode, id: string): DockNode | undefined {
+  for (const walked of walkTree(node)) {
+    if (walked.id === id) {
+      return walked;
+    }
+  }
+  return undefined;
+}
+
+/** Walks a chain of split child indices; returns the node at the end. */
+export function getNodeAtPath(node: DockNode, path: number[]): DockNode | undefined {
+  let current: DockNode = node;
+  for (const index of path) {
+    if (!isSplit(current) || index < 0 || index >= current.children.length) {
+      return undefined;
+    }
+    current = current.children[index];
+  }
+  return current;
+}
+
+/** Replaces the node with `id` by `replacement`, keeping the rest of the tree. */
+export function replaceNodeById(node: DockNode, id: string, replacement: DockNode): DockNode {
+  return mapTree(node, (walked) => (walked.id === id ? replacement : walked)) ?? node;
+}
+
 /** Display label for a collapsed node: the first leaf's active tab. */
 export function getFirstLeafLabel(node: DockNode): string {
   const leaf = getFirstLeaf(node);
@@ -338,6 +365,61 @@ export function removeNodeById(node: DockNode, id: string): DockNode | null {
   );
 }
 
+/**
+ * Removes a panel and hands the space freed by its leaf to a sibling instead of
+ * letting normalization spread it across every remaining sibling.
+ *
+ * Opening a panel splits the space of a donor pane; closing it must give that
+ * space back to the same donor, otherwise repeated open/close cycles make one
+ * panel grow while the other shrinks. `donorPanelId` is that donor when it is
+ * still a sibling; otherwise the nearest sibling (previous, then next) receives
+ * the freed share. Removing a tab from a group with other tabs frees no space.
+ */
+export function removePanelWithDonor(
+  node: DockNode,
+  panelId: PanelId,
+  donorPanelId?: PanelId,
+): DockNode | null {
+  if (isTabGroup(node)) {
+    if (!node.tabs.includes(panelId)) {
+      return node;
+    }
+    const tabs = node.tabs.filter((tab) => tab !== panelId);
+    if (tabs.length === 0) {
+      return null;
+    }
+    return {
+      ...node,
+      tabs,
+      activeTabId: node.activeTabId === panelId ? tabs[0] : node.activeTabId,
+    };
+  }
+
+  const index = node.children.findIndex((child) => containsPanel(child, panelId));
+  if (index < 0) {
+    return node;
+  }
+  const removed = removePanelWithDonor(node.children[index], panelId, donorPanelId);
+  if (removed) {
+    const children = node.children.slice();
+    children[index] = removed;
+    return normalizeSplit({ ...node, children, sizes: node.sizes });
+  }
+
+  // The panel's leaf disappeared: return its share to a sibling.
+  const children = node.children.filter((_, i) => i !== index);
+  if (children.length === 0) {
+    return null;
+  }
+  const sizes = node.sizes.filter((_, i) => i !== index);
+  const donorIndex = donorPanelId
+    ? children.findIndex((child) => containsPanel(child, donorPanelId))
+    : -1;
+  const receiverIndex = donorIndex >= 0 ? donorIndex : index > 0 ? index - 1 : 0;
+  sizes[receiverIndex] = (sizes[receiverIndex] ?? 0) + (node.sizes[index] ?? 0);
+  return normalizeSplit({ ...node, children, sizes });
+}
+
 export function insertPanelIntoGroupById(
   node: DockNode,
   groupId: string,
@@ -369,8 +451,8 @@ export function setTabGroupActiveById(node: DockNode, groupId: string, panelId: 
  * Removes a panel from the dock tree and from every floating record, keeping
  * each float's `activePanelId` valid. `next` must be a cloned draft layout.
  */
-export function detachPanel(next: LayoutModel, panelId: PanelId): void {
-  next.root = removePanelFromNode(next.root, panelId) ?? next.root;
+export function detachPanel(next: LayoutModel, panelId: PanelId, donorPanelId?: PanelId): void {
+  next.root = removePanelWithDonor(next.root, panelId, donorPanelId) ?? next.root;
   next.floatingPanels = next.floatingPanels
     .map((float) => {
       if (!float.panelIds.includes(panelId)) {

@@ -5,8 +5,6 @@ import { IconSet } from 'widgets';
 import { ToolbarButton } from 'widgets/toolbar';
 import { FileRemoval } from '../../components/RemovalAlert';
 import { useStore } from '../../contexts/StoreContext';
-import { SortCommand, ViewCommand } from './Menus';
-import Searchbar from './Searchbar';
 import {
   FileExifEditorButton,
   FileExtraPropertiesEditorButton,
@@ -14,81 +12,7 @@ import {
   InspectorButton,
 } from './ToolbarButtons';
 
-const OutlinerToggle = observer(() => {
-  const { uiStore } = useStore();
-
-  return (
-    <ToolbarButton
-      id="outliner-toggle"
-      text="Toggle Outliner"
-      icon={uiStore.isOutlinerOpen ? IconSet.DOUBLE_CARET : IconSet.MENU_HAMBURGER}
-      controls="outliner"
-      pressed={uiStore.isOutlinerOpen}
-      onClick={uiStore.toggleOutliner}
-      tabIndex={0}
-    />
-  );
-});
-
-const PrimaryCommands = observer(() => {
-  const { fileStore } = useStore();
-
-  return (
-    <>
-      <OutlinerToggle />
-      <FileSelectionCommand />
-
-      <Searchbar />
-
-      {/* TODO: Put back tag button (or just the T hotkey) */}
-      {fileStore.showsMissingContent ? (
-        // Only show option to remove selected files in toolbar when viewing missing files */}
-        <RemoveFilesPopover />
-      ) : (
-        // Only show when not viewing missing files (so it is replaced by the Delete button)
-        //<div className="expandable-button-list">
-        <>
-          <FileTagEditorButton />
-          <FileExtraPropertiesEditorButton />
-          <FileExifEditorButton />
-          <InspectorButton />
-        </>
-        //</div>
-      )}
-
-      <SortCommand />
-
-      <ViewCommand />
-    </>
-  );
-});
-
-export default PrimaryCommands;
-
-export const SlideModeCommand = () => {
-  const { uiStore } = useStore();
-  return (
-    <>
-      <ToolbarButton
-        isCollapsible={false}
-        icon={IconSet.ARROW_LEFT}
-        onClick={uiStore.disableSlideMode}
-        text="Back"
-        tooltip="Back to content panel"
-      />
-
-      <div className="spacer" />
-
-      <FileTagEditorButton />
-      <FileExtraPropertiesEditorButton />
-      <FileExifEditorButton />
-
-      <InspectorButton />
-    </>
-  );
-};
-
-const FileSelectionCommand = observer(() => {
+export const FileSelectionCommand = observer(() => {
   const { uiStore, fileStore } = useStore();
   const fileLoadedCount = fileStore.numLoadedFiles;
   const fileCount = fileStore.showsMissingContent ? fileLoadedCount : fileStore.numFilteredFiles;
@@ -113,8 +37,11 @@ const FileSelectionCommand = observer(() => {
   );
 });
 
-const RemoveFilesPopover = observer(() => {
-  const { uiStore } = useStore();
+export const RemoveFilesPopover = observer(() => {
+  const { uiStore, fileStore } = useStore();
+  if (!fileStore.showsMissingContent) {
+    return null;
+  }
   return (
     <>
       <ToolbarButton
@@ -125,6 +52,31 @@ const RemoveFilesPopover = observer(() => {
         tooltip="Delete selected missing images from library"
       />
       <FileRemoval />
+    </>
+  );
+});
+
+export const SlideModeCommand = observer(() => {
+  const { uiStore, layoutStore } = useStore();
+  return (
+    <>
+      <ToolbarButton
+        isCollapsible={false}
+        icon={IconSet.ARROW_LEFT}
+        onClick={uiStore.disableSlideMode}
+        text="Back"
+        tooltip="Back to content panel"
+      />
+
+      <div className="spacer" />
+
+      {layoutStore.isToolbarItemVisible('panel-file-tags') && <FileTagEditorButton />}
+      {layoutStore.isToolbarItemVisible('panel-extra-properties') && (
+        <FileExtraPropertiesEditorButton />
+      )}
+      {layoutStore.isToolbarItemVisible('panel-file-info') && <FileExifEditorButton />}
+
+      {layoutStore.isToolbarItemVisible('panel-inspector') && <InspectorButton />}
     </>
   );
 });

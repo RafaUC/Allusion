@@ -22,13 +22,13 @@ import { reaction } from 'mobx';
 const PLATFORM = process.platform;
 
 const App = observer(() => {
-  const { uiStore } = useStore();
+  const { uiStore, layoutStore } = useStore();
 
   // Listen to responses of Web Workers
   useWorkerListener();
   useClipboardImporter(uiStore);
 
-  const isOutlinerOpen = uiStore.isOutlinerOpen;
+  const isOutlinerOpen = layoutStore.isOutlinerOpen;
 
   useEffect(() => {
     // Add listener for global keyboard shortcuts
@@ -40,9 +40,9 @@ const App = observer(() => {
   // Automatically expand outliner when detecting a drag event
   const openOutlinerOnDragEnter = useCallback(() => {
     if (!isOutlinerOpen) {
-      uiStore.toggleOutliner();
+      layoutStore.toggleOutliner();
     }
-  }, [uiStore, isOutlinerOpen]);
+  }, [layoutStore, isOutlinerOpen]);
 
   // Extract rgb values from theme styles to use alpha chanel with them
   useEffect(() => {

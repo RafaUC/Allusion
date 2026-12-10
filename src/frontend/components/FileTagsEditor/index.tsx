@@ -42,7 +42,11 @@ const PANEL_SUMMARY_SIZE_ID = 'tag-editor-summary-height';
 const REM_VALUE = parseFloat(getComputedStyle(document.documentElement).fontSize);
 const MIN_SUMMARY_THRESHOLD = REM_VALUE * 2.1;
 
-export const FileTagsEditor = observer(() => {
+interface FileTagsEditorProps {
+  headerContainerId?: string;
+}
+
+export const FileTagsEditor = observer(({ headerContainerId }: FileTagsEditorProps) => {
   const { uiStore } = useStore();
   const clearInputOnSelect = uiStore.isClearTagSelectorsOnSelectEnabled;
   const [inputText, setInputText] = useState('');
@@ -234,7 +238,7 @@ export const FileTagsEditor = observer(() => {
 
   return (
     <>
-      <PortalButtonWrapper containerId={FILE_EDITOR_HEADER_ID}>
+      <PortalButtonWrapper containerId={headerContainerId ?? FILE_EDITOR_HEADER_ID}>
         <TagSelectorSettingsButton />
       </PortalButtonWrapper>
       <div

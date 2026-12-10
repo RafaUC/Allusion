@@ -28,13 +28,44 @@ body {
 //   --window-titlebar-height: 0;
 // }
 
-#window-splitter {
+.app-workspace {
   position: absolute;
   top: var(--window-titlebar-height);
   bottom: 0;
   left: 0;
   right: 0;
+}
+
+#window-splitter {
+  position: absolute;
+  top: var(--toolbar-height);
+  bottom: 0;
+  left: 0;
+  right: 0;
   contain: strict;
+}
+
+// Main-window dock workspace. The fixed toolbar sits above it. No containment
+// is used here: layout/paint containment would both clip fixed drag previews,
+// popovers and floating panels and turn this element into their containing
+// block, offsetting viewport coordinates.
+#dock-workspace {
+  position: absolute;
+  top: var(--toolbar-height);
+  bottom: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+#dock-workspace > .dock-root {
+  flex: 1 1 auto;
+  height: auto;
+  min-width: 0;
+  min-height: 0;
 }
 
 #main {
@@ -71,6 +102,11 @@ body {
   right: 0;
   bottom: 0;
   background: var(--background-color);
+}
+
+// The main toolbar sits above the splitter; the preview keeps its own toolbar offset.
+#main > #content-view {
+  top: 0;
 }
 
 // Main window layout definition

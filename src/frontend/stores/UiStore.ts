@@ -53,15 +53,6 @@ export type Theme = (typeof Themes)[number];
 const ScrollbarsStyles = ['classic', 'hover'] as const;
 export type ScrollbarsStyle = (typeof ScrollbarsStyles)[number];
 
-const ToolbarButtonNames = [
-  'fileTags',
-  'extraProperties',
-  'info',
-  'overviewInspector',
-  'slideInspector',
-] as const;
-export type ToolbarButtonName = (typeof ToolbarButtonNames)[number];
-
 export interface IHotkeyMap {
   // Outliner actions
   toggleOutliner: string;
@@ -155,13 +146,7 @@ type PersistentPreferenceFields =
   | 'markdownTooltipZoomFactor'
   | 'theme'
   | 'scrollbarsStyle'
-  | 'isOutlinerOpen'
-  | 'isSlideInspectorOpen'
-  | 'isOverviewInspectorOpen'
   | 'areFileEditorsDocked'
-  | 'isFileTagsEditorOpen'
-  | 'isFileExtraPropertiesEditorOpen'
-  | 'isFileExifEditorOpen'
   | 'thumbnailDirectory'
   | 'taggingServiceURL'
   | 'taggingServiceParallelRequests'
@@ -218,9 +203,6 @@ class UiStore {
   @observable markdownFieldZoomFactor: number = 1;
   @observable markdownDialogZoomFactor: number = 1;
   @observable markdownTooltipZoomFactor: number = 1;
-  @observable isOutlinerOpen: boolean = true;
-  @observable isSlideInspectorOpen: boolean = true;
-  @observable isOverviewInspectorOpen: boolean = false;
   @observable isSettingsOpen: boolean = false;
   @observable isHelpCenterOpen: boolean = false;
   @observable isAboutOpen: boolean = false;
@@ -257,15 +239,8 @@ class UiStore {
   @observable showTreeConnectorLines: boolean = false;
   @observable isRefreshing: boolean = false;
 
-  /** Indicates the visibility of each toolbar button */
-  @observable toolbarButtonsVisibility: Record<ToolbarButtonName, boolean> = Object.fromEntries(
-    ToolbarButtonNames.map((name) => [name, true]),
-  ) as Record<ToolbarButtonName, boolean>;
   @observable areFileEditorsDocked: boolean = false;
   @observable focusTagEditor: boolean = false;
-  @observable isFileTagsEditorOpen: boolean = false;
-  @observable isFileExtraPropertiesEditorOpen: boolean = false;
-  @observable isFileExifEditorOpen: boolean = false;
   @observable isTagPaletteEditorOpen: boolean = false;
   /** Dialog for removing unlinked files from Allusion's database */
   @observable isToolbarFileRemoverOpen: boolean = false;
@@ -332,36 +307,6 @@ class UiStore {
 
   /////////////////// UI Reactions /////////////////
   initReactions(): void {
-    reaction(
-      () => this.isFileTagsEditorOpen,
-      (isOpen) => {
-        if (isOpen) {
-          this.isFileExtraPropertiesEditorOpen = false;
-          this.isFileExifEditorOpen = false;
-        }
-      },
-    );
-
-    reaction(
-      () => this.isFileExtraPropertiesEditorOpen,
-      (isOpen) => {
-        if (isOpen) {
-          this.isFileTagsEditorOpen = false;
-          this.isFileExifEditorOpen = false;
-        }
-      },
-    );
-
-    reaction(
-      () => this.isFileExifEditorOpen,
-      (isOpen) => {
-        if (isOpen) {
-          this.isFileTagsEditorOpen = false;
-          this.isFileExtraPropertiesEditorOpen = false;
-        }
-      },
-    );
-
     // Deselect isAllFilesSelected when file selection changes;
     reaction(
       () => ({
@@ -617,14 +562,6 @@ class UiStore {
     this.isRememberSearchEnabled = !this.isRememberSearchEnabled;
   }
 
-  @action.bound openOutliner(): void {
-    this.setIsOutlinerOpen(true);
-  }
-
-  @action.bound toggleOutliner(): void {
-    this.setIsOutlinerOpen(!this.isOutlinerOpen);
-  }
-
   @action.bound openPreviewWindow(): void {
     // Don't open when no files have been selected
     if (this.fileSelection.size === 0) {
@@ -744,22 +681,6 @@ class UiStore {
     });
   }
 
-  @action.bound toggleSlideInspector(): void {
-    this.isSlideInspectorOpen = !this.isSlideInspectorOpen;
-  }
-
-  @action.bound openSlideInspector(): void {
-    this.isSlideInspectorOpen = true;
-  }
-
-  @action.bound toggleOverviewInspector(): void {
-    this.isOverviewInspectorOpen = !this.isOverviewInspectorOpen;
-  }
-
-  @action.bound openOverviewInspector(): void {
-    this.isOverviewInspectorOpen = true;
-  }
-
   @action.bound toggleSettings(): void {
     this.isSettingsOpen = !this.isSettingsOpen;
   }
@@ -845,14 +766,6 @@ class UiStore {
     this.isManyExternalFilesOpen = false;
   }
 
-  @action.bound setToolbarButtonVisibility(name: ToolbarButtonName, value: boolean): void {
-    this.toolbarButtonsVisibility[name] = value;
-  }
-
-  @action.bound toggleToolbarButtonVisibility(name: ToolbarButtonName): void {
-    this.toolbarButtonsVisibility[name] = !this.toolbarButtonsVisibility[name];
-  }
-
   @action.bound toggleFileEditorsDocked(): void {
     this.areFileEditorsDocked = !this.areFileEditorsDocked;
   }
@@ -863,48 +776,6 @@ class UiStore {
 
   @action.bound setFocusTagEditor(value: boolean): void {
     this.focusTagEditor = value;
-  }
-
-  @action.bound toggleFileTagsEditor(): void {
-    this.isFileTagsEditorOpen = !this.isFileTagsEditorOpen;
-    this.focusTagEditor = true;
-  }
-
-  @action.bound openFileTagsEditor(): void {
-    this.isFileTagsEditorOpen = true;
-    this.focusTagEditor = true;
-  }
-
-  @action.bound closeFileTagsEditor(): void {
-    this.isFileTagsEditorOpen = false;
-  }
-
-  @action.bound toggleFileExtraPropertiesEditor(): void {
-    this.isFileExtraPropertiesEditorOpen = !this.isFileExtraPropertiesEditorOpen;
-  }
-
-  @action.bound openFileExtraPropertiesEditor(): void {
-    if (this.fileSelection.size > 0) {
-      this.isFileExtraPropertiesEditorOpen = true;
-    }
-  }
-
-  @action.bound closeFileExtraPropertiesEditor(): void {
-    this.isFileExtraPropertiesEditorOpen = false;
-  }
-
-  @action.bound toggleFileExtifEditor(): void {
-    this.isFileExifEditorOpen = !this.isFileExifEditorOpen;
-  }
-
-  @action.bound openFileExtifEditor(): void {
-    if (this.fileSelection.size > 0) {
-      this.isFileExifEditorOpen = true;
-    }
-  }
-
-  @action.bound closeFileExtifEditor(): void {
-    this.isFileExifEditorOpen = false;
   }
 
   @action.bound toggleTagPaletteEditor(): void {
@@ -1520,19 +1391,15 @@ class UiStore {
     let isMatch = true;
     // UI
     if (matches(hotkeyMap.toggleOutliner)) {
-      this.toggleOutliner();
+      this.rootStore.layoutStore.toggleOutliner();
     } else if (matches(hotkeyMap.toggleInspector)) {
-      if (this.isSlideMode) {
-        this.toggleSlideInspector();
-      } else {
-        this.toggleOverviewInspector();
-      }
+      this.rootStore.layoutStore.toggleInspector();
     } else if (matches(hotkeyMap.openFileTagsEditor)) {
-      this.openFileTagsEditor();
+      this.rootStore.layoutStore.openFileTagsEditor();
     } else if (matches(hotkeyMap.toggleExtraPropertiesEditor)) {
-      this.toggleFileExtraPropertiesEditor();
+      this.rootStore.layoutStore.toggleFileExtraPropertiesEditor();
     } else if (matches(hotkeyMap.toggleLeftFileInfoViewer)) {
-      this.toggleFileExtifEditor();
+      this.rootStore.layoutStore.toggleFileExifEditor();
     } else if (matches(hotkeyMap.toggleTagPalettesEditor)) {
       this.toggleTagPaletteEditor();
     } else if (matches(hotkeyMap.toggleIncludeSubtagsInTagSelectorSuggestionMatches)) {
@@ -1580,16 +1447,17 @@ class UiStore {
   }
 
   @action.bound moveOutlinerSplitter(x: number, width: number): void {
-    if (this.isOutlinerOpen) {
+    const layoutStore = this.rootStore.layoutStore;
+    if (layoutStore.isOutlinerOpen) {
       const w = clamp(x, UiStore.MIN_OUTLINER_WIDTH, width * 0.75);
       this.outlinerWidth = w;
 
       // Automatically collapse if less than 3/4 of min-width?
       if (x < UiStore.MIN_OUTLINER_WIDTH * 0.75) {
-        this.isOutlinerOpen = false;
+        layoutStore.setOutlinerOpen(false);
       }
     } else if (x >= UiStore.MIN_OUTLINER_WIDTH) {
-      this.isOutlinerOpen = true;
+      layoutStore.setOutlinerOpen(true);
     }
   }
 
@@ -1648,30 +1516,32 @@ class UiStore {
   @action.bound moveSlideInspectorSplitter(x: number, width: number): void {
     // The inspector is on the right side, so we need to calculate the offset.
     const offsetX = width - x;
-    if (this.isSlideInspectorOpen) {
+    const layoutStore = this.rootStore.layoutStore;
+    if (layoutStore.isPanelOpen('inspector')) {
       const w = clamp(offsetX, UiStore.MIN_INSPECTOR_WIDTH, width * 0.75);
       this.slideInspectorWidth = w;
 
       if (offsetX < UiStore.MIN_INSPECTOR_WIDTH * 0.75) {
-        this.isSlideInspectorOpen = false;
+        layoutStore.closeInspector();
       }
     } else if (offsetX >= UiStore.MIN_INSPECTOR_WIDTH) {
-      this.isSlideInspectorOpen = true;
+      layoutStore.openInspector();
     }
   }
 
   @action.bound moveOverviewInspectorSplitter(x: number, width: number): void {
     // The inspector is on the right side, so we need to calculate the offset.
     const offsetX = width - x;
-    if (this.isOverviewInspectorOpen) {
+    const layoutStore = this.rootStore.layoutStore;
+    if (layoutStore.isPanelOpen('inspector')) {
       const w = clamp(offsetX, UiStore.MIN_INSPECTOR_WIDTH, width * 0.75);
       this.overviewInspectorWidth = w;
 
       if (offsetX < UiStore.MIN_INSPECTOR_WIDTH * 0.75) {
-        this.isOverviewInspectorOpen = false;
+        layoutStore.closeInspector();
       }
     } else if (offsetX >= UiStore.MIN_INSPECTOR_WIDTH) {
-      this.isOverviewInspectorOpen = true;
+      layoutStore.openInspector();
     }
   }
 
@@ -1699,9 +1569,6 @@ class UiStore {
         if (prefs.scrollbarsStyle) {
           this.setScrollbarsStyle(prefs.scrollbarsStyle);
         }
-        this.setIsOutlinerOpen(prefs.isOutlinerOpen);
-        this.isSlideInspectorOpen = Boolean(prefs.isSlideInspectorOpen);
-        this.isOverviewInspectorOpen = Boolean(prefs.isOverviewInspectorOpen);
         if (prefs.thumbnailDirectory) {
           this.setThumbnailDirectory(prefs.thumbnailDirectory);
         }
@@ -1768,11 +1635,8 @@ class UiStore {
         this.isThumbnailFilenameOverlayEnabled = Boolean(prefs.isThumbnailFilenameOverlayEnabled ?? false); // eslint-disable-line prettier/prettier
         this.isThumbnailResolutionOverlayEnabled = Boolean(prefs.isThumbnailResolutionOverlayEnabled ?? false); // eslint-disable-line prettier/prettier
         this.areFileEditorsDocked = Boolean(prefs.areFileEditorsDocked ?? false);
-        this.isFileTagsEditorOpen = Boolean(prefs.isFileTagsEditorOpen ?? false);
         this.isClearTagSelectorsOnSelectEnabled = Boolean(prefs.isClearTagSelectorsOnSelectEnabled ?? false); // eslint-disable-line prettier/prettier
         this.isIncludeSubtagsOnMatchEnabled = Boolean(prefs.isIncludeSubtagsOnMatchEnabled ?? false); // eslint-disable-line prettier/prettier
-        this.isFileExtraPropertiesEditorOpen = Boolean(prefs.isFileExtraPropertiesEditorOpen ?? false); // eslint-disable-line prettier/prettier
-        this.isFileExifEditorOpen = Boolean(prefs.isFileExifEditorOpen ?? false); // eslint-disable-line prettier/prettier
         this.outlinerWidth = Math.max(Number(prefs.outlinerWidth), UiStore.MIN_OUTLINER_WIDTH);
         this.slideInspectorWidth = Math.max(Number(prefs.slideInspectorWidth), UiStore.MIN_INSPECTOR_WIDTH); // eslint-disable-line prettier/prettier
         this.overviewInspectorWidth = Math.max(Number(prefs.overviewInspectorWidth), UiStore.MIN_INSPECTOR_WIDTH); // eslint-disable-line prettier/prettier
@@ -1835,13 +1699,7 @@ class UiStore {
       markdownTooltipZoomFactor: this.markdownTooltipZoomFactor,
       theme: this.theme,
       scrollbarsStyle: this.scrollbarsStyle,
-      isOutlinerOpen: this.isOutlinerOpen,
-      isSlideInspectorOpen: this.isSlideInspectorOpen,
-      isOverviewInspectorOpen: this.isOverviewInspectorOpen,
       areFileEditorsDocked: this.areFileEditorsDocked,
-      isFileTagsEditorOpen: this.isFileTagsEditorOpen,
-      isFileExtraPropertiesEditorOpen: this.isFileExtraPropertiesEditorOpen,
-      isFileExifEditorOpen: this.isFileExifEditorOpen,
       thumbnailDirectory: this.thumbnailDirectory,
       taggingServiceURL: this.taggingServiceURL,
       taggingServiceParallelRequests: this.taggingServiceParallelRequests,
@@ -1923,10 +1781,6 @@ class UiStore {
 
   @action private viewQueryContent(): void {
     this.rootStore.fileStore.fetchFilesByQuery();
-  }
-
-  @action private setIsOutlinerOpen(value: boolean = true) {
-    this.isOutlinerOpen = value;
   }
 }
 
