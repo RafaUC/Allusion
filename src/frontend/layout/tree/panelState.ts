@@ -5,7 +5,7 @@
  * Pure module: no React, no MobX, no DOM.
  */
 import { BASE_PANEL_ID, PanelIds, type PanelId } from '../panelIds';
-import type { LastPlacement, LayoutModel, PanelState } from '../types';
+import type { LastPlacement, LayoutDTO, PanelState } from '../types';
 import { containsPanel } from './traversal';
 
 export function createDefaultPanelState(open: boolean, lastPlacement?: LastPlacement): PanelState {
@@ -28,7 +28,7 @@ export function setPanelOpenState(
 }
 
 /** Fills in missing panel entries; the base content panel is always open. */
-export function ensurePanelState(layout: LayoutModel): LayoutModel {
+export function ensurePanelState(layout: LayoutDTO): LayoutDTO {
   const panelState = { ...layout.panelState } as Record<PanelId, PanelState>;
   for (const id of PanelIds) {
     if (!panelState[id]) {

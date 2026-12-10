@@ -9,7 +9,7 @@
  */
 import { closePanelInLayout, createDefaultLayout } from './tree';
 import { parseLayoutPayload } from './validation';
-import type { LayoutModel, LayoutMigrationResult } from './types';
+import type { LayoutDTO, LayoutParseResult } from '../../api/layout';
 
 /**
  * Panels that the pre-dock app kept hidden until the user asked for them. The
@@ -28,17 +28,19 @@ const INITIALLY_CLOSED_PANELS = [
  * pure tests; the application starts from the same arrangement but with the
  * inspector and editors detached, matching the legacy shell's defaults.
  */
-export function createInitialLayout(): LayoutModel {
+export function createInitialLayout(): LayoutDTO {
   return INITIALLY_CLOSED_PANELS.reduce(
     (layout, panelId) => closePanelInLayout(layout, panelId),
     createDefaultLayout(),
   );
 }
 
-export function parsePersistedLayout(value: unknown): LayoutMigrationResult {
-  const result = parseLayoutPayload(value);
-  if (result.usedFallback) {
-    return { layout: result.layout, source: 'unknown', usedFallback: true };
-  }
-  return { layout: result.layout, source: 'v1', usedFallback: false };
+/**
+ * Validates a stored payload (or a bare layout) and repairs it. There is no
+ * schema version to check: the result is always reconciled against the default
+ * layout, so unknown or missing fields simply fall back to their defaults.
+ */
+export function parsePersistedLayout(value: unknown): LayoutParseResult {
+  const { layout, usedFallback } = parseLayoutPayload(value);
+  return { layout, usedFallback };
 }

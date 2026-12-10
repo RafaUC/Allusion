@@ -10,7 +10,7 @@ import type {
   DockNode,
   DockTabGroupNode,
   FloatingPanelState,
-  LayoutModel,
+  LayoutDTO,
 } from '../types';
 import { splitSpecForMode } from '../geometry';
 import { setPanelOpenState } from './panelState';
@@ -45,12 +45,12 @@ function copyTabGroupNode(group: DockTabGroupNode): DockTabGroupNode {
 }
 
 export function dockPanel(
-  layout: LayoutModel,
+  layout: LayoutDTO,
   panelId: PanelId,
   targetPanelId: PanelId,
   mode: DockDropMode,
   idSeed = 1,
-): LayoutModel {
+): LayoutDTO {
   if (panelId === BASE_PANEL_ID) {
     return layout;
   }
@@ -77,11 +77,11 @@ export function dockPanel(
 }
 
 export function undockPanel(
-  layout: LayoutModel,
+  layout: LayoutDTO,
   panelId: PanelId,
   bounds: FloatingPanelState['bounds'],
   idSeed = 1,
-): LayoutModel {
+): LayoutDTO {
   if (panelId === BASE_PANEL_ID || !canPanelFloat(panelId)) {
     return layout;
   }
@@ -100,12 +100,12 @@ export function undockPanel(
 }
 
 export function movePanel(
-  layout: LayoutModel,
+  layout: LayoutDTO,
   panelId: PanelId,
   targetPanelId: PanelId,
   mode: DockDropMode,
   idSeed = 1,
-): LayoutModel {
+): LayoutDTO {
   if (panelId === BASE_PANEL_ID) {
     return layout;
   }
@@ -131,11 +131,11 @@ export function movePanel(
  * Handles both cross-group moves and reordering inside the same group.
  */
 export function movePanelToTabGroup(
-  layout: LayoutModel,
+  layout: LayoutDTO,
   panelId: PanelId,
   targetGroupId: string,
   index: number,
-): LayoutModel {
+): LayoutDTO {
   if (panelId === BASE_PANEL_ID) {
     return layout;
   }
@@ -165,11 +165,11 @@ export function movePanelToTabGroup(
  * tab index) and removes the now-empty source group from the tree.
  */
 export function mergeTabGroups(
-  layout: LayoutModel,
+  layout: LayoutDTO,
   sourceGroupId: string,
   targetGroupId: string,
   index?: number,
-): LayoutModel {
+): LayoutDTO {
   if (sourceGroupId === targetGroupId) {
     return layout;
   }
@@ -207,12 +207,12 @@ export function mergeTabGroups(
  * group as a single node. Used when a group is dropped on a split anchor.
  */
 export function moveTabGroup(
-  layout: LayoutModel,
+  layout: LayoutDTO,
   groupId: string,
   targetPanelId: PanelId,
   mode: DockDropMode,
   idSeed = 1,
-): LayoutModel {
+): LayoutDTO {
   if (mode === 'tab') {
     return layout;
   }
@@ -265,11 +265,11 @@ function wrapRootAtEdge(
  * height (left/right) or full width (top/bottom).
  */
 export function dockPanelToLayoutEdge(
-  layout: LayoutModel,
+  layout: LayoutDTO,
   panelId: PanelId,
   mode: DockDropMode,
   idSeed = 1,
-): LayoutModel {
+): LayoutDTO {
   if (panelId === BASE_PANEL_ID || mode === 'tab') {
     return layout;
   }
@@ -288,11 +288,11 @@ export function dockPanelToLayoutEdge(
 
 /** Docks a whole tab group to an outer edge of the layout. */
 export function dockTabGroupToLayoutEdge(
-  layout: LayoutModel,
+  layout: LayoutDTO,
   groupId: string,
   mode: DockDropMode,
   idSeed = 1,
-): LayoutModel {
+): LayoutDTO {
   if (mode === 'tab') {
     return layout;
   }
@@ -319,11 +319,11 @@ export function dockTabGroupToLayoutEdge(
  * is dropped without a valid anchor.
  */
 export function undockTabGroup(
-  layout: LayoutModel,
+  layout: LayoutDTO,
   groupId: string,
   bounds: FloatingPanelState['bounds'],
   idSeed = 1,
-): LayoutModel {
+): LayoutDTO {
   const group = findTabGroupById(layout.root, groupId);
   if (!group) {
     return layout;
@@ -358,7 +358,7 @@ export function undockTabGroup(
   });
 }
 
-export function resizeSplit(layout: LayoutModel, splitId: string, sizes: number[]): LayoutModel {
+export function resizeSplit(layout: LayoutDTO, splitId: string, sizes: number[]): LayoutDTO {
   const next = cloneLayout(layout);
   next.root =
     mapTree(next.root, (node) => {
@@ -370,7 +370,7 @@ export function resizeSplit(layout: LayoutModel, splitId: string, sizes: number[
   return next;
 }
 
-export function activateTab(layout: LayoutModel, groupId: string, panelId: PanelId): LayoutModel {
+export function activateTab(layout: LayoutDTO, groupId: string, panelId: PanelId): LayoutDTO {
   const next = cloneLayout(layout);
   next.root =
     mapTree(next.root, (node) =>
@@ -382,11 +382,11 @@ export function activateTab(layout: LayoutModel, groupId: string, panelId: Panel
   return next;
 }
 
-export function closeTab(layout: LayoutModel, panelId: PanelId): LayoutModel {
+export function closeTab(layout: LayoutDTO, panelId: PanelId): LayoutDTO {
   return closePanelInLayout(layout, panelId);
 }
 
-export function focusPanel(layout: LayoutModel, panelId: PanelId): LayoutModel {
+export function focusPanel(layout: LayoutDTO, panelId: PanelId): LayoutDTO {
   if (!isPanelId(panelId)) {
     return layout;
   }
@@ -396,11 +396,11 @@ export function focusPanel(layout: LayoutModel, panelId: PanelId): LayoutModel {
 }
 
 export function reorderTab(
-  layout: LayoutModel,
+  layout: LayoutDTO,
   groupId: string,
   panelId: PanelId,
   targetIndex: number,
-): LayoutModel {
+): LayoutDTO {
   if (panelId === BASE_PANEL_ID) {
     return layout;
   }

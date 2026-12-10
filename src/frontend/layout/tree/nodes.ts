@@ -5,7 +5,7 @@
  * inputs are not mutated.
  */
 import type { PanelId } from '../panelIds';
-import type { DockAxis, DockNode, DockSplitNode, DockTabGroupNode, LayoutModel } from '../types';
+import type { DockAxis, DockNode, DockSplitNode, DockTabGroupNode, LayoutDTO } from '../types';
 
 /** A leaf holding a single panel. Every leaf of the tree uses this shape. */
 export function leafNode(panelId: PanelId, collapsed = false): DockTabGroupNode {
@@ -46,9 +46,9 @@ export function splitAround(
   };
 }
 
-export function cloneLayout(layout: LayoutModel): LayoutModel {
+export function cloneLayout(layout: LayoutDTO): LayoutDTO {
   // Layout is JSON-safe by contract; structured clone keeps this pure and simple.
-  return JSON.parse(JSON.stringify(layout)) as LayoutModel;
+  return JSON.parse(JSON.stringify(layout)) as LayoutDTO;
 }
 
 export function isSplit(node: DockNode): node is DockSplitNode {

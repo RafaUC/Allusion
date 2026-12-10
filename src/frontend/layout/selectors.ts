@@ -3,16 +3,16 @@
  */
 import { BASE_PANEL_ID, PANEL_CAPABILITIES, PanelIds, type PanelId } from './panelIds';
 import { containsPanel, getPanelIdsFromNode } from './tree';
-import type { DockNode, LayoutModel } from './types';
+import type { DockNode, LayoutDTO } from './types';
 
-export function isPanelPlaced(layout: LayoutModel, panelId: PanelId): boolean {
+export function isPanelPlaced(layout: LayoutDTO, panelId: PanelId): boolean {
   return (
     containsPanel(layout.root, panelId) ||
     layout.floatingPanels.some((f) => f.panelIds.includes(panelId))
   );
 }
 
-export function isPanelOpen(layout: LayoutModel, panelId: PanelId): boolean {
+export function isPanelOpen(layout: LayoutDTO, panelId: PanelId): boolean {
   const state = layout.panelState[panelId] as { open: boolean } | undefined;
   return state ? state.open : isPanelPlaced(layout, panelId);
 }
@@ -21,7 +21,7 @@ export function listHideablePanels(): PanelId[] {
   return PanelIds.filter((id) => PANEL_CAPABILITIES[id].canHide);
 }
 
-export function openPanelIds(layout: LayoutModel): PanelId[] {
+export function openPanelIds(layout: LayoutDTO): PanelId[] {
   return PanelIds.filter((id) => isPanelOpen(layout, id));
 }
 
@@ -30,7 +30,7 @@ export interface PanelVisibilityEntry {
   open: boolean;
 }
 
-export function panelVisibilityEntries(layout: LayoutModel): PanelVisibilityEntry[] {
+export function panelVisibilityEntries(layout: LayoutDTO): PanelVisibilityEntry[] {
   return listHideablePanels().map((id) => ({ id, open: isPanelOpen(layout, id) }));
 }
 
@@ -49,7 +49,7 @@ export function getActiveTab(node: DockNode): PanelId | undefined {
   return undefined;
 }
 
-export function getPlacedPanelIds(layout: LayoutModel): PanelId[] {
+export function getPlacedPanelIds(layout: LayoutDTO): PanelId[] {
   const ids = new Set<PanelId>(getPanelIdsFromNode(layout.root));
   for (const float of layout.floatingPanels) {
     for (const id of float.panelIds) {

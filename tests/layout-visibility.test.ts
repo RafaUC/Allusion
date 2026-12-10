@@ -9,7 +9,6 @@ import {
   openPanelInLayout,
 } from '../src/frontend/layout/tree';
 import { createInitialLayout, parsePersistedLayout } from '../src/frontend/layout/migration';
-import { LAYOUT_SCHEMA_VERSION } from '../src/frontend/layout/types';
 
 describe('layout visibility (B.1)', () => {
   test('open/close/toggle is idempotent and content cannot be closed', () => {
@@ -51,7 +50,7 @@ describe('layout visibility (B.1)', () => {
 
   test('persisted layout parse round-trips valid payload and falls back safely', () => {
     const layout = closePanelInLayout(createDefaultLayout(), 'locations');
-    const payload = { version: LAYOUT_SCHEMA_VERSION, layout };
+    const payload = { layout };
     const parsed = parsePersistedLayout(payload);
     expect(parsed.usedFallback).toBe(false);
     expect(isPanelOpen(parsed.layout, 'locations')).toBe(false);
@@ -59,6 +58,6 @@ describe('layout visibility (B.1)', () => {
     const invalid = parsePersistedLayout({ nope: true });
     expect(invalid.usedFallback).toBe(true);
     expect(isPanelOpen(invalid.layout, 'content')).toBe(true);
-    expect(createInitialLayout().version).toBe(LAYOUT_SCHEMA_VERSION);
+    expect(isPanelOpen(createInitialLayout(), 'content')).toBe(true);
   });
 });

@@ -8,8 +8,7 @@ import { Dialog } from 'widgets/popovers';
 import { DockRoot, type DockPanelRenderProps } from 'widgets/dock';
 
 import type { PanelId } from '../../layout/panelIds';
-import type { DockNode, LayoutModel } from '../../layout/types';
-import { LAYOUT_SCHEMA_VERSION } from '../../layout/types';
+import type { DockNode, LayoutDTO } from '../../layout/types';
 import LayoutStore from '../../stores/LayoutStore';
 import type RootStore from '../../stores/RootStore';
 
@@ -53,8 +52,8 @@ class DockTestUiStore {
   }
 }
 
-function createInitialTestLayout(): LayoutModel {
-  const panelState = {} as LayoutModel['panelState'];
+function createInitialTestLayout(): LayoutDTO {
+  const panelState = {} as LayoutDTO['panelState'];
   // Mark all known app panels as closed by default, then open test panels.
   for (const id of [
     'content',
@@ -133,7 +132,6 @@ function createInitialTestLayout(): LayoutModel {
   };
 
   return {
-    version: LAYOUT_SCHEMA_VERSION,
     root,
     floatingPanels: [],
     panelState,

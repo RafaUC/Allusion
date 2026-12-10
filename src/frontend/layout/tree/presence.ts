@@ -11,10 +11,9 @@ import type {
   DockNode,
   DockSplitNode,
   LastPlacement,
-  LayoutModel,
+  LayoutDTO,
   PanelState,
 } from '../types';
-import { LAYOUT_SCHEMA_VERSION } from '../types';
 import { MIN_SPLIT_RATIO, splitSpecForMode } from '../geometry';
 import { createDefaultPanelState, setPanelOpenState } from './panelState';
 import { withLayout } from './normalize';
@@ -38,7 +37,7 @@ import {
 
 export const OUTLINER_SPLIT_ID = 'split-outliner';
 
-export function createDefaultLayout(): LayoutModel {
+export function createDefaultLayout(): LayoutDTO {
   const content = leafNode(BASE_PANEL_ID);
   const locations = leafNode('locations');
   const tags = leafNode('tags');
@@ -78,7 +77,6 @@ export function createDefaultLayout(): LayoutModel {
   }
 
   return {
-    version: LAYOUT_SCHEMA_VERSION,
     root,
     floatingPanels: [],
     panelState,
@@ -86,7 +84,7 @@ export function createDefaultLayout(): LayoutModel {
   };
 }
 
-export function resetLayout(): LayoutModel {
+export function resetLayout(): LayoutDTO {
   return createDefaultLayout();
 }
 
@@ -300,7 +298,7 @@ function restorePanelPlacement(
   };
 }
 
-export function openPanelInLayout(layout: LayoutModel, panelId: PanelId, idSeed = 1): LayoutModel {
+export function openPanelInLayout(layout: LayoutDTO, panelId: PanelId, idSeed = 1): LayoutDTO {
   if (panelId === BASE_PANEL_ID) {
     return layout;
   }
@@ -363,7 +361,7 @@ export function openPanelInLayout(layout: LayoutModel, panelId: PanelId, idSeed 
   });
 }
 
-export function closePanelInLayout(layout: LayoutModel, panelId: PanelId): LayoutModel {
+export function closePanelInLayout(layout: LayoutDTO, panelId: PanelId): LayoutDTO {
   if (panelId === BASE_PANEL_ID) {
     return layout;
   }
@@ -393,11 +391,7 @@ export function closePanelInLayout(layout: LayoutModel, panelId: PanelId): Layou
   });
 }
 
-export function togglePanelInLayout(
-  layout: LayoutModel,
-  panelId: PanelId,
-  idSeed = 1,
-): LayoutModel {
+export function togglePanelInLayout(layout: LayoutDTO, panelId: PanelId, idSeed = 1): LayoutDTO {
   const isOpen = layout.panelState[panelId].open ?? containsPanel(layout.root, panelId);
   return isOpen ? closePanelInLayout(layout, panelId) : openPanelInLayout(layout, panelId, idSeed);
 }

@@ -51,7 +51,7 @@ describe('LayoutStore construction (MobX decorators)', () => {
   test('persisted payload is JSON-safe', () => {
     const store = createStore();
     const payload = store.getPersistentPreferences();
-    expect(payload.version).toBe(1);
+    expect(payload).not.toHaveProperty('version');
     expect(() => JSON.stringify(payload)).not.toThrow();
   });
 

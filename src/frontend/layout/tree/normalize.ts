@@ -9,10 +9,9 @@ import type {
   DockNode,
   FloatingPanelState,
   LayoutIssue,
-  LayoutModel,
+  LayoutDTO,
   OperationResult,
 } from '../types';
-import { LAYOUT_SCHEMA_VERSION } from '../types';
 import { normalizeNode, normalizeTabGroup } from './nodeNormalize';
 import { cloneLayout, isTabGroup, leafNode } from './nodes';
 import { createDefaultPanelState, ensurePanelState } from './panelState';
@@ -34,7 +33,7 @@ function clearCollapsedOnContentBranches(node: DockNode): DockNode {
  * Clones the layout, then normalizes the clone. Use this at trust boundaries
  * (persisted payloads, public `setLayout`) where the input must not be touched.
  */
-export function normalizeLayout(layout: LayoutModel): OperationResult {
+export function normalizeLayout(layout: LayoutDTO): OperationResult {
   return normalizeLayoutInPlace(cloneLayout(layout));
 }
 
@@ -44,7 +43,7 @@ export function normalizeLayout(layout: LayoutModel): OperationResult {
  * one deep clone from the mutation hot path. `ensurePanelState` returns a new
  * top-level object and all tree rebuilds are pure, so `draft` is not mutated.
  */
-export function normalizeLayoutInPlace(draft: LayoutModel): OperationResult {
+export function normalizeLayoutInPlace(draft: LayoutDTO): OperationResult {
   const issues: LayoutIssue[] = [];
   const next = ensurePanelState(draft);
 
@@ -114,9 +113,6 @@ export function normalizeLayoutInPlace(draft: LayoutModel): OperationResult {
     next.focusedPanelId = BASE_PANEL_ID;
   }
 
-  // Ensure version
-  next.version = LAYOUT_SCHEMA_VERSION;
-
   return { layout: next, issues };
 }
 
@@ -128,9 +124,9 @@ export function normalizeLayoutInPlace(draft: LayoutModel): OperationResult {
  * state); returning `true` or nothing commits and normalizes.
  */
 export function withLayout(
-  layout: LayoutModel,
-  mutate: (draft: LayoutModel) => boolean | void,
-): LayoutModel {
+  layout: LayoutDTO,
+  mutate: (draft: LayoutDTO) => boolean | void,
+): LayoutDTO {
   const draft = cloneLayout(layout);
   if (mutate(draft) === false) {
     return layout;

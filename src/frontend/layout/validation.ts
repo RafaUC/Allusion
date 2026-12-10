@@ -6,18 +6,16 @@
 import { BASE_PANEL_ID, isPanelId, PanelIds, type PanelId } from './panelIds';
 import { createDefaultLayout, normalizeLayout, type LayoutIssue } from './tree';
 import type {
-  DockNode,
   FloatingPanelState,
-  LayoutModel,
+  LayoutDTO,
+  LayoutParseResult,
   LayoutPersistencePayload,
   PanelState,
-} from './types';
-import { LAYOUT_SCHEMA_VERSION } from './types';
+} from '../../api/layout';
+import type { DockNode } from './types';
 
-export interface ValidationResult {
-  layout: LayoutModel;
+export interface ValidationResult extends LayoutParseResult {
   issues: LayoutIssue[];
-  usedFallback: boolean;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -110,7 +108,12 @@ function sanitizePanelState(value: unknown): Record<PanelId, PanelState> {
   return result;
 }
 
-export function validateLayoutModel(value: unknown): ValidationResult {
+/**
+ * Turns an unknown value into a valid layout DTO. Structural problems are
+ * repaired by normalization; only a missing or unusable root falls back to the
+ * default layout.
+ */
+export function validateLayoutDTO(value: unknown): ValidationResult {
   const issues: LayoutIssue[] = [];
   if (!isRecord(value)) {
     return {
@@ -118,9 +121,6 @@ export function validateLayoutModel(value: unknown): ValidationResult {
       issues: [{ level: 'error', message: 'Layout is not an object.' }],
       usedFallback: true,
     };
-  }
-  if (value.version !== LAYOUT_SCHEMA_VERSION) {
-    issues.push({ level: 'warning', message: `Unknown layout version: ${String(value.version)}.` });
   }
   if (!isDockNode(value.root)) {
     return {
@@ -142,8 +142,7 @@ export function validateLayoutModel(value: unknown): ValidationResult {
 
   const focusedPanelId = isPanelId(value.focusedPanelId) ? value.focusedPanelId : BASE_PANEL_ID;
 
-  const candidate: LayoutModel = {
-    version: LAYOUT_SCHEMA_VERSION,
+  const candidate: LayoutDTO = {
     root: value.root,
     floatingPanels,
     panelState: sanitizePanelState(value.panelState),
@@ -153,22 +152,21 @@ export function validateLayoutModel(value: unknown): ValidationResult {
   const normalized = normalizeLayout(candidate);
   issues.push(...normalized.issues);
 
-  // If normalization indicates serious structural problems (e.g. missing content),
-  // it already repaired them; only fall back entirely when root was unusable.
-  const usedFallback = false;
-  return { layout: normalized.layout, issues, usedFallback };
+  // Normalization already repaired structural problems; only an unusable root
+  // falls back entirely (handled above).
+  return { layout: normalized.layout, issues, usedFallback: false };
 }
 
 export function isLayoutPersistencePayload(value: unknown): value is LayoutPersistencePayload {
-  return isRecord(value) && value.version === LAYOUT_SCHEMA_VERSION && isRecord(value.layout);
+  return isRecord(value) && isRecord(value.layout);
 }
 
 export function parseLayoutPayload(value: unknown): ValidationResult {
   if (isLayoutPersistencePayload(value)) {
-    return validateLayoutModel(value.layout);
+    return validateLayoutDTO(value.layout);
   }
   if (isRecord(value) && 'root' in value) {
-    return validateLayoutModel(value);
+    return validateLayoutDTO(value);
   }
   return {
     layout: createDefaultLayout(),

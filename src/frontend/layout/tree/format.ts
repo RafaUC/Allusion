@@ -3,7 +3,7 @@
  *
  * Pure module: no React, no MobX, no DOM.
  */
-import type { DockNode, LayoutModel } from '../types';
+import type { DockNode, LayoutDTO } from '../types';
 import { isTabGroup } from './nodes';
 
 /**
@@ -30,7 +30,7 @@ export function formatLayoutNode(node: DockNode): string {
 }
 
 /** Compact one-line summary of the full layout model for debug logging. */
-export function formatLayoutSummary(layout: LayoutModel): string {
+export function formatLayoutSummary(layout: LayoutDTO): string {
   const root = formatLayoutNode(layout.root);
   const floats =
     layout.floatingPanels.length > 0

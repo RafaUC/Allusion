@@ -1,4 +1,4 @@
-import { action, computed, makeObservable, observable } from 'mobx';
+import { action, computed, makeObservable, observable, toJS } from 'mobx';
 
 import {
   ClientDockNode,
@@ -7,6 +7,13 @@ import {
   isClientDockSplit,
   isClientDockTabGroup,
 } from '../entities/DockNode';
+import type {
+  FloatingPanelState,
+  LastPlacement,
+  LayoutDTO,
+  LayoutPersistencePayload,
+  PanelState,
+} from '../../api/layout';
 import { MIN_SPLIT_RATIO, splitSpecForMode } from '../layout/geometry';
 import { createInitialLayout, parsePersistedLayout } from '../layout/migration';
 import {
@@ -34,13 +41,7 @@ import type {
   DockDragSession,
   DockDropMode,
   DockNode,
-  FloatingPanelState,
-  LastPlacement,
-  LayoutModel,
-  LayoutPersistencePayload,
-  PanelState,
 } from '../layout/types';
-import { LAYOUT_SCHEMA_VERSION } from '../layout/types';
 import type RootStore from './RootStore';
 
 export const LAYOUT_STORAGE_KEY = 'layout';
@@ -180,36 +181,19 @@ export default class LayoutStore {
   }
 
   /**
-   * JSON-safe snapshot of the graph in the persisted v1 shape. Kept as a
-   * computed so consumers that still read `layoutStore.layout` stay reactive
-   * and only pay for serialization when the layout actually changes.
+   * JSON-safe snapshot of the graph in the persisted shape. Kept as a computed
+   * so consumers that still read `layoutStore.layout` stay reactive and only pay
+   * for serialization when the layout actually changes.
    *
-   * // ToDo: Preplace for a Serialize method in the style of the serialize of other sores/ clientEntities,  use  native ts  methods to clone the observed objects instead of loops or object composition
+   * Nodes serialize themselves (`ClientDockNode.serialize`); the observable
+   * collections are converted with MobX `toJS` and `Object.fromEntries` instead
+   * of hand-built clones.
    */
-  @computed get layout(): LayoutModel {
-    const root = this._root;
-    const panelState = {} as Record<PanelId, PanelState>;
-    for (const id of PanelIds) {
-      const state = this.panelStateRegistry.get(id) ?? { open: id === BASE_PANEL_ID };
-      panelState[id] = state.lastPlacement
-        ? { open: state.open, lastPlacement: { ...state.lastPlacement } }
-        : { open: state.open };
-    }
+  @computed get layout(): LayoutDTO {
     return {
-      version: LAYOUT_SCHEMA_VERSION,
-      root: root
-        ? root.serialize()
-        : {
-            kind: 'tab-group',
-            id: `leaf-${BASE_PANEL_ID}`,
-            tabs: [BASE_PANEL_ID],
-            activeTabId: BASE_PANEL_ID,
-          },
-      floatingPanels: this.floatingPanelList.map((float) => ({
-        ...float,
-        panelIds: float.panelIds.slice(),
-      })),
-      panelState,
+      root: this._serializeRoot(),
+      floatingPanels: toJS(this.floatingPanelList),
+      panelState: Object.fromEntries(toJS(this.panelStateRegistry)) as Record<PanelId, PanelState>,
       focusedPanelId: this._focusedPanelId,
     };
   }
@@ -223,9 +207,8 @@ export default class LayoutStore {
   // Public mutation API (kept in sync with the former pure operations)
   // ---------------------------------------------------------------------------
 
-  // TODO: Proper rename LayoutModel DTO to the patterns used in other features and declare the types inside tha Api module
-  @action.bound setLayout(layout: LayoutModel): void {
-    this._installLayoutDTO(parsePersistedLayout({ version: LAYOUT_SCHEMA_VERSION, layout }).layout);
+  @action.bound setLayout(layout: LayoutDTO): void {
+    this._installLayoutDTO(parsePersistedLayout({ layout }).layout);
   }
 
   @action.bound dockPanel(panelId: PanelId, targetPanelId: PanelId, mode: DockDropMode): void {
@@ -695,43 +678,28 @@ export default class LayoutStore {
     localStorage.removeItem(LAYOUT_STORAGE_KEY);
   }
 
-  // TODO: Implement proper recovery of persistent preferences in a proper style, seee the correspondent method in UiStore for reference
   @action.bound recoverPersistentPreferences(): void {
     const raw = localStorage.getItem(LAYOUT_STORAGE_KEY);
-    if (!raw) {
-      // No saved layout: start from defaults. Legacy UiStore layout fields are
-      // intentionally not migrated.
-      this._installLayoutDTO(createInitialLayout());
-      this.toolbarOrderList.replace([...DEFAULT_TOOLBAR_ORDER]);
-      this._toolbarItemVisibility = createDefaultToolbarVisibility();
-      return;
+    if (raw) {
+      try {
+        const prefs = JSON.parse(raw) as Partial<LayoutPersistencePayload> | null;
+        this._installLayoutDTO(parsePersistedLayout(prefs).layout);
+        this.setToolbarOrder(sanitizeToolbarOrder(prefs?.toolbarOrder));
+        this._toolbarItemVisibility = sanitizeToolbarVisibility(prefs?.toolbarItemVisibility);
+        return;
+      } catch (e) {
+        console.error('Cannot parse layout preferences, falling back to defaults', e);
+      }
     }
-    try {
-      const parsed = JSON.parse(raw) as unknown;
-      this._installLayoutDTO(parsePersistedLayout(parsed).layout);
-      this.toolbarOrderList.replace(
-        sanitizeToolbarOrder(
-          parsed && typeof parsed === 'object' && 'toolbarOrder' in parsed
-            ? (parsed as { toolbarOrder: unknown }).toolbarOrder
-            : undefined,
-        ),
-      );
-      this._toolbarItemVisibility = sanitizeToolbarVisibility(
-        parsed && typeof parsed === 'object' && 'toolbarItemVisibility' in parsed
-          ? (parsed as { toolbarItemVisibility: unknown }).toolbarItemVisibility
-          : undefined,
-      );
-    } catch (e) {
-      console.error('Cannot parse layout preferences, falling back to default', e);
-      this._installLayoutDTO(createInitialLayout());
-      this.toolbarOrderList.replace([...DEFAULT_TOOLBAR_ORDER]);
-      this._toolbarItemVisibility = createDefaultToolbarVisibility();
-    }
+    // No saved layout (or an unreadable one): start from the default arrangement.
+    // Legacy UiStore layout fields are intentionally not migrated.
+    this.resetLayout();
+    this.resetToolbarOrder();
+    this.resetToolbarVisibility();
   }
 
   getPersistentPreferences(): LayoutPersistencePayload {
     return {
-      version: LAYOUT_SCHEMA_VERSION,
       layout: this.layout,
       toolbarOrder: this.toolbarOrderList.slice(),
       toolbarItemVisibility: { ...this._toolbarItemVisibility },
@@ -765,8 +733,22 @@ export default class LayoutStore {
   // Graph ↔ DTO conversion (store-private; no standalone codec module)
   // ---------------------------------------------------------------------------
 
+  /** Serializes the live root, or a lone content leaf when the graph is empty. */
+  private _serializeRoot(): DockNode {
+    const root = this._root;
+    if (root) {
+      return root.serialize();
+    }
+    return {
+      kind: 'tab-group',
+      id: `leaf-${BASE_PANEL_ID}`,
+      tabs: [BASE_PANEL_ID],
+      activeTabId: BASE_PANEL_ID,
+    };
+  }
+
   @action
-  private _installLayoutDTO(dto: LayoutModel): void {
+  private _installLayoutDTO(dto: LayoutDTO): void {
     for (const node of this.nodeRegistry.values()) {
       node.dispose();
     }
@@ -856,10 +838,23 @@ export default class LayoutStore {
     return isClientDockTabGroup(node) ? node : undefined;
   }
 
-  // TODO: no es mas facil extraer el id de el nodo/containerId directamente de el panelState?
+  /**
+   * Tab group that currently holds `panelId`.
+   *
+   * `panelState.lastPlacement.containerId` is only refreshed on open/close, so it
+   * can lag behind for a panel that was dragged while open. It is therefore used
+   * as a validated fast path: only when the recorded container still exists and
+   * still contains the panel. Otherwise the tree is walked.
+   */
   private _findOwningTabGroup(
     panelId: PanelId,
   ): { group: ClientDockTabGroup; index: number } | undefined {
+    const containerId = this.panelStateRegistry.get(panelId)?.lastPlacement?.containerId;
+    const hinted = containerId ? this._findTabGroupById(containerId) : undefined;
+    const hintedIndex = hinted?.tabs.indexOf(panelId) ?? -1;
+    if (hinted && hintedIndex >= 0) {
+      return { group: hinted, index: hintedIndex };
+    }
     for (const node of this._walkNodes(this.root)) {
       if (isClientDockTabGroup(node)) {
         const index = node.tabs.indexOf(panelId);

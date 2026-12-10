@@ -6,7 +6,7 @@
  * the `detachPanel` helper mutates the draft layout it is given by contract.
  */
 import { BASE_PANEL_ID, canPanelTab, type PanelId } from '../panelIds';
-import type { DockDropMode, DockNode, DockTabGroupNode, LayoutModel } from '../types';
+import type { DockDropMode, DockNode, DockTabGroupNode, LayoutDTO } from '../types';
 import { splitSpecForMode } from '../geometry';
 import { isSplit, isTabGroup, leafNode, splitAround } from './nodes';
 import { normalizeSplit } from './nodeNormalize';
@@ -142,7 +142,7 @@ export function setTabGroupActiveById(node: DockNode, groupId: string, panelId: 
  * Removes a panel from the dock tree and from every floating record, keeping
  * each float's `activePanelId` valid. `next` must be a cloned draft layout.
  */
-export function detachPanel(next: LayoutModel, panelId: PanelId, donorPanelId?: PanelId): void {
+export function detachPanel(next: LayoutDTO, panelId: PanelId, donorPanelId?: PanelId): void {
   next.root = removePanelWithDonor(next.root, panelId, donorPanelId) ?? next.root;
   next.floatingPanels = next.floatingPanels
     .map((float) => {

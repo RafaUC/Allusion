@@ -10,7 +10,7 @@ import {
   type DockCollapsePolicy,
 } from '../../../../widgets/dock/collapseHandles';
 import { isBasePanel, type PanelId } from '../panelIds';
-import type { DockCollapseHandle, DockCollapseTarget, DockNode, LayoutModel } from '../types';
+import type { DockCollapseHandle, DockCollapseTarget, DockNode, LayoutDTO } from '../types';
 import { withLayout } from './normalize';
 import { mapTree } from './traversal';
 
@@ -26,10 +26,10 @@ export function getCollapseHandles(root: DockNode): Map<string, DockCollapseHand
  * Content-containing bars (and the base content panel itself) never collapse.
  */
 export function setCollapsed(
-  layout: LayoutModel,
+  layout: LayoutDTO,
   target: DockCollapseTarget,
   collapsed: boolean,
-): LayoutModel {
+): LayoutDTO {
   return withLayout(layout, (next) => {
     next.root =
       mapTree(next.root, (node) => {
