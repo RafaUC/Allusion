@@ -6,7 +6,7 @@
  */
 import { BASE_PANEL_ID, PanelIds, type PanelId } from '../panelIds';
 import type { LastPlacement, LayoutModel, PanelState } from '../types';
-import { containsPanel } from './primitives';
+import { containsPanel } from './traversal';
 
 export function createDefaultPanelState(open: boolean, lastPlacement?: LastPlacement): PanelState {
   return lastPlacement ? { open, lastPlacement } : { open };
