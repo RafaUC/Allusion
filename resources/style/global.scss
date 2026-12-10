@@ -135,10 +135,13 @@ details[open] > summary::before {
 }
 
 // Custom scrollbar style
+// Chromium still paints `::-webkit-scrollbar`, but it has no padding property
+// and its scrollbar pseudo-elements cannot overlay content since Chromium 114
+// removed `overflow: overlay` (it is now an alias of `auto`). A transparent
+// track plus an inset thumb keeps the overlay illusion without a painted rail.
 ::-webkit-scrollbar {
   width: var(--scrollbar-width);
   height: var(--scrollbar-height);
-  padding: var(--scrollbar-padding);
 }
 
 /////////// Scroll bar (Track and handle) ///////////
@@ -166,9 +169,13 @@ details[open] > summary::before {
 .scrollbar-classic .config-scrollbar {
   overflow: initial;
 }
-// rudimentary an deprecated implementation of overlay scrollbars, 
-// works in this version of electron but it's deprecated.
+
 // ToDo create custom scrollbars for overlay.
+// The hover style used to rely on `overflow: overlay`, a non-standard mode that
+// Chromium removed in v114 (Electron 40 ships a much newer Chromium): it now
+// aliases to `auto`, so the scrollbar reserves its gutter and is painted over a
+// transparent track instead of on top of the content. These containers keep
+// their scrollable overflow; only the palette comes from `.scrollbar-hover`.
 .scrollbar-hover {
   // Afected scrollbars by hover style
   [aria-multiselectable=true],
@@ -178,7 +185,7 @@ details[open] > summary::before {
   .extra-property-editor,
   .resizable-collapse,
   .config-scrollbar {
-    overflow-y: overlay !important;
+    overflow-y: auto !important;
   }
 }
 

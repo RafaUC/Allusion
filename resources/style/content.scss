@@ -468,8 +468,10 @@
   position: relative;
   overflow-y: auto;
   overflow-x: hidden;
+  scrollbar-gutter: stable;
   height: 100%;
   padding: 8px; // Note: keep in sync with MasonryRenderer PADDING
+  padding-right: max(0px, calc(8px - var(--scrollbar-width)));
 
   [data-masonrycell] {
     background-color: var(--background-color-alt);

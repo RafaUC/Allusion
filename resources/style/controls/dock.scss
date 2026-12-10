@@ -54,7 +54,9 @@
   // A positioned frame so the group's highlight overlay (`::after`) can cover
   // the tab bar and the content as one unit.
   position: relative;
-  background: var(--background-color);
+  // Panel surface follows the outliner: a lighter body under a darker header
+  // strip (`#outliner` + `#outliner-content header` in outliner.scss).
+  background: var(--background-color-alt);
   // Same panel border style as the rest of the app (`[data-docked='true']`
   // floating panels and panel headers use a 1px --border-color outline).
   outline: 0.0625rem solid var(--border-color);
@@ -80,14 +82,75 @@
   min-height: 0;
 }
 
-.dock-outliner-pane__toolbar {
+.dock-panel-toolbar,
+.dock-root #exif-viewer .exif-viewer-toolbar {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
-  justify-content: flex-end;
-  min-height: 1.5rem;
-  padding: 0 0.5rem;
-  background: var(--background-color);
+  justify-content: flex-start;
+  gap: 0.25rem;
+  min-height: 2rem;
+  min-width: 0;
+  padding: 0.25rem 0.375rem;
+  //background: var(--background-color);
   border-bottom: 0.0625rem solid var(--border-color);
+
+  [role='toolbar'] {
+    height: 1.5rem;
+    flex: 1 1 auto;
+    min-width: 0;
+    justify-content: flex-end;
+    gap: 0.25rem;
+  }
+
+  .toolbar-button,
+  .btn-minimal {
+    min-height: 1.5rem;
+    min-width: 1.5rem;
+    border: 0.0625rem solid var(--border-color);
+    border-radius: 0.25rem;
+    background: var(--background-color-alt);
+    cursor: pointer;
+  }
+
+  .toolbar-button:hover,
+  .btn-minimal:hover,
+  .toolbar-button:focus-visible,
+  .toolbar-button[aria-expanded='true'],
+  .toolbar-button[aria-pressed='true'],
+  .toolbar-button[aria-checked='true'] {
+    background: var(--hover-color-alt);
+    color: var(--text-color-strong);
+  }
+
+  .toolbar-button:focus-visible,
+  .btn-minimal:focus-visible {
+    outline: 0.0625rem solid var(--accent-color);
+    outline-offset: 0.0625rem;
+  }
+}
+
+.dock-root #exif-viewer .exif-viewer-toolbar {
+  width: 100%;
+  margin: 0;
+  flex-wrap: wrap;
+
+  .toolbar-button,
+  .btn-minimal {
+    flex: 0 0 auto;
+    padding: 0 0.5rem;
+  }
+
+  &.is-default .btn-minimal,
+  &.is-exif #exif-viewer-menu {
+    background: var(--hover-color-alt);
+    color: var(--text-color-strong);
+    border-color: var(--accent-color);
+  }
+}
+
+.dock-root #exif-viewer #exif-viewer-menu .menu-button-text-elem {
+  padding-inline: 0;
 }
 
 .dock-outliner-pane__body {
@@ -95,6 +158,10 @@
   min-width: 0;
   min-height: 0;
   overflow: auto;
+}
+
+.dock-outliner-pane__body:has(> .virtualized-tree) {
+  overflow: hidden;
 }
 
 .dock-tab-panel > * {
@@ -119,6 +186,11 @@
   inset: auto;
   width: 100%;
   height: 100%;
+}
+
+.split.dock-content-splitter > * {
+  flex: 1 1 0;
+  min-width: 0;
 }
 
 // The base content leaf has no strip; let its content paint outside the frame.
@@ -172,7 +244,8 @@
   overflow: hidden;
   border: 0;
   border-bottom: 1px solid var(--border-color);
-  background: var(--background-color-alt);
+  // Header strip uses the same base surface as the outliner panel headers.
+  background: var(--background-color);
   cursor: grab;
   user-select: none;
 }
@@ -214,7 +287,7 @@
   height: 100%;
   padding: 0;
   border: 0;
-  background: var(--background-color-alt);
+  background: var(--background-color);
   color: var(--text-color-muted);
   cursor: pointer;
 }
@@ -256,7 +329,9 @@
 }
 
 .dock-tab-group .dock-tabs--single .dock-tab__label {
-  font-size: 0.85rem;
+  // A single-tab leaf reads as a panel header: match the outliner section title.
+  font-size: 0.8125rem;
+  font-weight: bold;
 }
 
 .dock-tabs__insertion {
@@ -293,8 +368,13 @@
   //margin-bottom: -1px;
   color: var(--text-color-strong) !important;
   border-color: var(--accent-color);
-  background: var(--background-color);
+  // The active tab shares the panel body surface, so it reads as connected.
+  background: var(--background-color-alt);
   color: var(--text-color);
+}
+
+.dock-tab-group .dock-tabs--single .dock-tab--active {
+  background: var(--background-color);
 }
 
 .dock-tab-group .dock-tabs .dock-tab__button {
@@ -322,7 +402,7 @@
 }
 
 .dock-tab-group .dock-tabs .dock-tab__drag-handle {
-  cursor: grab;
+  cursor: pointer;
   min-width: 0;
   //max-width: 12rem;
   display: inline-flex;
@@ -343,13 +423,18 @@
 .dock-tab-group .dock-tabs .dock-tab__close {
   padding: 0 0.1rem;
   margin-right: 0.1rem;
-  opacity: 0.75;
+  // Header controls stay invisible until their owning panel is hovered.
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
 }
 
-.dock-tab-group .dock-tab:hover .dock-tab__close,
-.dock-tab-group .dock-tab--active .dock-tab__close,
+// Hovering anywhere in the group reveals its tab actions, and keyboard focus
+// always reveals the focused control.
+.dock-tab-group:hover .dock-tabs .dock-tab__close,
 .dock-tab-group .dock-tabs .dock-tab__close:focus-visible {
   opacity: 1;
+  pointer-events: auto;
 }
 
 .dock-resize-handle {
@@ -359,6 +444,12 @@
   z-index: 2;
   touch-action: none;
   transition: background-color 0.2s ease;
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
 
   &:hover,
   &.active {
@@ -376,9 +467,19 @@
 // (same orientation/cursor as the app's existing `.split` separators).
 .dock-resize-handle--horizontal {
   cursor: w-resize;
+
+  &::before {
+    left: -3px;
+    right: -3px;
+  }
 }
 .dock-resize-handle--vertical {
   cursor: s-resize;
+
+  &::before {
+    top: -3px;
+    bottom: -3px;
+  }
 }
 
 .dock-drag-layer {
@@ -484,6 +585,11 @@
   cursor: pointer;
   padding: 0;
   line-height: 1;
+  // Collapse controls stay transparent until the split/group that owns them
+  // is hovered; they keep their layout slot so nothing shifts.
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease, background-color 0.15s ease;
 }
 
 // Narrow control row: a smaller glyph keeps the hit area from looking cramped.
@@ -528,13 +634,13 @@
     var(--dock-header-padding) +
       (var(--dock-header-split-slots, 1) - 1) * (var(--dock-action-size) + var(--dock-action-gap))
   );
-  pointer-events: none;
-  //opacity: 0;
-  transition: opacity 0.15s ease, background-color 0.15s ease;
 }
 
+// Hovering any part of a split, including its nested splits and panels, reveals
+// the split's own control; ancestor splits are hovered too, so a whole split
+// family shows its controls at once.
 .dock-split:hover > .dock-split__header > .dock-split__collapse,
-.dock-split__collapse:focus-visible,
+.dock-split > .dock-split__header > .dock-split__collapse:focus-visible,
 .dock-collapsed-node > .dock-split__header > .dock-split__collapse {
   opacity: 1;
   pointer-events: auto;
@@ -587,6 +693,15 @@
 // Collapsed controls stay visible so the node can always be expanded.
 .dock-tab-group--collapsed .dock-tabs__collapse {
   opacity: 1;
+  pointer-events: auto;
+}
+
+// Hovering the group reveals its own collapse control; the control keeps its
+// slot (hidden by opacity) so the tab strip does not shift on hover.
+.dock-tab-group:hover .dock-tabs__collapse,
+.dock-tab-group .dock-tabs__actions:focus-within .dock-tabs__collapse {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 // The actions rail sits outside the scrolling viewport, so it stays visible
@@ -608,7 +723,7 @@
         var(--dock-header-split-slots, 0) * (var(--dock-action-size) + var(--dock-action-gap))
     )
   );
-  background: var(--background-color-alt);
+  background: var(--background-color);
 }
 
 .dock-tab-group .dock-tabs__collapse {

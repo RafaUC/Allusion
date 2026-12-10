@@ -49,7 +49,12 @@ const DockEditorHeaderSlot = ({
   const headerId = useId();
   return (
     <div>
-      <div id={headerId} />
+      <div
+        id={headerId}
+        className="dock-panel-toolbar"
+        role="toolbar"
+        aria-label="Panel controls"
+      />
       {children(headerId)}
     </div>
   );
@@ -79,6 +84,7 @@ const DockFileInfo = observer(() => {
   return file ? <ExifViewer file={file} /> : null;
 });
 
+// Main Gallery View
 const DockContentView = () => (
   <main id="main">
     <ContentView dockMode />

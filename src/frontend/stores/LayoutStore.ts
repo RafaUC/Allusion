@@ -1271,7 +1271,10 @@ export default class LayoutStore {
     const seen = new Set<PanelId>();
     let root = this._root ? this._normalizeNode(this._root, seen) : null;
 
-    // Content must exist and always sit alone in its own leaf.
+    // Content must exist and always sit alone in its own leaf inside a split. In dock mode,
+    // its gallery is the only child of the overview splitter, so it matches
+    // both the first- and last-child flex rules. Keep the dock-content-splitter
+    // override in sync to prevent the first-child rule from blocking shrinkage.
     if (!root || !this._containsPanel(root, BASE_PANEL_ID)) {
       const content = this._createLeaf(BASE_PANEL_ID);
       if (root) {

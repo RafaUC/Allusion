@@ -17,7 +17,6 @@ import Main from './containers/Main';
 import About from './containers/About';
 import { CustomThemeProvider } from './hooks/useCustomTheme';
 import { useClipboardImporter } from './hooks/useClipboardImporter';
-import { reaction } from 'mobx';
 
 const PLATFORM = process.platform;
 
@@ -43,25 +42,6 @@ const App = observer(() => {
       layoutStore.toggleOutliner();
     }
   }, [layoutStore, isOutlinerOpen]);
-
-  // Extract rgb values from theme styles to use alpha chanel with them
-  useEffect(() => {
-    const dispose = reaction(
-      () => ({ theme: uiStore.theme, scrollbarsStyle: uiStore.scrollbarsStyle }),
-      (props) => {
-        if (props.scrollbarsStyle === 'hover') {
-          requestAnimationFrame(() => {
-            extractAndSetRawColorVars();
-          });
-        }
-      },
-      {
-        fireImmediately: true,
-      },
-    );
-
-    return () => dispose();
-  }, [uiStore]);
 
   return (
     <CustomThemeProvider>
@@ -94,33 +74,3 @@ const App = observer(() => {
 });
 
 export default App;
-
-function extractAndSetRawColorVars() {
-  const container = document.getElementById('layout-container');
-  if (container) {
-    const style = getComputedStyle(container);
-    const vars = [
-      '--text-color',
-      '--text-color-alt',
-      '--text-color-muted',
-      '--text-color-strong',
-      '--background-color',
-      '--background-color-alt',
-      '--background-color-selected',
-      '--shade1',
-      '--shade2',
-    ];
-
-    vars.forEach((v) => {
-      const value = style.getPropertyValue(v).trim(); // e.g. "rgb(200, 200, 200)" or "#2e5b84"
-      const raw =
-        value.startsWith('rgb') && value.includes(',')
-          ? value.match(/\(([^)]+)\)/)?.[1] //extracts the 3 values
-          : null;
-
-      if (raw) {
-        container.style.setProperty(`${v}-raw`, raw);
-      }
-    });
-  }
-}

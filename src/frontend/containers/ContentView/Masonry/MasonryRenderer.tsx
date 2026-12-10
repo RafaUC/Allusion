@@ -36,7 +36,8 @@ const MasonryRenderer = observer(({ contentRect, select, lastSelectionIndex }: G
   const [forceRerenderObj, setForceRerenderObj] = useState<Date>(new Date());
   const thumbnailSize = getThumbnailSize(uiStore.thumbnailSize);
   const masonryItemPadding = uiStore.masonryItemPadding;
-  const containerWidth = contentRect.width - SCROLL_BAR_WIDTH - MASONRY_PADDING;
+  const containerWidth =
+    contentRect.width - SCROLL_BAR_WIDTH - MASONRY_PADDING + masonryItemPadding;
 
   const viewMethod = uiStore.method as SupportedViewMethod;
   const numImages = fileStore.fileDimensions.length;

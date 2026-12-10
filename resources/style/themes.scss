@@ -101,12 +101,18 @@
   --scrollbar-border-radius: 0.125rem;
 
   --scrollbar-track-color: transparent;
-  --scrollbar-thumb-color: rgba(var(--text-color-raw), 0.36);
-  --scrollbar-thumb-hover-color: rgba(var(--text-color-strong-raw), 0.6);
+  // `color-mix` derives translucent colors from any theme color format (rgb,
+  // hsl, hex). The previous `rgba(var(--*-raw), a)` pair depended on runtime JS
+  // extraction that failed for hsl/hex custom themes, leaving the thumb invalid
+  // (and therefore invisible).
+  --scrollbar-thumb-color: color-mix(in srgb, var(--text-color) 40%, transparent);
+  --scrollbar-thumb-hover-color: color-mix(in srgb, var(--text-color-strong) 65%, transparent);
   --scrollbar-thumb-border: 0.0625rem solid transparent;
 
   --scrollbar-border-not-hover: 0.0625rem solid transparent;
-  --scrollbar-thumb-not-hover: rgba(var(--text-color-muted-raw), 0.02);
+  // Dim but still visible when the pointer is elsewhere: a near-invisible thumb
+  // left an empty gutter that looked broken.
+  --scrollbar-thumb-not-hover: color-mix(in srgb, var(--text-color-muted) 22%, transparent);
 
   --multi-scroll-width: 0.44rem;
 }
