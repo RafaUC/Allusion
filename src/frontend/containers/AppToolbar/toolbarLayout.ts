@@ -1,0 +1,143 @@
+/**
+ * Toolbar item vocabulary and persisted order/visibility helpers.
+ *
+ * The ids are persisted in local storage, so they must not change without a
+ * fallback (see `sanitizeToolbarOrder`). Panel-backed items take their label
+ * from the panel catalog so the toolbar and the dock cannot drift.
+ */
+import { PANEL_METADATA, type PanelId } from '../AppLayout/panelIds';
+
+/**
+ * Canonical membership list used for validation. The display order is
+ * `DEFAULT_TOOLBAR_ORDER` (and whatever the user persisted); the order of this
+ * list is not significant.
+ */
+export const TOOLBAR_ITEM_IDS = [
+  'panel-locations',
+  'panel-tags',
+  'panel-saved-searches',
+  'panel-file-tags',
+  'panel-extra-properties',
+  'panel-file-info',
+  'panel-inspector',
+  'selection',
+  'searchbar',
+  'remove-files',
+  'sort',
+  'view',
+  'content-filters',
+  'more',
+] as const;
+
+export type ToolbarItemId = (typeof TOOLBAR_ITEM_IDS)[number];
+
+/**
+ * Initial arrangement: panel controls and the selection/counter left of the
+ * searchbar; content controls and the former outliner action bar controls
+ * right of it.
+ */
+export const DEFAULT_TOOLBAR_ORDER: readonly ToolbarItemId[] = [
+  'content-filters',
+  'panel-locations',
+  'panel-tags',
+  'panel-saved-searches',
+  'panel-file-tags',
+  'panel-extra-properties',
+  'panel-file-info',
+  'selection',
+  'searchbar',
+  'remove-files',
+  'panel-inspector',
+  'sort',
+  'view',
+  'more',
+];
+
+/** Only the searchbar should absorb the free space between the two sides. */
+export function isGrowableToolbarItem(id: ToolbarItemId): boolean {
+  return id === 'searchbar';
+}
+
+/** Every toolbar item can be hidden except the `more` menu. */
+export type ToggleableToolbarItemId = Exclude<ToolbarItemId, 'more'>;
+
+export const TOGGLEABLE_TOOLBAR_ITEM_IDS: readonly ToggleableToolbarItemId[] =
+  TOOLBAR_ITEM_IDS.filter((id): id is ToggleableToolbarItemId => id !== 'more');
+
+export type ToolbarItemVisibility = Record<ToggleableToolbarItemId, boolean>;
+
+/**
+ * Panel-backed items rendered by the shared presence toggle: the toolbar button
+ * is just "show/hide this panel". The file editors keep dedicated buttons
+ * because their click also focuses the editor or requires a selection.
+ */
+export const PANEL_TOGGLE_TOOLBAR_ITEMS: Partial<Record<ToolbarItemId, PanelId>> = {
+  'panel-locations': 'locations',
+  'panel-tags': 'tags',
+  'panel-saved-searches': 'saved-searches',
+};
+
+const NON_PANEL_TOOLBAR_ITEM_LABELS = {
+  selection: 'Selection counter',
+  searchbar: 'Search bar',
+  'remove-files': 'Delete missing files',
+  sort: 'Sort',
+  view: 'View',
+  'content-filters': 'Content filters',
+  more: 'More menu',
+} as const;
+
+/** Human-readable labels used by the Appearance settings and tooltips. */
+export const TOOLBAR_ITEM_LABELS: Record<ToolbarItemId, string> = {
+  ...NON_PANEL_TOOLBAR_ITEM_LABELS,
+  'panel-locations': PANEL_METADATA.locations.title,
+  'panel-tags': PANEL_METADATA.tags.title,
+  'panel-saved-searches': PANEL_METADATA['saved-searches'].title,
+  'panel-file-tags': PANEL_METADATA['file-tags-editor'].title,
+  'panel-extra-properties': PANEL_METADATA['file-extra-properties-editor'].title,
+  'panel-file-info': PANEL_METADATA['file-info'].title,
+  'panel-inspector': PANEL_METADATA.inspector.title,
+};
+
+export function createDefaultToolbarVisibility(): ToolbarItemVisibility {
+  return Object.fromEntries(
+    TOGGLEABLE_TOOLBAR_ITEM_IDS.map((id) => [id, true]),
+  ) as ToolbarItemVisibility;
+}
+
+/** Missing or invalid entries default to visible so new items show up once. */
+export function sanitizeToolbarVisibility(value: unknown): ToolbarItemVisibility {
+  const record =
+    typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
+  const result = {} as ToolbarItemVisibility;
+  for (const id of TOGGLEABLE_TOOLBAR_ITEM_IDS) {
+    result[id] = typeof record[id] === 'boolean' ? (record[id] as boolean) : true;
+  }
+  return result;
+}
+
+/**
+ * Keeps a stored order usable: unknown ids and duplicates are dropped, and any
+ * item missing from the stored order is appended in default order.
+ */
+export function sanitizeToolbarOrder(value: unknown): ToolbarItemId[] {
+  const stored = Array.isArray(value) ? value : [];
+  const seen = new Set<ToolbarItemId>();
+  const order: ToolbarItemId[] = [];
+  for (const id of stored) {
+    if (isToolbarItemId(id) && !seen.has(id)) {
+      seen.add(id);
+      order.push(id);
+    }
+  }
+  for (const id of DEFAULT_TOOLBAR_ORDER) {
+    if (!seen.has(id)) {
+      order.push(id);
+    }
+  }
+  return order;
+}
+
+export function isToolbarItemId(value: unknown): value is ToolbarItemId {
+  return typeof value === 'string' && (TOOLBAR_ITEM_IDS as readonly string[]).includes(value);
+}

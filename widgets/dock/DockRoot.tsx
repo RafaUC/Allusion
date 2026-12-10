@@ -7,45 +7,54 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { observer } from 'mobx-react-lite';
-import type { PanelId } from '../../src/frontend/layout/panelIds';
-import { isBasePanel } from '../../src/frontend/layout/panelIds';
-import type {
-  DockAnchorTarget,
-  DockCollapseHandle,
-  DockDropMode,
-  DockNode,
-} from '../../src/frontend/layout/types';
-import { getCollapseHandles } from '../../src/frontend/layout/tree';
-import type LayoutStore from '../../src/frontend/stores/LayoutStore';
 import {
   LAYOUT_ROOT_CONTAINER_ID,
   resolveDropAnchor,
   type AnchorCandidate,
   type AnchorHit,
-} from '../../src/frontend/layout/anchors';
-import { getFloatingBounds } from '../../src/frontend/layout/geometry';
-import { DockContainer } from './DockContainer';
+} from './anchors';
+import type { DockController, DockPanelCapabilities } from './DockController';
+import { resolveDropAction } from './dropActions';
+import { getElementRect, getFloatingBounds } from './geometry';
+import type { DockAnchorTarget, DockCollapseHandle, DockDragSession, DockNode } from './types';
 import { DockDragLayer } from './DockDragLayer';
-import { useDockAnchorCandidate } from './useObservedSync';
-import { usePointerGesture, type PointerGestureState } from './usePointerGesture';
-import { getSplitCornerSlots, type DockSplitSlot } from './splitSlots';
+import { useDockAnchorCandidate } from './hooks/useObservedSync';
+import { usePointerGesture, type PointerGestureState } from './hooks/usePointerGesture';
+import type { DockSplitSlot } from './splitSlots';
 import { cx } from 'widgets/utility';
 
 export interface DockPanelRenderProps {
-  panelId: PanelId;
+  panelId: string;
   isActive: boolean;
 }
 
 export interface DockRootProps {
+  /** Reactive layout tree supplied by the consumer (nodes may be domain entities). */
   root: DockNode;
-  layoutStore: LayoutStore;
+  controller: DockController;
+  capabilities: DockPanelCapabilities;
+  /** Transient drag session supplied by the consumer's reactive view. */
+  activeDragSession: DockDragSession | null;
+  /** Collapse handles derived from `root` by the consumer. */
+  collapseHandles: Map<string, DockCollapseHandle>;
+  /** Split collapse overlays sharing a leaf's header, keyed by `group:<id>`. */
+  splitSlotsByLeaf: Map<string, number>;
+  /** Header slot of each split's collapse control, keyed by split id. */
+  splitSlotByNode: Map<string, DockSplitSlot>;
+  /**
+   * Renders a layout node; the consumer owns node rendering (and reactivity).
+   * The renderer must be referentially stable (a module-level function or a
+   * `useCallback`): the dock memoizes the rendered tree on `[renderNode, root]`
+   * so drag updates do not re-render it.
+   */
+  renderNode: (node: DockNode) => React.ReactNode;
   renderPanel: (props: DockPanelRenderProps) => React.ReactNode;
   className?: string;
 }
 
 interface DockRootContextValue {
-  layoutStore: LayoutStore;
+  controller: DockController;
+  capabilities: DockPanelCapabilities;
   renderPanel: (props: DockPanelRenderProps) => React.ReactNode;
   /** Collapse handles keyed by node (`split:<id>`/`group:<id>`). */
   collapseHandles: Map<string, DockCollapseHandle>;
@@ -58,11 +67,11 @@ interface DockRootContextValue {
   /** Header slot of each split's collapse control (0 = rightmost). */
   splitSlotByNode: Map<string, DockSplitSlot>;
   registerCandidate: (key: string, candidate: AnchorCandidate | null) => void;
-  startPanelDrag: (panelId: PanelId, event: React.PointerEvent<HTMLElement>) => void;
+  startPanelDrag: (panelId: string, event: React.PointerEvent<HTMLElement>) => void;
   startGroupDrag: (
     groupId: string,
-    panelIds: PanelId[],
-    activePanelId: PanelId,
+    panelIds: string[],
+    activePanelId: string,
     event: React.PointerEvent<HTMLElement>,
   ) => void;
 }
@@ -73,17 +82,17 @@ interface DockRootContextValue {
  * insertion slot, not the whole dock tree.
  */
 interface DockDragContextValue {
-  activeDragPanelId: PanelId | null;
+  activeDragPanelId: string | null;
   hoveredAnchor: AnchorHit | null;
 }
 
 /** State of a dock drag gesture: a single panel or a whole tab group. */
 interface DockDragGestureState extends PointerGestureState {
-  panelId: PanelId;
+  panelId: string;
   /** Set when the drag moves a whole tab group. */
   groupId?: string;
   /** Panels moved together when `groupId` is set. */
-  groupPanelIds?: PanelId[];
+  groupPanelIds?: string[];
 }
 
 const DockRootContext = createContext<DockRootContextValue | null>(null);
@@ -92,7 +101,7 @@ const DockDragContext = createContext<DockDragContextValue>({
   hoveredAnchor: null,
 });
 
-/** Accessor for the stable dock render context (store, pane renderer, drag start). */
+/** Accessor for the stable dock render context (controller, pane renderer, drag start). */
 export function useDockRenderContext(): DockRootContextValue {
   const context = useContext(DockRootContext);
   if (!context) {
@@ -109,8 +118,22 @@ export function useDockDragContext(): DockDragContextValue {
 /**
  * Root renderer for a dock layout tree.
  * It owns pointer-drag orchestration and shares render/drag callbacks through context.
+ * It is a plain props-driven component: node rendering and reactivity belong to
+ * the consumer, which wraps its node components in an observer.
  */
-export const DockRoot = observer(({ root, layoutStore, renderPanel, className }: DockRootProps) => {
+export const DockRoot = (props: DockRootProps) => {
+  const {
+    root,
+    controller,
+    capabilities,
+    activeDragSession,
+    collapseHandles,
+    splitSlotsByLeaf,
+    splitSlotByNode,
+    renderNode,
+    renderPanel,
+    className,
+  } = props;
   const rootRef = useRef<HTMLDivElement>(null);
   const candidatesRef = useRef<Map<string, AnchorCandidate>>(new Map());
   const anchorKeyRef = useRef('');
@@ -132,11 +155,10 @@ export const DockRoot = observer(({ root, layoutStore, renderPanel, className }:
     if (!element) {
       return;
     }
-    const rect = element.getBoundingClientRect();
     registerCandidate('layout:root', {
       containerId: LAYOUT_ROOT_CONTAINER_ID,
       kind: 'layout',
-      rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+      rect: getElementRect(element),
       canTab: false,
     });
   }, [registerCandidate]);
@@ -149,15 +171,16 @@ export const DockRoot = observer(({ root, layoutStore, renderPanel, className }:
   );
 
   const resolveCurrentAnchor = useCallback(
-    (clientX: number, clientY: number, panelId: PanelId): AnchorHit | null => {
+    (clientX: number, clientY: number, panelId: string): AnchorHit | null => {
       return resolveDropAnchor(
         clientX,
         clientY,
         Array.from(candidatesRef.current.values()),
         panelId,
+        capabilities,
       );
     },
-    [],
+    [capabilities],
   );
 
   /** Teardown shared by every gesture end (commit, cancel, lost capture). */
@@ -165,8 +188,8 @@ export const DockRoot = observer(({ root, layoutStore, renderPanel, className }:
     anchorKeyRef.current = '';
     setDragPosition(null);
     setHoveredAnchor(null);
-    layoutStore.clearDragSession();
-  }, [layoutStore]);
+    controller.clearDragSession();
+  }, [controller]);
 
   const {
     start: startGesture,
@@ -178,7 +201,7 @@ export const DockRoot = observer(({ root, layoutStore, renderPanel, className }:
     threshold: 4,
     onActivate: useCallback(
       (state: DockDragGestureState) => {
-        layoutStore.startDragSession({
+        controller.startDragSession({
           panelId: state.panelId,
           source: 'dock',
           pointerId: state.pointerId,
@@ -186,7 +209,7 @@ export const DockRoot = observer(({ root, layoutStore, renderPanel, className }:
           groupPanelIds: state.groupPanelIds,
         });
       },
-      [layoutStore],
+      [controller],
     ),
     onMove: useCallback(
       (state: DockDragGestureState, event: PointerEvent) => {
@@ -209,75 +232,71 @@ export const DockRoot = observer(({ root, layoutStore, renderPanel, className }:
         const anchor: DockAnchorTarget | null = hit
           ? {
               containerId: hit.containerId,
-              mode: hit.mode as DockDropMode,
+              mode: hit.mode,
               targetPanelId: hit.panelId,
               groupId: hit.groupId,
               tabIndex: hit.tabIndex,
             }
           : null;
-        layoutStore.setHoveredAnchor(anchor);
+        controller.setHoveredAnchor(anchor);
       },
-      [layoutStore, resolveCurrentAnchor],
+      [controller, resolveCurrentAnchor],
     ),
     onEnd: useCallback(
       (state: DockDragGestureState, event: PointerEvent | null, committed: boolean) => {
         try {
-          if (committed && event) {
-            const hit = resolveCurrentAnchor(event.clientX, event.clientY, state.panelId);
-            if (!hit) {
+          if (!committed || !event) {
+            return;
+          }
+          const hit = resolveCurrentAnchor(event.clientX, event.clientY, state.panelId);
+          const action = resolveDropAction(hit, state);
+          switch (action.type) {
+            case 'float': {
               // Dropping exactly on a splitter is not a float gesture.
               const element = document.elementFromPoint(event.clientX, event.clientY);
-              if (!element?.closest('[data-dock-resize-handle]')) {
-                // No anchor/target under the cursor: float the dragged panel/group.
-                const bounds = getFloatingBounds(
-                  event.clientX,
-                  event.clientY,
-                  window.innerWidth,
-                  window.innerHeight,
-                );
-                if (state.groupId) {
-                  layoutStore.undockTabGroup(state.groupId, bounds);
-                } else {
-                  layoutStore.undockPanel(state.panelId, bounds);
-                }
+              if (element?.closest('[data-dock-resize-handle]')) {
+                return;
               }
-            } else if (hit.containerId === LAYOUT_ROOT_CONTAINER_ID) {
-              // Outer layout edge: wrap the whole layout to span the full side.
-              if (state.groupId) {
-                layoutStore.dockTabGroupToLayoutEdge(state.groupId, hit.mode as DockDropMode);
+              // No anchor/target under the cursor: float the dragged panel/group.
+              const bounds = getFloatingBounds(
+                event.clientX,
+                event.clientY,
+                window.innerWidth,
+                window.innerHeight,
+              );
+              if (action.subject.kind === 'group') {
+                controller.undockTabGroup(action.subject.groupId, bounds);
               } else {
-                layoutStore.dockPanelToLayoutEdge(state.panelId, hit.mode as DockDropMode);
+                controller.undockPanel(action.subject.panelId, bounds);
               }
-            } else if (state.groupId) {
-              const sourceGroupId = state.groupId;
-              const draggedPanels = state.groupPanelIds ?? [state.panelId];
-              if (hit.mode === 'tab' && hit.groupId && hit.groupId !== sourceGroupId) {
-                // Drop a whole group on/in another group: merge its tabs.
-                layoutStore.mergeTabGroups(sourceGroupId, hit.groupId, hit.tabIndex);
-              } else if (
-                hit.mode === 'tab' &&
-                hit.panelId &&
-                !draggedPanels.includes(hit.panelId)
-              ) {
-                // Drop a whole group on a plain panel: absorb that panel as a tab.
-                layoutStore.movePanelToTabGroup(hit.panelId, sourceGroupId, draggedPanels.length);
-              } else if (
-                hit.mode !== 'tab' &&
-                hit.panelId &&
-                !draggedPanels.includes(hit.panelId)
-              ) {
-                // Drop a whole group on a split anchor: move the group as one node.
-                layoutStore.moveTabGroup(sourceGroupId, hit.panelId, hit.mode as DockDropMode);
-              }
-            } else if (hit.mode === 'tab' && hit.groupId && hit.tabIndex !== undefined) {
-              // Granular tab-strip drop: insert at the resolved slot.
-              layoutStore.movePanelToTabGroup(state.panelId, hit.groupId, hit.tabIndex);
-            } else if (hit.panelId) {
-              // A tab can resolve to its own panel while dropping on a split
-              // anchor inside its group; the store detaches it and splits the
-              // remaining group instead of ignoring the gesture.
-              layoutStore.movePanel(state.panelId, hit.panelId, hit.mode as DockDropMode);
+              break;
             }
+            case 'dockToLayoutEdge': {
+              const { subject, mode } = action;
+              if (subject.kind === 'group') {
+                controller.dockTabGroupToLayoutEdge(subject.groupId, mode);
+              } else {
+                controller.dockPanelToLayoutEdge(subject.panelId, mode);
+              }
+              break;
+            }
+            case 'mergeGroups':
+              controller.mergeTabGroups(action.sourceGroupId, action.targetGroupId, action.index);
+              break;
+            case 'absorbPanelIntoGroup':
+              controller.movePanelToTabGroup(action.panelId, action.groupId, action.index);
+              break;
+            case 'moveGroupToPanel':
+              controller.moveTabGroup(action.groupId, action.panelId, action.mode);
+              break;
+            case 'insertPanelIntoTabs':
+              controller.movePanelToTabGroup(action.panelId, action.groupId, action.index);
+              break;
+            case 'movePanel':
+              controller.movePanel(action.panelId, action.targetPanelId, action.mode);
+              break;
+            case 'none':
+              break;
           }
         } finally {
           // Always tear the gesture down, even if a layout operation throws, so
@@ -285,28 +304,28 @@ export const DockRoot = observer(({ root, layoutStore, renderPanel, className }:
           clearTransientDragState();
         }
       },
-      [clearTransientDragState, layoutStore, resolveCurrentAnchor],
+      [clearTransientDragState, controller, resolveCurrentAnchor],
     ),
   });
 
   const startPanelDrag = useCallback(
-    (panelId: PanelId, event: React.PointerEvent<HTMLElement>) => {
-      if (isBasePanel(panelId) || event.button !== 0) {
+    (panelId: string, event: React.PointerEvent<HTMLElement>) => {
+      if (capabilities.isBase(panelId) || event.button !== 0) {
         return;
       }
       startGesture(event, { pointerId: event.pointerId, panelId });
     },
-    [startGesture],
+    [capabilities, startGesture],
   );
 
   const startGroupDrag = useCallback(
     (
       groupId: string,
-      panelIds: PanelId[],
-      activePanelId: PanelId,
+      panelIds: string[],
+      activePanelId: string,
       event: React.PointerEvent<HTMLElement>,
     ) => {
-      if (isBasePanel(activePanelId) || event.button !== 0) {
+      if (capabilities.isBase(activePanelId) || event.button !== 0) {
         return;
       }
       // Dragging the tab strip background moves the whole group, same as tab drags.
@@ -317,7 +336,7 @@ export const DockRoot = observer(({ root, layoutStore, renderPanel, className }:
         groupPanelIds: panelIds.slice(),
       });
     },
-    [startGesture],
+    [capabilities, startGesture],
   );
 
   // The Escape key cancels an in-flight drag gesture.
@@ -338,62 +357,64 @@ export const DockRoot = observer(({ root, layoutStore, renderPanel, className }:
   // releases the pointer capture itself.
   useEffect(() => {
     return () => {
-      layoutStore.clearDragSession();
+      controller.clearDragSession();
     };
-  }, [layoutStore]);
-
-  const collapseHandles = useMemo(() => getCollapseHandles(root), [root]);
-  const splitSlots = useMemo(
-    () => getSplitCornerSlots(root, collapseHandles),
-    [root, collapseHandles],
-  );
+  }, [controller]);
 
   const rootContextValue = useMemo<DockRootContextValue>(
     () => ({
-      layoutStore,
+      controller,
+      capabilities,
       renderPanel,
       collapseHandles,
-      splitSlotsByLeaf: splitSlots.slotsByLeaf,
-      splitSlotByNode: splitSlots.slotBySplit,
+      splitSlotsByLeaf,
+      splitSlotByNode,
       registerCandidate,
       startPanelDrag,
       startGroupDrag,
     }),
     [
-      layoutStore,
+      controller,
+      capabilities,
       renderPanel,
       collapseHandles,
-      splitSlots,
+      splitSlotsByLeaf,
+      splitSlotByNode,
       registerCandidate,
       startPanelDrag,
       startGroupDrag,
     ],
   );
 
-  const activeSession = layoutStore.activeDragSession;
-  const activeDragPanelId = activeSession?.panelId ?? null;
+  const activeDragPanelId = activeDragSession?.panelId ?? null;
   const dragContextValue = useMemo<DockDragContextValue>(
     () => ({ activeDragPanelId, hoveredAnchor }),
     [activeDragPanelId, hoveredAnchor],
   );
 
+  // Memoized so a pointer move (drag position state) does not rebuild the tree
+  // element and re-render every node. Reactivity still flows through the
+  // consumer's observers, which read the nodes they render; `renderNode` must be
+  // referentially stable (see `DockRootProps.renderNode`).
+  const tree = useMemo(() => renderNode(root), [renderNode, root]);
+
   const rootClassName = cx('dock-root', className);
-  const dragLabel = activeSession
-    ? activeSession.groupId
-      ? `${activeSession.groupPanelIds?.length ?? 0} tabs`
-      : activeSession.panelId
+  const dragLabel = activeDragSession
+    ? activeDragSession.groupId
+      ? `${activeDragSession.groupPanelIds?.length ?? 0} tabs`
+      : activeDragSession.panelId
     : null;
 
   return (
     <DockRootContext.Provider value={rootContextValue}>
       <DockDragContext.Provider value={dragContextValue}>
         <div ref={rootRef} className={rootClassName} data-dock-root>
-          <DockContainer node={root} />
+          {tree}
           <DockDragLayer anchor={hoveredAnchor} dragPos={dragPosition} label={dragLabel} />
         </div>
       </DockDragContext.Provider>
     </DockRootContext.Provider>
   );
-});
+};
 
 DockRoot.displayName = 'DockRoot';

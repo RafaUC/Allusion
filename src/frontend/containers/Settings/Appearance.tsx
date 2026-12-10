@@ -10,7 +10,7 @@ import { InheritedTagsVisibilityModeType } from 'src/frontend/stores/UiStore';
 import {
   TOGGLEABLE_TOOLBAR_ITEM_IDS,
   TOOLBAR_ITEM_LABELS,
-} from 'src/frontend/layout/toolbarLayout';
+} from 'src/frontend/containers/AppToolbar/toolbarLayout';
 import { Slider } from 'widgets/slider';
 
 const fullResThresholdOptions = [

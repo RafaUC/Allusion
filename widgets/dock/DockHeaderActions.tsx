@@ -1,7 +1,6 @@
 import React from 'react';
-import type { DockCollapseHandle } from '../../src/frontend/layout/types';
+import type { DockCollapseHandle } from './types';
 import { DockCollapseButton } from './DockCollapseButton';
-import { headerSlotStyle } from './splitSlots';
 
 interface DockHeaderActionsProps {
   /** Host class: `dock-split__header` (overlay) or `dock-tabs__actions` (rail). */
@@ -12,11 +11,15 @@ interface DockHeaderActionsProps {
   buttonClassName: string;
   /**
    * Header slots reserved for split collapse overlays sharing this corner (0
-   * = none). Publishes `--dock-header-split-slots` so styles can widen rails.
+   * = none). Publishes `--dock-header-split-slots` so styles can widen rails
+   * and offset the split overlay.
    */
   splitSlots?: number;
-  /** Custom `right` offset of the control (split overlay slot positioning). */
-  right?: string;
+}
+
+/** CSS custom property reserving `slots` header slots in an action row. */
+function headerSlotStyle(slots: number): React.CSSProperties {
+  return { '--dock-header-split-slots': slots } as React.CSSProperties;
 }
 
 /**
@@ -26,14 +29,11 @@ interface DockHeaderActionsProps {
  * Renders nothing when there is neither a handle nor a reservation.
  */
 export const DockHeaderActions = React.memo(
-  ({ className, handle, buttonClassName, splitSlots = 0, right }: DockHeaderActionsProps) => {
+  ({ className, handle, buttonClassName, splitSlots = 0 }: DockHeaderActionsProps) => {
     if (!handle && splitSlots <= 0) {
       return null;
     }
-    const style = {
-      ...(splitSlots > 0 ? headerSlotStyle(splitSlots) : {}),
-      ...(right ? { '--dock-split-collapse-right': right } : {}),
-    } as React.CSSProperties;
+    const style = (splitSlots > 0 ? headerSlotStyle(splitSlots) : {}) as React.CSSProperties;
     return (
       <div className={className} style={style}>
         {handle && <DockCollapseButton handle={handle} className={buttonClassName} />}

@@ -2,11 +2,14 @@ import {
   createDefaultToolbarVisibility,
   DEFAULT_TOOLBAR_ORDER,
   isGrowableToolbarItem,
+  PANEL_TOGGLE_TOOLBAR_ITEMS,
   sanitizeToolbarOrder,
   sanitizeToolbarVisibility,
   TOGGLEABLE_TOOLBAR_ITEM_IDS,
   TOOLBAR_ITEM_IDS,
-} from '../src/frontend/layout/toolbarLayout';
+  TOOLBAR_ITEM_LABELS,
+} from '../src/frontend/containers/AppToolbar/toolbarLayout';
+import { PANEL_METADATA } from '../src/frontend/containers/AppLayout/panelIds';
 
 describe('toolbar item order', () => {
   test('missing or invalid stored orders fall back to the default order', () => {
@@ -42,6 +45,23 @@ describe('toolbar item order', () => {
     expect(
       TOOLBAR_ITEM_IDS.filter((id) => id !== 'searchbar' && isGrowableToolbarItem(id)),
     ).toEqual([]);
+  });
+
+  test('uniform panel toggles map to panel ids', () => {
+    expect(PANEL_TOGGLE_TOOLBAR_ITEMS).toEqual({
+      'panel-locations': 'locations',
+      'panel-tags': 'tags',
+      'panel-saved-searches': 'saved-searches',
+    });
+  });
+
+  test('panel-backed labels follow the panel catalog titles', () => {
+    expect(TOOLBAR_ITEM_LABELS['panel-locations']).toBe(PANEL_METADATA.locations.title);
+    expect(TOOLBAR_ITEM_LABELS['panel-extra-properties']).toBe(
+      PANEL_METADATA['file-extra-properties-editor'].title,
+    );
+    expect(TOOLBAR_ITEM_LABELS['panel-file-info']).toBe(PANEL_METADATA['file-info'].title);
+    expect(TOOLBAR_ITEM_LABELS['panel-inspector']).toBe(PANEL_METADATA.inspector.title);
   });
 });
 

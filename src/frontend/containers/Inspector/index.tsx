@@ -31,7 +31,7 @@ const Inspector = observer(({ dockMode = false }: InspectorProps) => {
     );
   }
 
-  const first = uiStore.firstSelectedFile ?? uiStore.firstFileInView;
+  const first = uiStore.focusedFile;
   const path = first ? first.absolutePath : '...';
 
   return (

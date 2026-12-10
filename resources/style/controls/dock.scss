@@ -1,11 +1,12 @@
 .dock-root {
   // Header action metrics shared by every dock control. Narrow on purpose: the
   // tab bar and the collapsed rails must give as much room as possible to the
-  // content. Keep in sync with the HEADER_ACTION_* constants in
-  // `widgets/dock/DockSplit.tsx`. A collapsed rail widens by
-  // `--dock-header-split-slots` header slots when split collapse overlays share
-  // its corner, so the overlays keep their positions beside the rail's own
-  // expand control instead of floating beside the rail.
+  // content. The split-overlay offset and every slot reservation are computed
+  // from these properties plus `--dock-header-split-slots` (published by the
+  // widget as a plain slot count), so this file is the only owner of the
+  // metrics. A collapsed rail widens by the same slots when split collapse
+  // overlays share its corner, so the overlays keep their positions beside the
+  // rail's own expand control instead of floating beside the rail.
   --dock-action-size: 1rem;
   --dock-action-gap: 0.0625rem;
   --dock-header-padding: 0.25rem;
@@ -434,17 +435,6 @@
   flex: 0 0 auto;
 }
 
-.dock-split--horizontal > .dock-split__pane--collapsed {
-  // One header slot per split collapse overlay sharing the rail's corner: the
-  // overlays stay at their corner positions (same `right` as on an expanded
-  // leaf), so the rail must be wide enough to hold them beside its own expand
-  // control. Same math as the actions rail's slot padding below.
-  width: calc(
-    var(--dock-collapsed-rail-size) +
-      var(--dock-header-split-slots, 0) * (var(--dock-action-size) + var(--dock-action-gap))
-  );
-}
-
 .dock-split--vertical > .dock-split__pane--collapsed {
   height: var(--dock-collapsed-bar-size);
 }
@@ -531,7 +521,13 @@
   // The common collapse rule stretches to the parent's full height; the split
   // overlay covers the whole split, so pin it to one header row explicitly.
   height: 1.5rem;
-  right: var(--dock-split-collapse-right, var(--dock-header-padding));
+  // Slot 0 sits at the header padding; each further slot adds one action cell.
+  // The widget publishes the slot count plus one (1 = no extra slots), so the
+  // first slot resolves to the padding alone.
+  right: calc(
+    var(--dock-header-padding) +
+      (var(--dock-header-split-slots, 1) - 1) * (var(--dock-action-size) + var(--dock-action-gap))
+  );
   pointer-events: none;
   //opacity: 0;
   transition: opacity 0.15s ease, background-color 0.15s ease;
@@ -604,7 +600,7 @@
   margin-left: auto;
   padding: 0 0.125rem;
   // Leave room for the split collapse overlay(s) to the right of this rail, one
-  // header slot per overlay (same math as `getSplitCollapseRight`).
+  // header slot per overlay (same slot math as `.dock-split__collapse`).
   padding-right: max(
     0.125rem,
     calc(
@@ -621,11 +617,17 @@
 }
 
 // Vertical rail (collapsed inside a horizontal split): keep only the control.
-// The rail widens by the split-overlay slots sharing its corner (pane width
-// rule above), and its actions rail keeps the same slot padding as an expanded
-// leaf, so the overlays and the expand control stay in one aligned row in the
-// same order as when the leaf is expanded: [expand][split overlays].
+// The rail widens by the split-overlay slots sharing its corner, and its actions
+// rail keeps the same slot padding as an expanded leaf, so the overlays and the
+// expand control stay in one aligned row in the same order as when the leaf is
+// expanded: [expand][split overlays]. One header slot per overlay keeps the
+// overlays at the corner positions they have on an expanded leaf.
 .dock-split--horizontal > .dock-split__pane--collapsed {
+  width: calc(
+    var(--dock-collapsed-rail-size) +
+      var(--dock-header-split-slots, 0) * (var(--dock-action-size) + var(--dock-action-gap))
+  );
+
   .dock-tab-group .dock-tabs {
     flex: 1 1 auto;
     flex-direction: column;
@@ -665,24 +667,4 @@
   .dock-tab__close {
     display: none;
   }
-}
-
-.dock-test-dialog[open] {
-  display: flex;
-  flex-direction: column;
-  width: min(1700px, 96vw);
-  max-width: 96vw;
-  max-height: 94vh;
-  margin: 3vh auto;
-  padding: 0.75rem;
-  overflow: hidden;
-}
-
-.dock-test-dialog[open] > .dialog-header {
-  flex: 0 0 auto;
-  margin-bottom: 0.5rem;
-}
-
-.dock-test-dialog[open] > :not(.dialog-header) {
-  min-height: 0;
 }

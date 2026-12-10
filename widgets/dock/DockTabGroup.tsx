@@ -1,15 +1,21 @@
 import React, { useCallback, useRef } from 'react';
-import type { DockTabGroupNode } from '../../src/frontend/layout/types';
-import { isBasePanel, PANEL_CAPABILITIES } from '../../src/frontend/layout/panelIds';
 import { useDockRenderContext } from './DockRoot';
-import { useDockAnchorCandidate } from './useObservedSync';
+import { getElementRect } from './geometry';
+import { useDockAnchorCandidate } from './hooks/useObservedSync';
+import { getActiveTabId } from './treeQueries';
 import { DockTabs } from './DockTabs';
 import { cx } from 'widgets/utility';
 
-interface DockTabGroupProps {
-  node: DockTabGroupNode;
-  /** Render collapsed even when the node flag is not set (collapsed split bar). */
-  collapsed?: boolean;
+/** Presentational view data of one tab group. */
+export interface DockTabGroupView {
+  /** Tab group node id. */
+  nodeId: string;
+  /** Tab panel ids in strip order. */
+  tabs: string[];
+  /** Active tab id (may be stale; the first tab is used then). */
+  activeTabId: string;
+  /** Whether the leaf is collapsed to its tab-bar thickness. */
+  collapsed: boolean;
   /** Suppress the group's own collapse control (used inside a collapsed split). */
   hideCollapse?: boolean;
 }
@@ -20,29 +26,36 @@ interface DockTabGroupProps {
  * Every leaf is a tab group. With several tabs the strip is a normal tab bar;
  * with a single tab the strip expands that tab across the bar so the leaf reads
  * as a plain panel. The base content leaf renders no strip at all.
+ *
+ * Node data is supplied by the consumer's observer view; this component only
+ * renders the resolved view props.
  */
-const DockTabGroupBase = ({ node, collapsed, hideCollapse }: DockTabGroupProps) => {
-  const { layoutStore, renderPanel, registerCandidate } = useDockRenderContext();
-  const isCollapsed = collapsed ?? !!node.collapsed;
+const DockTabGroupBase = ({
+  nodeId,
+  tabs,
+  activeTabId,
+  collapsed,
+  hideCollapse,
+}: DockTabGroupView) => {
+  const { controller, capabilities, renderPanel, registerCandidate } = useDockRenderContext();
   const containerRef = useRef<HTMLDivElement>(null);
-  const activePanelId = node.tabs.includes(node.activeTabId) ? node.activeTabId : node.tabs[0];
-  const isBase = isBasePanel(activePanelId);
-  const candidateKey = `group:${node.id}`;
+  const activePanelId = getActiveTabId(tabs, activeTabId) ?? tabs[0];
+  const isBase = capabilities.isBase(activePanelId);
+  const candidateKey = `group:${nodeId}`;
 
   const syncAnchorCandidate = useCallback(() => {
     const element = containerRef.current;
     if (!element) {
       return;
     }
-    const rect = element.getBoundingClientRect();
     registerCandidate(candidateKey, {
-      containerId: node.id,
+      containerId: nodeId,
       panelId: activePanelId,
-      groupId: node.id,
-      rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
-      canTab: !isBase && PANEL_CAPABILITIES[activePanelId].canTab,
+      groupId: nodeId,
+      rect: getElementRect(element),
+      canTab: !isBase && capabilities.canTab(activePanelId),
     });
-  }, [activePanelId, candidateKey, isBase, node.id, registerCandidate]);
+  }, [activePanelId, candidateKey, capabilities, isBase, nodeId, registerCandidate]);
 
   useDockAnchorCandidate(
     candidateKey,
@@ -52,43 +65,43 @@ const DockTabGroupBase = ({ node, collapsed, hideCollapse }: DockTabGroupProps) 
   );
 
   const handleFocusCapture = useCallback(() => {
-    layoutStore.focusPanel(activePanelId);
-  }, [layoutStore, activePanelId]);
+    controller.focusPanel(activePanelId);
+  }, [controller, activePanelId]);
 
   const handleActivateTab = useCallback(
-    (panelId: DockTabGroupNode['activeTabId']) => {
-      layoutStore.activateTab(node.id, panelId);
+    (panelId: string) => {
+      controller.activateTab(nodeId, panelId);
     },
-    [layoutStore, node.id],
+    [controller, nodeId],
   );
 
   const handleCloseTab = useCallback(
-    (panelId: DockTabGroupNode['activeTabId']) => {
-      layoutStore.closeTab(panelId);
+    (panelId: string) => {
+      controller.closeTab(panelId);
     },
-    [layoutStore],
+    [controller],
   );
 
   const groupClassName = cx(
     'dock-tab-group',
     isBase && 'dock-tab-group--base',
-    isCollapsed && 'dock-tab-group--collapsed',
+    collapsed && 'dock-tab-group--collapsed',
   );
 
   return (
     <div
       ref={containerRef}
       className={groupClassName}
-      data-dock-container-id={node.id}
+      data-dock-container-id={nodeId}
       data-dock-kind="tab-group"
-      data-dock-collapsed={isCollapsed ? 'true' : undefined}
+      data-dock-collapsed={collapsed ? 'true' : undefined}
       tabIndex={-1}
       onFocusCapture={handleFocusCapture}
     >
       {!isBase && (
         <DockTabs
-          groupId={node.id}
-          tabs={node.tabs}
+          groupId={nodeId}
+          tabs={tabs}
           activeTabId={activePanelId}
           onActivate={handleActivateTab}
           onClose={handleCloseTab}
@@ -96,7 +109,7 @@ const DockTabGroupBase = ({ node, collapsed, hideCollapse }: DockTabGroupProps) 
         />
       )}
       <div className="dock-tab-group__content">
-        {node.tabs.map((tabId) => (
+        {tabs.map((tabId) => (
           <DockTabPanelView
             key={tabId}
             panelId={tabId}
@@ -114,7 +127,7 @@ export const DockTabGroup = React.memo(DockTabGroupBase);
 DockTabGroup.displayName = 'DockTabGroup';
 
 interface DockTabPanelViewProps {
-  panelId: DockTabGroupNode['tabs'][number];
+  panelId: string;
   isActive: boolean;
   renderPanel: ReturnType<typeof useDockRenderContext>['renderPanel'];
 }

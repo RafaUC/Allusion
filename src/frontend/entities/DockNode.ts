@@ -6,9 +6,24 @@ import type {
   DockNodeKind,
   DockSplitNode,
   DockTabGroupNode,
-} from '../layout/types';
-import type { PanelId } from '../layout/panelIds';
-import { normalizeSplitSizes } from '../layout/tree/nodeNormalize';
+} from '../containers/AppLayout/types';
+import type { PanelId } from '../containers/AppLayout/panelIds';
+import { normalizeSizes } from '../../../widgets/dock/geometry';
+
+/**
+ * Normalizes split sizes, mapping missing/invalid/non-positive entries to a
+ * fallback of 1 so a corrupt ratio cannot zero out a pane.
+ */
+function normalizeSplitSizes(sizes: number[], count: number): number[] {
+  if (count <= 0) {
+    return [];
+  }
+  const safe = Array.from({ length: count }, (_, i) => {
+    const value = sizes[i];
+    return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 1;
+  });
+  return normalizeSizes(safe);
+}
 
 /**
  * Reactive domain entities for the dock layout tree.
@@ -58,7 +73,7 @@ export abstract class ClientDockNode {
   /** Nodes that share the parent split with this one (empty at the root). */
   @computed get siblings(): ClientDockNode[] {
     const parent = this._parent;
-    return parent ? parent.children.filter((child) => child !== this) : [];
+    return parent ? parent.children.filter((child) => child !== (this as ClientDockNode)) : [];
   }
 
   /**
@@ -84,7 +99,12 @@ export abstract class ClientDockNode {
 export class ClientDockSplit extends ClientDockNode {
   readonly kind = 'split' as const;
   readonly axis: DockAxis;
-  readonly children = observable<ClientDockNode>([]);
+  /**
+   * Concrete child nodes. Split children are always one of the two concrete
+   * node classes; the union keeps the entity structurally assignable to the
+   * widget's generic `DockNode` presentation type.
+   */
+  readonly children = observable<ClientDockSplit | ClientDockTabGroup>([]);
   readonly sizes = observable<number>([]);
 
   constructor(id: string, axis: DockAxis, collapsed = false) {
@@ -122,7 +142,7 @@ export class ClientDockSplit extends ClientDockNode {
         child.attachTo(undefined);
       }
     }
-    this.children.replace(children);
+    this.children.replace(children as (ClientDockSplit | ClientDockTabGroup)[]);
     for (const child of children) {
       child.attachTo(this);
     }
@@ -137,7 +157,7 @@ export class ClientDockSplit extends ClientDockNode {
   /** Inserts `child` at `index` with a relative weight; sizes are renormalized. */
   @action insertChild(index: number, child: ClientDockNode, size = 1): void {
     const at = Math.max(0, Math.min(index, this.children.length));
-    this.children.splice(at, 0, child);
+    this.children.splice(at, 0, child as ClientDockSplit | ClientDockTabGroup);
     this.sizes.splice(at, 0, Math.max(0, size));
     child.attachTo(this);
     this.setSizes(this.sizes);
@@ -149,7 +169,7 @@ export class ClientDockSplit extends ClientDockNode {
       throw new Error(`ClientDockSplit.replaceChild: no child at index ${index} (${this.id})`);
     }
     const previous = this.children[index];
-    this.children[index] = child;
+    this.children[index] = child as ClientDockSplit | ClientDockTabGroup;
     previous.attachTo(undefined);
     child.attachTo(this);
   }
@@ -188,7 +208,7 @@ export class ClientDockSplit extends ClientDockNode {
 
   /** Index of `child` in this split, or `-1`. */
   indexOf(child: ClientDockNode): number {
-    return this.children.indexOf(child);
+    return this.children.indexOf(child as ClientDockSplit | ClientDockTabGroup);
   }
 
   serialize(): DockSplitNode {

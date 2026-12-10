@@ -8,7 +8,7 @@ import { useStore } from 'src/frontend/contexts/StoreContext';
 import {
   TOGGLEABLE_TOOLBAR_ITEM_IDS,
   TOOLBAR_ITEM_LABELS,
-} from 'src/frontend/layout/toolbarLayout';
+} from 'src/frontend/containers/AppToolbar/toolbarLayout';
 
 const SecondaryCommands = observer(
   ({

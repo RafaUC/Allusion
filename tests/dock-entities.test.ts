@@ -4,8 +4,8 @@ import {
   isClientDockSplit,
   isClientDockTabGroup,
 } from '../src/frontend/entities/DockNode';
-import { createDefaultLayout } from '../src/frontend/layout/tree';
-import type { PanelId } from '../src/frontend/layout/panelIds';
+import { createDefaultLayout } from '../src/frontend/containers/AppLayout/defaultLayout';
+import type { PanelId } from '../src/frontend/containers/AppLayout/panelIds';
 
 function leaf(id: string, panel: PanelId) {
   return new ClientDockTabGroup(id, [panel]);

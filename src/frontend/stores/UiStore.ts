@@ -1759,6 +1759,15 @@ class UiStore {
     return undefined;
   }
 
+  /**
+   * File shown by the selection-driven panels: the selected file while the view
+   * is not empty, else the first file in view. Single guard for the inspector,
+   * the file info panel and the docked editor surfaces.
+   */
+  @computed get focusedFile(): ClientFile | undefined {
+    return this.firstFileInView ? this.firstSelectedFile ?? this.firstFileInView : undefined;
+  }
+
   @computed get firstItemIndex(): number {
     this.rootStore.fileStore.fileDimensions.length; // Touch fileDimencions to re-compute when number of files change.
     if (this.firstItem) {

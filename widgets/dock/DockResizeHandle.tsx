@@ -1,6 +1,6 @@
 import React, { useCallback } from 'react';
-import type { DockAxis } from '../../src/frontend/layout/types';
-import { usePointerGesture, type PointerGestureState } from './usePointerGesture';
+import type { DockAxis } from './types';
+import { usePointerGesture, type PointerGestureState } from './hooks/usePointerGesture';
 import { cx } from 'widgets/utility';
 
 interface DockResizeHandleProps {

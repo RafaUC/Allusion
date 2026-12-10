@@ -12,9 +12,10 @@ import SecondaryCommands from './SecondaryCommands';
 import { ToolbarItem } from './ToolbarItem';
 import {
   isGrowableToolbarItem,
+  PANEL_TOGGLE_TOOLBAR_ITEMS,
   sanitizeToolbarOrder,
   type ToolbarItemId,
-} from '../../layout/toolbarLayout';
+} from './toolbarLayout';
 import {
   FileExifEditorButton,
   FileExtraPropertiesEditorButton,
@@ -106,13 +107,12 @@ const AppToolbar = observer(() => {
   );
 
   const renderItem = (id: ToolbarItemId): React.ReactNode => {
+    // Uniform presence toggles are data-driven; dedicated commands stay below.
+    const panelId = PANEL_TOGGLE_TOOLBAR_ITEMS[id];
+    if (panelId) {
+      return <OutlinerPanelButton panelId={panelId} />;
+    }
     switch (id) {
-      case 'panel-locations':
-        return <OutlinerPanelButton panelId="locations" />;
-      case 'panel-tags':
-        return <OutlinerPanelButton panelId="tags" />;
-      case 'panel-saved-searches':
-        return <OutlinerPanelButton panelId="saved-searches" />;
       case 'panel-file-tags':
         return <FileTagEditorButton />;
       case 'panel-extra-properties':

@@ -1,32 +1,30 @@
 import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { IconSet } from 'widgets/icons';
 import { cx } from 'widgets/utility';
-import type { PanelId } from '../../src/frontend/layout/panelIds';
-import { PANEL_CAPABILITIES } from '../../src/frontend/layout/panelIds';
-import type { TabAnchorRect } from '../../src/frontend/layout/anchors';
+import type { TabAnchorRect } from './anchors';
 import { useDockDragContext, useDockRenderContext } from './DockRoot';
+import { getElementRect } from './geometry';
 import { DockHeaderActions } from './DockHeaderActions';
-import { useDockAnchorCandidate } from './useObservedSync';
-import { useTabStripScroll } from './useTabStripScroll';
+import { useDockAnchorCandidate } from './hooks/useObservedSync';
+import { useTabStripScroll } from './hooks/useTabStripScroll';
 
 interface DockTabsProps {
   groupId: string;
-  tabs: PanelId[];
-  activeTabId: PanelId;
-  onActivate: (panelId: PanelId) => void;
-  onClose: (panelId: PanelId) => void;
+  tabs: string[];
+  activeTabId: string;
+  onActivate: (panelId: string) => void;
+  onClose: (panelId: string) => void;
   /** Suppress the group's own collapse control (used inside a collapsed split). */
   hideCollapse?: boolean;
 }
 
 interface DockTabItemProps {
-  panelId: PanelId;
-  index: number;
+  panelId: string;
   isActive: boolean;
   canClose: boolean;
-  onActivate: (panelId: PanelId) => void;
-  onClose: (panelId: PanelId) => void;
-  onDragStart: (event: React.PointerEvent<HTMLButtonElement>, panelId: PanelId) => void;
+  onActivate: (panelId: string) => void;
+  onClose: (panelId: string) => void;
+  onDragStart: (event: React.PointerEvent<HTMLButtonElement>, panelId: string) => void;
 }
 
 const DockTabItem = React.memo(
@@ -139,8 +137,14 @@ DockTabsScrollButtons.displayName = 'DockTabsScrollButtons';
  */
 export const DockTabs = React.memo(
   ({ groupId, tabs, activeTabId, onActivate, onClose, hideCollapse }: DockTabsProps) => {
-    const { startPanelDrag, startGroupDrag, registerCandidate, collapseHandles, splitSlotsByLeaf } =
-      useDockRenderContext();
+    const {
+      startPanelDrag,
+      startGroupDrag,
+      registerCandidate,
+      capabilities,
+      collapseHandles,
+      splitSlotsByLeaf,
+    } = useDockRenderContext();
     const { hoveredAnchor, activeDragPanelId } = useDockDragContext();
     const viewportRef = useRef<HTMLDivElement>(null);
     const [insertionLeft, setInsertionLeft] = useState<number | null>(null);
@@ -158,7 +162,7 @@ export const DockTabs = React.memo(
     } = useTabStripScroll(viewportRef);
 
     const handleDragStart = useCallback(
-      (event: React.PointerEvent<HTMLButtonElement>, panelId: PanelId) => {
+      (event: React.PointerEvent<HTMLButtonElement>, panelId: string) => {
         startPanelDrag(panelId, event);
       },
       [startPanelDrag],
@@ -196,28 +200,22 @@ export const DockTabs = React.memo(
         registerCandidate(candidateKey, null);
         return;
       }
-      const viewportRect = viewport.getBoundingClientRect();
+      const viewportRect = getElementRect(viewport);
       const tabRects: TabAnchorRect[] = [];
       viewport.querySelectorAll<HTMLElement>('[data-dock-tab-id]').forEach((element) => {
-        const panelId = element.dataset.dockTabId as PanelId | undefined;
+        const panelId = element.dataset.dockTabId;
         if (!panelId) {
           return;
         }
-        const rect = element.getBoundingClientRect();
         tabRects.push({
           panelId,
-          rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+          rect: getElementRect(element),
         });
       });
       registerCandidate(candidateKey, {
         containerId: groupId,
         groupId,
-        rect: {
-          left: viewportRect.left,
-          top: viewportRect.top,
-          width: viewportRect.width,
-          height: viewportRect.height,
-        },
+        rect: viewportRect,
         canTab: true,
         tabRects,
       });
@@ -261,12 +259,14 @@ export const DockTabs = React.memo(
       if (!selected) {
         return;
       }
-      const viewportRect = viewport.getBoundingClientRect();
-      const tabRect = selected.getBoundingClientRect();
+      const viewportRect = getElementRect(viewport);
+      const tabRect = getElementRect(selected);
+      const viewportRight = viewportRect.left + viewportRect.width;
+      const tabRight = tabRect.left + tabRect.width;
       if (tabRect.left < viewportRect.left) {
         viewport.scrollLeft -= viewportRect.left - tabRect.left;
-      } else if (tabRect.right > viewportRect.right) {
-        viewport.scrollLeft += tabRect.right - viewportRect.right;
+      } else if (tabRight > viewportRight) {
+        viewport.scrollLeft += tabRight - viewportRight;
       }
     }, [activeTabId]);
 
@@ -300,13 +300,12 @@ export const DockTabs = React.memo(
     }, [tabIndexInStrip, tabs]);
 
     const tabItems = useMemo(() => {
-      return tabs.map((panelId, index) => ({
+      return tabs.map((panelId) => ({
         panelId,
-        index,
         isActive: panelId === activeTabId,
-        canClose: PANEL_CAPABILITIES[panelId].canClose,
+        canClose: capabilities.canClose(panelId),
       }));
-    }, [activeTabId, tabs]);
+    }, [activeTabId, capabilities, tabs]);
 
     const stripClassName = cx(
       'dock-tabs',
@@ -328,7 +327,6 @@ export const DockTabs = React.memo(
             <DockTabItem
               key={tab.panelId}
               panelId={tab.panelId}
-              index={tab.index}
               isActive={tab.isActive}
               canClose={tab.canClose}
               onActivate={onActivate}
