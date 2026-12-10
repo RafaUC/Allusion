@@ -31,6 +31,7 @@ import {
   type ToggleableToolbarItemId,
   type ToolbarItemId,
   type ToolbarItemVisibility,
+  type ToolbarOrderItemId,
 } from '../containers/AppToolbar/toolbarLayout';
 import type {
   DockAnchorTarget,
@@ -131,7 +132,7 @@ export default class LayoutStore {
   @observable.ref private _activeDragSession: DockDragSession | null = null;
   @observable.ref private _hoveredAnchor: DockAnchorTarget | null = null;
   /** Left-to-right order of the main toolbar items. */
-  private readonly toolbarOrderList = observable<ToolbarItemId>([...DEFAULT_TOOLBAR_ORDER]);
+  private readonly toolbarOrderList = observable<ToolbarOrderItemId>([...DEFAULT_TOOLBAR_ORDER]);
   /** Which toolbar items are visible. The `more` menu is always visible. */
   @observable private _toolbarItemVisibility: ToolbarItemVisibility =
     createDefaultToolbarVisibility();
@@ -176,7 +177,7 @@ export default class LayoutStore {
   }
 
   /** Left-to-right order of the main toolbar items. */
-  get toolbarOrder(): readonly ToolbarItemId[] {
+  get toolbarOrder(): readonly ToolbarOrderItemId[] {
     return this.toolbarOrderList;
   }
 
@@ -485,7 +486,7 @@ export default class LayoutStore {
     this.toolbarOrderList.replace([...DEFAULT_TOOLBAR_ORDER]);
   }
 
-  @action.bound setToolbarOrder(order: ToolbarItemId[]): void {
+  @action.bound setToolbarOrder(order: ToolbarOrderItemId[]): void {
     this.toolbarOrderList.replace(sanitizeToolbarOrder(order));
   }
 

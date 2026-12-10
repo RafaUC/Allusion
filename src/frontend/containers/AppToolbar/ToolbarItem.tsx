@@ -2,21 +2,23 @@ import React from 'react';
 import { IconSet } from 'widgets';
 import { cx } from 'widgets/utility';
 
-import type { ToolbarItemId } from './toolbarLayout';
+import type { ToolbarOrderItemId } from './toolbarLayout';
 
 export interface ToolbarItemProps {
-  id: ToolbarItemId;
+  id: ToolbarOrderItemId;
   children: React.ReactNode;
   /** Enables the drag handle and local reordering for this item. */
   isEditing: boolean;
   /** Lets the searchbar absorb the free space between the two toolbar sides. */
   isGrowable?: boolean;
+  isSeparator?: boolean;
+  onRemove?: () => void;
   isDragging?: boolean;
   /** Side of this item where the dragged item would be inserted. */
   dropSide?: 'before' | 'after' | null;
-  onDragStartItem: (id: ToolbarItemId) => void;
-  onDragOverItem: (id: ToolbarItemId, side: 'before' | 'after') => void;
-  onDropItem: (id: ToolbarItemId) => void;
+  onDragStartItem: (id: ToolbarOrderItemId) => void;
+  onDragOverItem: (id: ToolbarOrderItemId, side: 'before' | 'after') => void;
+  onDropItem: (id: ToolbarOrderItemId) => void;
   onDragEndItem: () => void;
 }
 
@@ -31,6 +33,8 @@ export const ToolbarItem = ({
   children,
   isEditing,
   isGrowable = false,
+  isSeparator = false,
+  onRemove,
   isDragging = false,
   dropSide = null,
   onDragStartItem,
@@ -67,6 +71,7 @@ export const ToolbarItem = ({
       className={cx(
         'toolbar-item',
         isGrowable && 'is-growable',
+        isSeparator && 'is-separator',
         isEditing && 'is-editing',
         isDragging && 'is-dragging',
         dropSide === 'before' && 'is-drop-before',
@@ -85,6 +90,19 @@ export const ToolbarItem = ({
         </span>
       )}
       <div className="toolbar-item-content">{children}</div>
+      {isEditing && isSeparator && (
+        <button
+          type="button"
+          className="toolbar-separator-remove"
+          aria-label="Remove separator"
+          title="Remove separator"
+          onPointerDown={(event) => event.stopPropagation()}
+          onDragStart={(event) => event.stopPropagation()}
+          onClick={onRemove}
+        >
+          {IconSet.CLOSE}
+        </button>
+      )}
     </div>
   );
 };

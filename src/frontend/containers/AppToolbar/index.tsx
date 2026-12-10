@@ -1,6 +1,7 @@
 import { observer } from 'mobx-react-lite';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 
+import { generateId } from 'src/api/id';
 import { IconSet } from 'widgets';
 import { Toolbar, ToolbarButton } from 'widgets/toolbar';
 import { useStore } from '../../contexts/StoreContext';
@@ -12,9 +13,11 @@ import SecondaryCommands from './SecondaryCommands';
 import { ToolbarItem } from './ToolbarItem';
 import {
   isGrowableToolbarItem,
+  isToolbarSeparatorId,
   PANEL_TOGGLE_TOOLBAR_ITEMS,
   sanitizeToolbarOrder,
   type ToolbarItemId,
+  type ToolbarOrderItemId,
 } from './toolbarLayout';
 import {
   FileExifEditorButton,
@@ -25,7 +28,7 @@ import {
 } from './ToolbarButtons';
 
 interface DropTarget {
-  id: ToolbarItemId;
+  id: ToolbarOrderItemId;
   side: 'before' | 'after';
 }
 
@@ -40,13 +43,10 @@ interface DropTarget {
 const AppToolbar = observer(() => {
   const { uiStore, fileStore, layoutStore } = useStore();
   const [isEditing, setIsEditing] = useState(false);
-  const [draggedId, setDraggedId] = useState<ToolbarItemId | null>(null);
+  const [draggedId, setDraggedId] = useState<ToolbarOrderItemId | null>(null);
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
 
-  const order = useMemo(
-    () => sanitizeToolbarOrder(layoutStore.toolbarOrder),
-    [layoutStore.toolbarOrder],
-  );
+  const order = sanitizeToolbarOrder(layoutStore.toolbarOrder);
 
   const resetDrag = useCallback(() => {
     setDraggedId(null);
@@ -73,13 +73,13 @@ const AppToolbar = observer(() => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isEditing, resetDrag]);
 
-  const handleDragStartItem = useCallback((id: ToolbarItemId) => {
+  const handleDragStartItem = useCallback((id: ToolbarOrderItemId) => {
     setDraggedId(id);
     setDropTarget(null);
   }, []);
 
   const handleDragOverItem = useCallback(
-    (id: ToolbarItemId, side: 'before' | 'after') => {
+    (id: ToolbarOrderItemId, side: 'before' | 'after') => {
       if (id === draggedId) {
         return;
       }
@@ -91,7 +91,7 @@ const AppToolbar = observer(() => {
   );
 
   const handleDropItem = useCallback(
-    (targetId: ToolbarItemId) => {
+    (targetId: ToolbarOrderItemId) => {
       if (!draggedId || draggedId === targetId) {
         resetDrag();
         return;
@@ -105,6 +105,13 @@ const AppToolbar = observer(() => {
     },
     [draggedId, dropTarget, order, resetDrag, layoutStore],
   );
+
+  const addSeparator = useCallback(() => {
+    const next = [...order];
+    const moreIndex = next.indexOf('more');
+    next.splice(moreIndex < 0 ? next.length : moreIndex, 0, `separator-${generateId()}`);
+    layoutStore.setToolbarOrder(next);
+  }, [layoutStore, order]);
 
   const renderItem = (id: ToolbarItemId): React.ReactNode => {
     // Uniform presence toggles are data-driven; dedicated commands stay below.
@@ -152,10 +159,15 @@ const AppToolbar = observer(() => {
   return (
     <Toolbar id="toolbar" label="App Toolbar" controls="layout-container" isCompact>
       {order.map((id) => {
-        if (!layoutStore.isToolbarItemVisible(id)) {
+        const isSeparator = isToolbarSeparatorId(id);
+        if (!isSeparator && !layoutStore.isToolbarItemVisible(id)) {
           return null;
         }
-        const content = renderItem(id);
+        const content = isSeparator ? (
+          <span className="toolbar-separator" aria-hidden />
+        ) : (
+          renderItem(id)
+        );
         if (content === null) {
           return null;
         }
@@ -164,7 +176,13 @@ const AppToolbar = observer(() => {
             key={id}
             id={id}
             isEditing={isEditing}
-            isGrowable={isGrowableToolbarItem(id)}
+            isGrowable={!isSeparator && isGrowableToolbarItem(id)}
+            isSeparator={isSeparator}
+            onRemove={
+              isSeparator
+                ? () => layoutStore.setToolbarOrder(order.filter((item) => item !== id))
+                : undefined
+            }
             isDragging={draggedId === id}
             dropSide={dropTarget?.id === id ? dropTarget.side : null}
             onDragStartItem={handleDragStartItem}
@@ -176,6 +194,14 @@ const AppToolbar = observer(() => {
           </ToolbarItem>
         );
       })}
+      {isEditing && (
+        <ToolbarButton
+          icon={IconSet.PLUS}
+          onClick={addSeparator}
+          text="Add separator"
+          tooltip="Add separator"
+        />
+      )}
       {isEditing && (
         <ToolbarButton
           isCollapsible={false}

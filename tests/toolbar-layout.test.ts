@@ -33,6 +33,32 @@ describe('toolbar item order', () => {
     expect(result).toHaveLength(TOOLBAR_ITEM_IDS.length);
   });
 
+  test('default separators divide the content filters, panels and selection', () => {
+    expect(DEFAULT_TOOLBAR_ORDER.slice(0, 3)).toEqual([
+      'content-filters',
+      'separator-content',
+      'panel-locations',
+    ]);
+    expect(DEFAULT_TOOLBAR_ORDER.slice(7, 10)).toEqual([
+      'panel-file-info',
+      'separator-panels',
+      'selection',
+    ]);
+  });
+
+  test('stored separators retain their order and removed defaults stay removed', () => {
+    const result = sanitizeToolbarOrder(['panel-tags', 'separator-custom', 'selection']);
+    expect(result.slice(0, 3)).toEqual(['panel-tags', 'separator-custom', 'selection']);
+    expect(result).not.toContain('separator-content');
+    expect(result).not.toContain('separator-panels');
+  });
+
+  test('duplicate and invalid separator ids are discarded', () => {
+    const result = sanitizeToolbarOrder(['separator-one', 'separator-one', 'separator-', 'more']);
+    expect(result.filter((id) => id === 'separator-one')).toHaveLength(1);
+    expect(result).not.toContain('separator-');
+  });
+
   test('default order keeps the selection and counter left of the searchbar', () => {
     const selection = DEFAULT_TOOLBAR_ORDER.indexOf('selection');
     const searchbar = DEFAULT_TOOLBAR_ORDER.indexOf('searchbar');

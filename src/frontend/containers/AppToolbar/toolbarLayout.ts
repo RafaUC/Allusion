@@ -30,20 +30,24 @@ export const TOOLBAR_ITEM_IDS = [
 ] as const;
 
 export type ToolbarItemId = (typeof TOOLBAR_ITEM_IDS)[number];
+export type ToolbarSeparatorId = `separator-${string}`;
+export type ToolbarOrderItemId = ToolbarItemId | ToolbarSeparatorId;
 
 /**
  * Initial arrangement: panel controls and the selection/counter left of the
  * searchbar; content controls and the former outliner action bar controls
  * right of it.
  */
-export const DEFAULT_TOOLBAR_ORDER: readonly ToolbarItemId[] = [
+export const DEFAULT_TOOLBAR_ORDER: readonly ToolbarOrderItemId[] = [
   'content-filters',
+  'separator-content',
   'panel-locations',
   'panel-tags',
   'panel-saved-searches',
   'panel-file-tags',
   'panel-extra-properties',
   'panel-file-info',
+  'separator-panels',
   'selection',
   'searchbar',
   'remove-files',
@@ -120,22 +124,29 @@ export function sanitizeToolbarVisibility(value: unknown): ToolbarItemVisibility
  * Keeps a stored order usable: unknown ids and duplicates are dropped, and any
  * item missing from the stored order is appended in default order.
  */
-export function sanitizeToolbarOrder(value: unknown): ToolbarItemId[] {
+export function sanitizeToolbarOrder(value: unknown): ToolbarOrderItemId[] {
   const stored = Array.isArray(value) ? value : [];
-  const seen = new Set<ToolbarItemId>();
-  const order: ToolbarItemId[] = [];
+  const seen = new Set<ToolbarOrderItemId>();
+  const order: ToolbarOrderItemId[] = [];
   for (const id of stored) {
-    if (isToolbarItemId(id) && !seen.has(id)) {
+    if ((isToolbarItemId(id) || isToolbarSeparatorId(id)) && !seen.has(id)) {
       seen.add(id);
       order.push(id);
     }
   }
+  if (order.length === 0) {
+    return [...DEFAULT_TOOLBAR_ORDER];
+  }
   for (const id of DEFAULT_TOOLBAR_ORDER) {
-    if (!seen.has(id)) {
+    if (isToolbarItemId(id) && !seen.has(id)) {
       order.push(id);
     }
   }
   return order;
+}
+
+export function isToolbarSeparatorId(value: unknown): value is ToolbarSeparatorId {
+  return typeof value === 'string' && /^separator-[a-zA-Z0-9_-]+$/.test(value);
 }
 
 export function isToolbarItemId(value: unknown): value is ToolbarItemId {
