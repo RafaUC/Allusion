@@ -1,0 +1,120 @@
+/**
+ * Versioned, JSON-safe layout model for the dock framework.
+ *
+ * This module is pure data/types only: no React, no MobX, no DOM. The tree is
+ * normalized and operated on by pure functions in `tree.ts`/`validation.ts`.
+ *
+ * Sizes are normalized ratios (0..1) so layouts survive window resizes without
+ * persisting pixel values.
+ */
+import type { PanelId } from './panelIds';
+
+export const LAYOUT_SCHEMA_VERSION = 1 as const;
+
+export type DockAxis = 'horizontal' | 'vertical';
+
+export type DockDropMode = 'split-left' | 'split-right' | 'split-top' | 'split-bottom' | 'tab';
+
+export type DockNodeKind = 'split' | 'tab-group' | 'panel';
+
+/** A leaf that renders one panel. `content` is only valid as a panel leaf. */
+export interface DockPanelNode {
+  kind: 'panel';
+  panelId: PanelId;
+}
+
+/** A tab group containing one or more non-base panels. */
+export interface DockTabGroupNode {
+  kind: 'tab-group';
+  id: string;
+  tabs: PanelId[];
+  /** Must be a member of `tabs`. */
+  activeTabId: PanelId;
+}
+
+/** A split container. `sizes` are normalized ratios aligned with `children`. */
+export interface DockSplitNode {
+  kind: 'split';
+  id: string;
+  axis: DockAxis;
+  children: DockNode[];
+  /** Normalized ratios in the same order as `children`; sum should be ~1. */
+  sizes: number[];
+}
+
+export type DockNode = DockSplitNode | DockTabGroupNode | DockPanelNode;
+
+/** Where a panel was last placed, used to restore it when reopened. */
+export interface LastPlacement {
+  /** Id of the container the panel lived in (tab group id or split id). */
+  containerId: string;
+  /** Index within the container (tab index or split child index). */
+  index: number;
+  /** How the panel was placed relative to the container/anchor. */
+  mode: DockDropMode | 'replace';
+}
+
+/** Per-panel presence/restore state. Kept outside the tree so closed panels retain placement. */
+export interface PanelState {
+  open: boolean;
+  lastPlacement?: LastPlacement;
+}
+
+export interface FloatingPanelBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** A floating panel record. `content` is never allowed here. */
+export interface FloatingPanelState {
+  id: string;
+  panelIds: PanelId[];
+  activePanelId: PanelId;
+  bounds: FloatingPanelBounds;
+  /** Native float window id when using the native path; absent for DOM fallback. */
+  windowId?: string;
+  zIndex: number;
+}
+
+export interface LayoutModel {
+  version: typeof LAYOUT_SCHEMA_VERSION;
+  /** Main-window dock tree. Must always contain the base `content` panel. */
+  root: DockNode;
+  floatingPanels: FloatingPanelState[];
+  /** Presence/restore state for every registered panel. */
+  panelState: Record<PanelId, PanelState>;
+  /** Panel that most recently received logical focus (may be closed on restore). */
+  focusedPanelId?: PanelId;
+}
+
+/** Drag/drop session state. Transient (not persisted). */
+export interface DockDragSession {
+  panelId: PanelId;
+  source: 'dock' | 'float' | 'panel-command';
+  pointerId?: number;
+}
+
+/** Anchor target during a drag session. Transient (not persisted). */
+export interface DockAnchorTarget {
+  containerId: string;
+  mode: DockDropMode;
+  /** Panel/group being targeted, when applicable. */
+  targetPanelId?: PanelId;
+}
+
+/** Persisted payload wrapper stored in localStorage. */
+export interface LayoutPersistencePayload {
+  version: typeof LAYOUT_SCHEMA_VERSION;
+  layout: LayoutModel;
+}
+
+export type LayoutMigrationSource = 'v0' | 'v1' | 'unknown';
+
+export interface LayoutMigrationResult {
+  layout: LayoutModel;
+  source: LayoutMigrationSource;
+  /** True when the input was missing/invalid and defaults were used. */
+  usedFallback: boolean;
+}
