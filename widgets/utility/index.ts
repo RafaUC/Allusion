@@ -6,5 +6,10 @@ export function generateWidgetId(prefix: string): string {
   return id;
 }
 
+/** Joins truthy class-name parts into one class attribute value. */
+export function cx(...parts: Array<string | false | null | undefined>): string {
+  return parts.filter(Boolean).join(' ');
+}
+
 export type Intent = 'info' | 'success' | 'warning' | 'danger';
 export type TooltipType = 'text' | 'markdown' | 'markdown-minimal';

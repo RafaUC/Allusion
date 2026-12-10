@@ -11,6 +11,10 @@
 
   --shade1: rgb(21, 23, 26);
   --shade2: rgb(18, 18, 24);
+  --shade3: rgba(128, 128, 128, 0.35);
+  --shade4: rgba(200, 200, 200, 0.35);
+
+  --accent-color-overlay: rgba(20, 125, 241, 0.2);
 
   --titlebar-background-color: #14181a;
   --titlebar-background-color-alt: #1f2224;
@@ -30,6 +34,10 @@
 
   --shade1: rgb(232, 232, 232);
   --shade2: rgb(221, 221, 221);
+  --shade3: rgba(128, 128, 128, 0.25);
+  --shade4: rgba(64, 64, 64, 0.25);
+
+  --accent-color-overlay: rgba(20, 125, 241, 0.14);
 
   --titlebar-background-color: rgb(221, 223, 226);
   --titlebar-background-color-alt: rgb(201, 203, 206);
@@ -42,11 +50,12 @@
   --accent-color-blue: #147df1;
   --accent-color-red: rgb(250, 52, 37);
   --accent-color-yellow: rgb(255, 193, 47);
-  --accent-color-orange: rgb(240 130 10); 
+  --accent-color-orange: rgb(240 130 10);
   --accent-color-green: #7af2a6;
   --accent-color-dark-green: #5cb85c;
 
   --box-shadow: 0.125rem 0.25rem 1rem rgba(0, 0, 0, 0.125);
+  --box-shadow-surface: 0 0.25rem 0.75rem rgba(0, 0, 0, 0.25);
   --accent-color: var(--accent-color-blue);
 
   --input-color: var(--shade1);
@@ -98,7 +107,6 @@
 
   --scrollbar-border-not-hover: 0.0625rem solid transparent;
   --scrollbar-thumb-not-hover: rgba(var(--text-color-muted-raw), 0.02);
-  
 
   --multi-scroll-width: 0.44rem;
 }

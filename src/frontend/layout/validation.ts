@@ -32,13 +32,11 @@ function isDockNode(value: unknown): value is DockNode {
   if (!isRecord(value) || typeof value.kind !== 'string') {
     return false;
   }
-  if (value.kind === 'panel') {
-    return isPanelId(value.panelId);
-  }
   if (value.kind === 'tab-group') {
     return (
       typeof value.id === 'string' &&
       Array.isArray(value.tabs) &&
+      value.tabs.length > 0 &&
       value.tabs.every(isPanelId) &&
       isPanelId(value.activeTabId)
     );

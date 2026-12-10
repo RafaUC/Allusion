@@ -1,0 +1,242 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type React from 'react';
+
+/** Minimal state every gesture carries; `pointerId` identifies the pointer. */
+export interface PointerGestureState {
+  pointerId: number;
+}
+
+export interface PointerGestureOptions<T extends PointerGestureState> {
+  /**
+   * Distance in px the pointer must travel before the gesture activates.
+   * 0 (the default) activates immediately on pointerdown.
+   */
+  threshold?: number;
+  /** Called once when the gesture passes the threshold and becomes active. */
+  onActivate?: (state: T) => void;
+  /** Called for every pointer move while the gesture is active. */
+  onMove: (state: T, event: PointerEvent) => void;
+  /**
+   * Called when the gesture ends. `committed` is true only for a pointerup;
+   * every cancel path (pointercancel, lost pointer capture, window blur, a
+   * missed pointerup, or an explicit `cancel()`) passes false. `event` carries
+   * the ending pointer event when one exists.
+   */
+  onEnd: (state: T, event: PointerEvent | null, committed: boolean) => void;
+}
+
+export interface PointerGestureControls<T extends PointerGestureState> {
+  /** Begins a gesture from a pointerdown event; captures the pointer. */
+  start: (event: React.PointerEvent<HTMLElement>, state: T) => void;
+  /** Force-ends a pending or active gesture (e.g. the Escape key). */
+  cancel: () => void;
+  /** Whether a gesture is pending or active; guards teardown paths. */
+  hasGesture: () => boolean;
+  /** True while the gesture is active (past the threshold). */
+  isActive: boolean;
+}
+
+interface ActiveGesture<T> {
+  state: T;
+  /** Element holding pointer capture for this gesture. */
+  captureTarget: HTMLElement;
+}
+
+interface PendingGesture<T> extends ActiveGesture<T> {
+  startX: number;
+  startY: number;
+}
+
+/**
+ * Shared pointer-gesture lifecycle for dock drag interactions.
+ *
+ * Owns the robustness contract both drag sources need: pointer capture on
+ * start, an optional pending→active distance threshold (so clicks do not
+ * become drags), missed-pointerup recovery while hovering moves report no
+ * buttons, and teardown on pointercancel, lost pointer capture, window blur
+ * and unmount. Callers only implement what the gesture does.
+ */
+export function usePointerGesture<T extends PointerGestureState>(
+  options: PointerGestureOptions<T>,
+): PointerGestureControls<T> {
+  const threshold = options.threshold ?? 0;
+  // Read through refs so consumer callbacks can be inline without churning
+  // the window subscriptions below.
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
+
+  const activeRef = useRef<ActiveGesture<T> | null>(null);
+  const pendingRef = useRef<PendingGesture<T> | null>(null);
+  const [isActive, setIsActive] = useState(false);
+
+  const releaseCapture = useCallback((target: HTMLElement | null, pointerId: number) => {
+    if (!target) {
+      return;
+    }
+    try {
+      if (target.hasPointerCapture(pointerId)) {
+        target.releasePointerCapture(pointerId);
+      }
+    } catch {
+      // The element may have been detached; the browser releases capture then.
+    }
+  }, []);
+
+  /** Ends the current gesture (pending or active) and notifies the consumer. */
+  const teardown = useCallback(
+    (event: PointerEvent | null, committed: boolean) => {
+      const gesture = activeRef.current ?? pendingRef.current;
+      if (!gesture) {
+        return;
+      }
+      activeRef.current = null;
+      pendingRef.current = null;
+      setIsActive(false);
+      releaseCapture(gesture.captureTarget, gesture.state.pointerId);
+      optionsRef.current.onEnd(gesture.state, event, committed);
+    },
+    [releaseCapture],
+  );
+
+  const start = useCallback(
+    (event: React.PointerEvent<HTMLElement>, state: T) => {
+      if (event.button !== 0) {
+        return;
+      }
+      event.currentTarget.setPointerCapture(event.pointerId);
+      if (threshold <= 0) {
+        activeRef.current = { state, captureTarget: event.currentTarget };
+        setIsActive(true);
+        optionsRef.current.onActivate?.(state);
+        return;
+      }
+      // Defer activation until the pointer moves past the threshold so plain
+      // clicks (tab activation) never start a drag.
+      pendingRef.current = {
+        state,
+        captureTarget: event.currentTarget,
+        startX: event.clientX,
+        startY: event.clientY,
+      };
+    },
+    [threshold],
+  );
+
+  const handlePointerMove = useCallback(
+    (event: PointerEvent) => {
+      const pending = pendingRef.current;
+      if (pending && event.pointerId === pending.state.pointerId) {
+        if (event.buttons === 0) {
+          // Hovering moves report no buttons: the gesture is over.
+          teardown(null, false);
+          return;
+        }
+        if (
+          Math.hypot(event.clientX - pending.startX, event.clientY - pending.startY) < threshold
+        ) {
+          return;
+        }
+        activeRef.current = { state: pending.state, captureTarget: pending.captureTarget };
+        pendingRef.current = null;
+        setIsActive(true);
+        optionsRef.current.onActivate?.(pending.state);
+      }
+
+      const active = activeRef.current;
+      if (!active || event.pointerId !== active.state.pointerId) {
+        return;
+      }
+      if (event.buttons === 0) {
+        // Recover from a missed pointerup (release outside the window, focus
+        // loss, ...): treat as a cancel instead of a stuck gesture.
+        teardown(null, false);
+        return;
+      }
+      optionsRef.current.onMove(active.state, event);
+    },
+    [teardown, threshold],
+  );
+
+  const finish = useCallback(
+    (event: PointerEvent, committed: boolean) => {
+      const pending = pendingRef.current;
+      if (pending && event.pointerId === pending.state.pointerId && !activeRef.current) {
+        // The gesture never activated: just release the capture.
+        pendingRef.current = null;
+        releaseCapture(pending.captureTarget, pending.state.pointerId);
+        return;
+      }
+      const active = activeRef.current;
+      if (!active || event.pointerId !== active.state.pointerId) {
+        return;
+      }
+      teardown(event, committed);
+    },
+    [releaseCapture, teardown],
+  );
+
+  const handlePointerUp = useCallback((event: PointerEvent) => finish(event, true), [finish]);
+  const handlePointerCancel = useCallback((event: PointerEvent) => finish(event, false), [finish]);
+
+  const handleLostPointerCapture = useCallback(
+    (event: PointerEvent) => {
+      // Capture can be lost without a pointerup (window blur, element removal).
+      // Do not leave the gesture stuck in its active state.
+      const gesture = activeRef.current ?? pendingRef.current;
+      if (gesture && event.pointerId === gesture.state.pointerId) {
+        teardown(null, false);
+      }
+    },
+    [teardown],
+  );
+
+  const handleWindowBlur = useCallback(() => {
+    // Losing window focus means pointerup may never arrive.
+    if (activeRef.current || pendingRef.current) {
+      teardown(null, false);
+    }
+  }, [teardown]);
+
+  useEffect(() => {
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerCancel);
+    window.addEventListener('lostpointercapture', handleLostPointerCapture);
+    window.addEventListener('blur', handleWindowBlur);
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerCancel);
+      window.removeEventListener('lostpointercapture', handleLostPointerCapture);
+      window.removeEventListener('blur', handleWindowBlur);
+      // Never leave a captured pointer behind if the consumer unmounts
+      // mid-gesture (dialog close, layout switch, ...).
+      const gesture = activeRef.current ?? pendingRef.current;
+      activeRef.current = null;
+      pendingRef.current = null;
+      if (gesture) {
+        releaseCapture(gesture.captureTarget, gesture.state.pointerId);
+      }
+    };
+  }, [
+    handleLostPointerCapture,
+    handlePointerCancel,
+    handlePointerMove,
+    handlePointerUp,
+    handleWindowBlur,
+    releaseCapture,
+  ]);
+
+  const cancel = useCallback(() => {
+    if (activeRef.current || pendingRef.current) {
+      teardown(null, false);
+    }
+  }, [teardown]);
+
+  const hasGesture = useCallback(() => !!(activeRef.current || pendingRef.current), []);
+
+  return useMemo(
+    () => ({ start, cancel, hasGesture, isActive }),
+    [start, cancel, hasGesture, isActive],
+  );
+}
