@@ -8,10 +8,10 @@
   "scripts": {
     "dev": "electron-vite dev --watch",
     "logs": "node scripts/logs.mjs",
+    "typecheck": "tsc --noEmit --watch --preserveWatchOutput",
     "preview": "electron-vite preview",
     "lint": "eslint src/**/*{ts,tsx} widgets/**/*{ts,tsx} --fix",
-    "test": "jest",
-    "package": "pnpm build && electron-builder --publish never",
+    "test": "jest",    "package": "pnpm build && electron-builder --publish never",
     "logo": "ncp ./resources/logo/icns/allusion-logomark-fc.icns ./build/icon.icns && ncp ./resources/logo/ico/allusion-logomark-fc-256x256.ico ./build/icon.ico",
     "clean": "rimraf build dist",
     "build": "pnpm clean && electron-vite build && pnpm logo",

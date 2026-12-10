@@ -3,6 +3,7 @@
 // All of the Node.js APIs are available in this process.
 
 // Import the styles here so Vite includes them in the renderer bundle.
+import 'normalize.css';
 import './style.scss';
 
 import { autorun, reaction, runInAction } from 'mobx';
