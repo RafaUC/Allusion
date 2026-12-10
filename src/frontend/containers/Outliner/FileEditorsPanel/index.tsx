@@ -22,23 +22,23 @@ const defaultPanel = {
 export const FILE_EDITOR_HEADER_ID = 'file-editors-panel-header';
 
 const FileEditorsPanel = observer(({ className }: Partial<MultiSplitPaneProps>) => {
-  const { uiStore } = useStore();
+  const { uiStore, layoutStore } = useStore();
 
   const getActivePanel = useRef((): typeof defaultPanel => {
-    if (uiStore.isFileTagsEditorOpen) {
+    if (layoutStore.isPanelOpen('file-tags-editor')) {
       return {
         type: 'tags',
         isOpen: true,
         title: 'File Tags Editor',
         content: <FileTagsEditor />,
-        onBlur: uiStore.closeFileTagsEditor,
+        onBlur: layoutStore.closeFileTagsEditor,
         ignoreOnBlur: (e: MouseEvent | FocusEvent) => {
           void e;
           return false;
         },
       };
     }
-    if (uiStore.isFileExtraPropertiesEditorOpen) {
+    if (layoutStore.isPanelOpen('file-extra-properties-editor')) {
       return {
         type: 'extra-properties',
         isOpen: true,
@@ -50,14 +50,14 @@ const FileEditorsPanel = observer(({ className }: Partial<MultiSplitPaneProps>) 
             menuPlacement="right-start"
           />
         ),
-        onBlur: uiStore.closeFileExtraPropertiesEditor,
+        onBlur: layoutStore.closeFileExtraPropertiesEditor,
         ignoreOnBlur: (e) => {
           void e;
           return false;
         },
       };
     }
-    if (uiStore.isFileExifEditorOpen) {
+    if (layoutStore.isPanelOpen('file-info')) {
       return {
         type: 'exif',
         isOpen: true,
@@ -68,7 +68,7 @@ const FileEditorsPanel = observer(({ className }: Partial<MultiSplitPaneProps>) 
           ) : (
             <></>
           ),
-        onBlur: uiStore.closeFileExtifEditor,
+        onBlur: layoutStore.closeFileExifEditor,
         ignoreOnBlur: (e) => {
           void e;
           return false;

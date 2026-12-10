@@ -13,6 +13,69 @@
   .spacer {
     flex-grow: 1;
   }
+
+  // One wrapper per reorderable toolbar item. Outside edit mode it is only a
+  // flex box; the grip, outline and drop indicators appear with `is-editing`.
+  .toolbar-item {
+    position: relative;
+    display: flex;
+    align-items: center;
+    flex: 0 0 auto;
+    min-width: 0;
+    border-radius: 0.25rem;
+
+    &.is-growable {
+      flex: 1 1 auto;
+      min-width: 3rem;
+    }
+
+    > .toolbar-item-content {
+      display: flex;
+      align-items: center;
+      min-width: 0;
+    }
+
+    &.is-growable > .toolbar-item-content {
+      flex: 1 1 auto;
+    }
+
+    &.is-editing {
+      cursor: grab;
+      outline: 0.0625rem dashed var(--border-color);
+      outline-offset: -0.0625rem;
+
+      // While arranging, the wrapped buttons must not fire on click or start
+      // their own interactions. The wrapper still handles the drag gesture.
+      > .toolbar-item-content {
+        pointer-events: none;
+      }
+    }
+
+    &.is-dragging {
+      opacity: 0.45;
+    }
+
+    &.is-drop-before {
+      box-shadow: inset 0.125rem 0 0 var(--accent-color);
+    }
+
+    &.is-drop-after {
+      box-shadow: inset -0.125rem 0 0 var(--accent-color);
+    }
+  }
+
+  .toolbar-item-grip {
+    display: flex;
+    align-items: center;
+    padding-inline-start: 0.25rem;
+    color: var(--text-color-muted);
+    cursor: grab;
+
+    .custom-icon {
+      width: 0.75rem;
+      height: 0.75rem;
+    }
+  }
 }
 
 .searchbar {

@@ -15,13 +15,15 @@ import { ContentRect } from './utils';
 import { clamp } from 'common/core';
 import { Split } from 'widgets/split';
 import Inspector from '../Inspector';
+import { getContentWidth } from './geometry';
 
 interface LayoutProps {
   contentRect: ContentRect;
+  dockMode?: boolean;
 }
 
-const Layout = ({ contentRect }: LayoutProps) => {
-  const { fileStore, uiStore } = useStore();
+const Layout = ({ contentRect, dockMode = false }: LayoutProps) => {
+  const { fileStore, uiStore, layoutStore } = useStore();
 
   // Todo: Select by dragging a rectangle shape
   // Could maybe be accomplished with https://developer.mozilla.org/en-US/docs/Web/API/Intersection_Observer_API
@@ -92,12 +94,18 @@ const Layout = ({ contentRect }: LayoutProps) => {
         // When the activeElement GalleryItem goes out of view, focus will be handed over to the body element:
         // -> Gallery keyboard shortkeys stop working. So, force focus on Gallery container instead
         // But not when the TagEditor overlay is open: it will close onBlur
-        if (!uiStore.isFileTagsEditorOpen && !uiStore.isFileExtraPropertiesEditorOpen) {
+        if (
+          !layoutStore.isPanelOpen('file-tags-editor') &&
+          !layoutStore.isPanelOpen('file-extra-properties-editor')
+        ) {
           FocusManager.focusGallery();
         }
       } else if (e.key === 'ArrowRight' && index < fileStore.fileList.length - 1) {
         index += 1;
-        if (!uiStore.isFileTagsEditorOpen && !uiStore.isFileExtraPropertiesEditorOpen) {
+        if (
+          !layoutStore.isPanelOpen('file-tags-editor') &&
+          !layoutStore.isPanelOpen('file-extra-properties-editor')
+        ) {
           FocusManager.focusGallery();
         }
         // ctrl + space = jump to next single item, useful when using the file tag editor
@@ -143,8 +151,14 @@ const Layout = ({ contentRect }: LayoutProps) => {
     return null;
   }
 
-  const { overviewInspectorWidth, isOverviewInspectorOpen } = uiStore;
-  const contentWidth = contentRect.width - (isOverviewInspectorOpen ? overviewInspectorWidth : 0);
+  const { overviewInspectorWidth } = uiStore;
+  const isOverviewInspectorOpen = layoutStore.isPanelOpen('inspector');
+  const contentWidth = getContentWidth(
+    contentRect.width,
+    overviewInspectorWidth,
+    isOverviewInspectorOpen,
+    dockMode,
+  );
   const contentHeight = contentRect.height;
 
   let overviewElem: React.ReactNode = undefined;
@@ -173,7 +187,11 @@ const Layout = ({ contentRect }: LayoutProps) => {
       overviewElem = <>{'unknown view method'}</>;
   }
 
-  const overviewElemWithInspector = (
+  const overviewContainer = dockMode ? (
+    <div id="overview-inspector-splitter" className="split">
+      {overviewElem}
+    </div>
+  ) : (
     <Split
       id="overview-inspector-splitter"
       primary={<Inspector />}
@@ -188,8 +206,10 @@ const Layout = ({ contentRect }: LayoutProps) => {
 
   return (
     <>
-      {overviewElemWithInspector}
-      {delayedSlideMode && uiStore.firstFileInView && <SlideMode contentRect={contentRect} />}
+      {overviewContainer}
+      {delayedSlideMode && uiStore.firstFileInView && (
+        <SlideMode contentRect={contentRect} dockMode={dockMode} />
+      )}
     </>
   );
 };

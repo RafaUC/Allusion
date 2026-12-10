@@ -7,6 +7,10 @@ import { RendererMessenger } from 'src/ipc/renderer';
 import { Button, IconSet, Radio, RadioGroup, Toggle } from 'widgets';
 import { useStore } from '../../contexts/StoreContext';
 import { InheritedTagsVisibilityModeType } from 'src/frontend/stores/UiStore';
+import {
+  TOGGLEABLE_TOOLBAR_ITEM_IDS,
+  TOOLBAR_ITEM_LABELS,
+} from 'src/frontend/layout/toolbarLayout';
 import { Slider } from 'widgets/slider';
 
 const fullResThresholdOptions = [
@@ -54,11 +58,17 @@ const markdownZoomFactorOptions = [
 ];
 
 export const Appearance = observer(() => {
-  const { uiStore } = useStore();
+  const { uiStore, layoutStore } = useStore();
 
   const toggleFullScreen = (value: boolean) => {
     localStorage.setItem(WINDOW_STORAGE_KEY, JSON.stringify({ isFullScreen: value }));
     RendererMessenger.setFullScreen(value);
+  };
+
+  const resetLayoutAndToolbar = () => {
+    layoutStore.resetLayout();
+    layoutStore.resetToolbarOrder();
+    layoutStore.resetToolbarVisibility();
   };
 
   return (
@@ -111,49 +121,29 @@ export const Appearance = observer(() => {
         </RadioGroup>
       </div>
 
-      <h3>Toolbar Buttons</h3>
+      <h3>Layout</h3>
 
       <div className="vstack">
-        <Toggle
-          checked={uiStore.toolbarButtonsVisibility['fileTags']}
-          onChange={() => {
-            uiStore.toggleToolbarButtonVisibility('fileTags');
-          }}
-        >
-          Show File Tags Editor Button
-        </Toggle>
-        <Toggle
-          checked={uiStore.toolbarButtonsVisibility['extraProperties']}
-          onChange={() => {
-            uiStore.toggleToolbarButtonVisibility('extraProperties');
-          }}
-        >
-          Show File Extra Properties Editor Button
-        </Toggle>
-        <Toggle
-          checked={uiStore.toolbarButtonsVisibility['info']}
-          onChange={() => {
-            uiStore.toggleToolbarButtonVisibility('info');
-          }}
-        >
-          Show File Info Viewer Button
-        </Toggle>
-        <Toggle
-          checked={uiStore.toolbarButtonsVisibility['overviewInspector']}
-          onChange={() => {
-            uiStore.toggleToolbarButtonVisibility('overviewInspector');
-          }}
-        >
-          Show Inspector Button in Overview Mode
-        </Toggle>
-        <Toggle
-          checked={uiStore.toolbarButtonsVisibility['slideInspector']}
-          onChange={() => {
-            uiStore.toggleToolbarButtonVisibility('slideInspector');
-          }}
-        >
-          Show Inspector Button in Slide Mode
-        </Toggle>
+        <Button
+          icon={IconSet.RELOAD}
+          text="Reset layout and toolbar"
+          tooltip="Restore the default panel layout, panel visibility, toolbar order and toolbar items"
+          onClick={resetLayoutAndToolbar}
+        />
+      </div>
+
+      <h3>Toolbar Items</h3>
+
+      <div className="vstack">
+        {TOGGLEABLE_TOOLBAR_ITEM_IDS.map((id) => (
+          <Toggle
+            key={id}
+            checked={layoutStore.isToolbarItemVisible(id)}
+            onChange={() => layoutStore.toggleToolbarItemVisibility(id)}
+          >
+            {TOOLBAR_ITEM_LABELS[id]}
+          </Toggle>
+        ))}
       </div>
 
       <h3>Thumbnail</h3>

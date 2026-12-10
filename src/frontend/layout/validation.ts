@@ -93,6 +93,12 @@ function sanitizePanelState(value: unknown): Record<PanelId, PanelState> {
                   ? M
                   : never
                 : never,
+              ...(isPanelId(raw.lastPlacement.donorPanelId)
+                ? { donorPanelId: raw.lastPlacement.donorPanelId }
+                : {}),
+              ...(isNumber(raw.lastPlacement.share) && raw.lastPlacement.share > 0
+                ? { share: raw.lastPlacement.share }
+                : {}),
             }
           : undefined;
       result[id] = lastPlacement ? { open: raw.open, lastPlacement } : { open: raw.open };

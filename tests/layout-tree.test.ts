@@ -126,6 +126,52 @@ describe('layout tree (pure)', () => {
     expect(layout.panelState['file-tags-editor'].open).toBe(true);
   });
 
+  test('openPanel rebuilds the spot beside the donor when closing dissolved the split', () => {
+    let layout = createDefaultLayout();
+    layout = dockPanel(layout, 'tags', 'content', 'split-right', 5);
+    layout = closePanelInLayout(layout, 'tags');
+    // Closing the only sibling dissolved the two-pane split, so the recorded
+    // container id no longer exists when the panel is reopened.
+    expect(containsPanel(layout.root, 'tags')).toBe(false);
+
+    layout = openPanelInLayout(layout, 'tags', 6);
+    expect(containsPanel(layout.root, 'tags')).toBe(true);
+    expect(layout.panelState['tags'].open).toBe(true);
+
+    const contentPath = findPanelPath(layout.root, 'content');
+    const tagsPath = findPanelPath(layout.root, 'tags');
+    if (!contentPath || !tagsPath) {
+      throw new Error('expected content and tags in the tree');
+    }
+    // Rebuilt beside the donor, on the side and with the share it had.
+    expect(tagsPath.slice(0, -1)).toEqual(contentPath.slice(0, -1));
+    expect(tagsPath[tagsPath.length - 1]).toBe(contentPath[contentPath.length - 1] + 1);
+  });
+
+  test('openPanel follows the donor chain when the donor is gone too', () => {
+    let layout = createDefaultLayout();
+    layout = dockPanel(layout, 'tags', 'inspector', 'split-right', 5);
+    layout = closePanelInLayout(layout, 'tags');
+    layout = closePanelInLayout(layout, 'inspector');
+    expect(containsPanel(layout.root, 'tags')).toBe(false);
+    expect(containsPanel(layout.root, 'inspector')).toBe(false);
+
+    layout = openPanelInLayout(layout, 'tags', 6);
+    expect(containsPanel(layout.root, 'tags')).toBe(true);
+
+    // The recorded donor (inspector) is gone as well: the fallback uses the
+    // inspector's own last placement, which still points at a live container.
+    const tagsPath = findPanelPath(layout.root, 'tags');
+    const fileTagsPath = findPanelPath(layout.root, 'file-tags-editor');
+    if (!tagsPath || !fileTagsPath) {
+      throw new Error('expected tags and file-tags-editor in the tree');
+    }
+    expect(tagsPath.slice(0, -1)).toEqual(fileTagsPath.slice(0, -1));
+    expect(tagsPath[tagsPath.length - 1]).toBeLessThan(
+      fileTagsPath[fileTagsPath.length - 1] as number,
+    );
+  });
+
   test('movePanelToTabGroup inserts at an explicit slot (cross-group)', () => {
     let layout = createDefaultLayout();
     layout = dockPanel(layout, 'tags', 'locations', 'tab', 42);
