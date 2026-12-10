@@ -5,11 +5,14 @@
  * mutated. The implementation lives in focused sibling modules; this barrel
  * keeps the historical `layout/tree` import path stable.
  */
-export * from './primitives';
 export * from './panelState';
 export * from './normalize';
 export * from './collapse';
 export * from './presence';
 export * from './operations';
 export * from './format';
+export * from './nodes';
+export * from './nodeNormalize';
+export * from './traversal';
+export * from './nodeMutations';
 export type { LayoutIssue, OperationResult } from '../types';

@@ -4,7 +4,7 @@
  * Pure module: no React, no MobX, no DOM.
  */
 import type { DockNode, LayoutModel } from '../types';
-import { isTabGroup } from './primitives';
+import { isTabGroup } from './nodes';
 
 /**
  * Summary of a dock layout tree.

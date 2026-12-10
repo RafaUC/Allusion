@@ -168,7 +168,6 @@ export interface LayoutIssue {
 export interface OperationResult {
   layout: LayoutModel;
   issues: LayoutIssue[];
-  changed: boolean;
 }
 
 /** Persisted payload wrapper stored in localStorage. */

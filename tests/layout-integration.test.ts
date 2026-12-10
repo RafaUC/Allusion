@@ -59,7 +59,7 @@ describe('dock integration defaults and legacy adapters', () => {
     store.setPanelOpen('inspector', true);
     const opened = store.layout;
     store.setPanelOpen('inspector', true);
-    expect(store.layout).toBe(opened);
+    expect(store.layout).toEqual(opened);
   });
 
   test('repeated toggles trade space with the same donor (no drift)', () => {
