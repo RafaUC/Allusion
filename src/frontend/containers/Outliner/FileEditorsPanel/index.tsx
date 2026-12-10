@@ -58,16 +58,12 @@ const FileEditorsPanel = observer(({ className }: Partial<MultiSplitPaneProps>) 
       };
     }
     if (layoutStore.isPanelOpen('file-info')) {
+      const file = uiStore.focusedFile;
       return {
         type: 'exif',
         isOpen: true,
         title: 'File Info',
-        content:
-          uiStore.firstFileInView !== undefined ? (
-            <ExifViewer file={uiStore.firstSelectedFile ?? uiStore.firstFileInView} />
-          ) : (
-            <></>
-          ),
+        content: file ? <ExifViewer file={file} /> : <></>,
         onBlur: layoutStore.closeFileExifEditor,
         ignoreOnBlur: (e) => {
           void e;

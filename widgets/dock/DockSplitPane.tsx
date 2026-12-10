@@ -1,10 +1,12 @@
 import React, { useCallback } from 'react';
-import type { DockNode, DockSplitNode } from '../../src/frontend/layout/types';
 import { DockResizeHandle } from './DockResizeHandle';
+import type { DockAxis, DockNode } from './types';
 
 interface DockSplitPaneProps {
   node: DockNode;
-  axis: DockSplitNode['axis'];
+  /** Collapsed flag of this pane, resolved by the consumer's node view. */
+  collapsed: boolean;
+  axis: DockAxis;
   /**
    * Share of the space left after collapsed siblings, normalized to 1 across
    * the rendered panes (see `DockSplit`). Flexbox only distributes a fraction of
@@ -23,17 +25,18 @@ interface DockSplitPaneProps {
   onResizePane: (index: number, deltaPx: number) => void;
   onResizePaneStart: (index: number) => void;
   onResizePaneEnd: (index: number) => void;
-  /** Renders the pane's own subtree; supplied by the router to avoid a cycle. */
+  /** Renders the pane's own subtree; supplied by the consumer to avoid a cycle. */
   renderNode: (node: DockNode) => React.ReactNode;
 }
 
 /**
- * One pane of a split. Renders its subtree through the router callback and
- * inserts a resize handle before the next sibling.
+ * One pane of a split. Renders its subtree through the consumer's node renderer
+ * and inserts a resize handle before the next sibling.
  */
 export const DockSplitPane = React.memo(
   ({
     node,
+    collapsed,
     axis,
     grow,
     index,
@@ -50,12 +53,11 @@ export const DockSplitPane = React.memo(
     // over a zero basis so the space freed by a collapsed sibling is reclaimed.
     // A collapsed pane publishes its split-overlay slot count instead so the
     // rail width rule can reserve room for the overlays at its corner.
-    const isCollapsed = !!node.collapsed;
-    const style = isCollapsed
+    const style = collapsed
       ? ({ '--dock-header-split-slots': headerSplitSlots } as React.CSSProperties)
       : ({ '--dock-pane-grow': grow } as React.CSSProperties);
 
-    const paneClassName = ['dock-split__pane', isCollapsed ? 'dock-split__pane--collapsed' : '']
+    const paneClassName = ['dock-split__pane', collapsed ? 'dock-split__pane--collapsed' : '']
       .filter(Boolean)
       .join(' ');
 

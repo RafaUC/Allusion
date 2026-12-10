@@ -1,0 +1,80 @@
+/**
+ * Persisted, JSON-safe layout DTOs.
+ *
+ * Layout has no database table, but it still crosses the persistence boundary,
+ * so it follows the same DTO convention as the other features: plain JSON-safe
+ * shapes declared in `src/api/`.
+ *
+ * Panel/toolbar ids and the generic node/bounds shapes are imported type-only
+ * from their presentation modules, so the runtime dependency stays one-way.
+ */
+import type { PanelId } from '../frontend/containers/AppLayout/panelIds';
+import type {
+  ToolbarItemId,
+  ToolbarItemVisibility,
+} from '../frontend/containers/AppToolbar/toolbarLayout';
+import type { DockDropMode, DockNode, FloatingPanelBounds } from '../../widgets/dock/types';
+
+/** Where a panel was last placed, used to restore it when reopened. */
+export type LastPlacement = {
+  /** Id of the container the panel lived in (tab group id or split id). */
+  containerId: string;
+  /** Index within the container (tab index or split child index). */
+  index: number;
+  /** How the panel was placed relative to the container/anchor. */
+  mode: DockDropMode | 'replace';
+  /**
+   * Panel that lent the space this panel occupies. Closing the panel hands its
+   * share back to this panel so repeated open/close cycles do not drift.
+   */
+  donorPanelId?: PanelId;
+  /**
+   * Share of the parent split the panel's leaf occupied when it was closed.
+   * Reopening takes that same share back from the donor.
+   */
+  share?: number;
+};
+
+/** Per-panel presence/restore state. Kept outside the tree so closed panels retain placement. */
+export type PanelState = {
+  open: boolean;
+  lastPlacement?: LastPlacement;
+};
+
+/** A floating panel record. `content` is never allowed here. */
+export type FloatingPanelState = {
+  id: string;
+  panelIds: PanelId[];
+  activePanelId: PanelId;
+  bounds: FloatingPanelBounds;
+  /** Native float window id when using the native path; absent for DOM fallback. */
+  windowId?: string;
+  zIndex: number;
+};
+
+/** Persisted layout graph and per-panel presence state. */
+export type LayoutDTO = {
+  /** Main-window dock tree. Must always contain the base `content` panel. */
+  root: DockNode<PanelId>;
+  floatingPanels: FloatingPanelState[];
+  /** Presence/restore state for every registered panel. */
+  panelState: Record<PanelId, PanelState>;
+  /** Panel that most recently received logical focus (may be closed on restore). */
+  focusedPanelId?: PanelId;
+};
+
+/** Persisted payload wrapper stored in localStorage. */
+export type LayoutPersistencePayload = {
+  layout: LayoutDTO;
+  /** Left-to-right order of the main toolbar items. */
+  toolbarOrder: ToolbarItemId[];
+  /** Which main toolbar items are visible (the More menu always is). */
+  toolbarItemVisibility: ToolbarItemVisibility;
+};
+
+/** Result of parsing a stored payload (or a bare layout). */
+export type LayoutParseResult = {
+  layout: LayoutDTO;
+  /** True when the input was missing/invalid and defaults were used. */
+  usedFallback: boolean;
+};

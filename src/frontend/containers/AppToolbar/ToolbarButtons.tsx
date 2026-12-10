@@ -2,10 +2,9 @@ import { observer } from 'mobx-react-lite';
 import React from 'react';
 import { useStore } from 'src/frontend/contexts/StoreContext';
 import { INTERACTION_PATH_ATTRIBUTE_NAME } from 'src/frontend/hooks/useScopeInteraction';
-import type { PanelId } from 'src/frontend/layout/panelIds';
-import { PANEL_METADATA } from 'src/frontend/layout/panelMetadata';
 import { IconSet } from 'widgets/icons';
 import { ToolbarButton } from 'widgets/toolbar';
+import { PANEL_METADATA, PanelId } from '../AppLayout/panelIds';
 
 export const FileTagEditorButton = observer(() => {
   const { layoutStore } = useStore();

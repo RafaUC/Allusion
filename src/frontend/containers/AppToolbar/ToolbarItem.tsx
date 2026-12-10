@@ -2,7 +2,7 @@ import React from 'react';
 import { IconSet } from 'widgets';
 import { cx } from 'widgets/utility';
 
-import type { ToolbarItemId } from '../../layout/toolbarLayout';
+import type { ToolbarItemId } from './toolbarLayout';
 
 export interface ToolbarItemProps {
   id: ToolbarItemId;

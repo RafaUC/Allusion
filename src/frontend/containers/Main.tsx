@@ -8,7 +8,7 @@ import { DnDAttribute, TagDnDProvider } from '../contexts/TagDnDContext';
 import { useAction } from '../hooks/mobx';
 import { comboMatches, getKeyCombo, parseKeyCombo } from '../hotkeyParser';
 import AppToolbar from './AppToolbar';
-import DockWorkspace from './DockWorkspace';
+import AppLayout from './AppLayout';
 
 const Main = () => {
   const { uiStore } = useStore();
@@ -65,7 +65,7 @@ const Main = () => {
             <AppToolbar />
           </div>
           <div id="dock-workspace" className="dock-workspace" onKeyDown={handleShortcuts}>
-            <DockWorkspace />
+            <AppLayout />
           </div>
         </div>
       </TagDnDProvider>

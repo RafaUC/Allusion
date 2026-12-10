@@ -5,8 +5,7 @@
  * slots so their controls stay beside the leaf's own actions. Pure tree math;
  * no React, no DOM.
  */
-import type React from 'react';
-import type { DockCollapseHandle, DockNode } from '../../src/frontend/layout/types';
+import type { DockCollapseHandle, DockNode } from './types';
 
 /** Header slot assigned to a split's collapse control. */
 export interface DockSplitSlot {
@@ -63,9 +62,4 @@ export function getSplitCornerSlots(
     slotsByLeaf.set(leafKey, ordered.length);
   });
   return { slotBySplit, slotsByLeaf };
-}
-
-/** CSS custom properties reserving header slots in a leaf's action row. */
-export function headerSlotStyle(slots: number): React.CSSProperties {
-  return { '--dock-header-split-slots': slots } as React.CSSProperties;
 }

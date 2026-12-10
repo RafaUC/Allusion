@@ -1,4 +1,4 @@
-import { action, computed, makeObservable, observable } from 'mobx';
+import { action, computed, makeObservable, observable, toJS } from 'mobx';
 
 import {
   ClientDockNode,
@@ -7,8 +7,14 @@ import {
   isClientDockSplit,
   isClientDockTabGroup,
 } from '../entities/DockNode';
-import { MIN_SPLIT_RATIO, splitSpecForMode } from '../layout/geometry';
-import { createInitialLayout, parsePersistedLayout } from '../layout/migration';
+import type {
+  FloatingPanelState,
+  LastPlacement,
+  LayoutDTO,
+  LayoutPersistencePayload,
+  PanelState,
+} from '../../api/layout';
+import { MIN_SPLIT_RATIO, splitSpecForMode } from '../../../widgets/dock/geometry';
 import {
   BASE_PANEL_ID,
   canPanelFloat,
@@ -16,7 +22,7 @@ import {
   isPanelId,
   PanelIds,
   type PanelId,
-} from '../layout/panelIds';
+} from '../containers/AppLayout/panelIds';
 import {
   createDefaultToolbarVisibility,
   DEFAULT_TOOLBAR_ORDER,
@@ -25,8 +31,7 @@ import {
   type ToggleableToolbarItemId,
   type ToolbarItemId,
   type ToolbarItemVisibility,
-} from '../layout/toolbarLayout';
-import { OUTLINER_SPLIT_ID } from '../layout/tree';
+} from '../containers/AppToolbar/toolbarLayout';
 import type {
   DockAnchorTarget,
   DockAxis,
@@ -34,14 +39,15 @@ import type {
   DockDragSession,
   DockDropMode,
   DockNode,
-  FloatingPanelState,
-  LastPlacement,
-  LayoutModel,
-  LayoutPersistencePayload,
-  PanelState,
-} from '../layout/types';
-import { LAYOUT_SCHEMA_VERSION } from '../layout/types';
+} from '../containers/AppLayout/types';
 import type RootStore from './RootStore';
+import { parsePersistedLayout } from '../containers/AppLayout/layoutUtils';
+import {
+  createDefaultLayout,
+  defaultPanelState,
+  getLeafNodeId,
+  OUTLINER_SPLIT_ID,
+} from '../containers/AppLayout/defaultLayout';
 
 export const LAYOUT_STORAGE_KEY = 'layout';
 const LOG_SCOPE = '[LayoutStore]';
@@ -61,6 +67,18 @@ const ASSERT_LAYOUT_INTEGRITY: boolean = process.env.NODE_ENV !== 'production';
 
 /** Default ratio used when docking a panel/group to an outer layout edge. */
 const LAYOUT_EDGE_SIZE = 0.25;
+
+/**
+ * Panels that the pre-dock app kept hidden until the user asked for them. The
+ * initial layout starts from the full default arrangement and closes these so
+ * their placement is recorded for reopening.
+ */
+const INITIALLY_CLOSED_PANELS: readonly PanelId[] = [
+  'inspector',
+  'file-tags-editor',
+  'file-extra-properties-editor',
+  'file-info',
+];
 
 /** Insertion mode that places a leaf at `index` in a split with `axis`. */
 function splitModeForPosition(axis: DockAxis, index: number, count: number): DockDropMode {
@@ -123,7 +141,7 @@ export default class LayoutStore {
   constructor(rootStore: RootStore) {
     this.rootStore = rootStore;
     makeObservable(this);
-    this._installLayoutDTO(createInitialLayout());
+    this._installInitialLayout();
   }
 
   // ---------------------------------------------------------------------------
@@ -171,43 +189,23 @@ export default class LayoutStore {
   // Derived state
   // ---------------------------------------------------------------------------
 
-  @computed get root(): ClientDockNode {
+  @computed get root(): ClientDockSplit | ClientDockTabGroup {
     const root = this._root;
     if (!root) {
       throw new Error('LayoutStore root is not initialized');
     }
+    if (!isClientDockSplit(root) && !isClientDockTabGroup(root)) {
+      throw new Error('LayoutStore root is not a concrete dock node');
+    }
     return root;
   }
 
-  /**
-   * JSON-safe snapshot of the graph in the persisted v1 shape. Kept as a
-   * computed so consumers that still read `layoutStore.layout` stay reactive
-   * and only pay for serialization when the layout actually changes.
-   */
-  @computed get layout(): LayoutModel {
-    const root = this._root;
-    const panelState = {} as Record<PanelId, PanelState>;
-    for (const id of PanelIds) {
-      const state = this.panelStateRegistry.get(id) ?? { open: id === BASE_PANEL_ID };
-      panelState[id] = state.lastPlacement
-        ? { open: state.open, lastPlacement: { ...state.lastPlacement } }
-        : { open: state.open };
-    }
+  /** Serializes the graph in the persisted shape (not a reactive snapshot). */
+  private _serializeLayout(): LayoutDTO {
     return {
-      version: LAYOUT_SCHEMA_VERSION,
-      root: root
-        ? root.serialize()
-        : {
-            kind: 'tab-group',
-            id: `leaf-${BASE_PANEL_ID}`,
-            tabs: [BASE_PANEL_ID],
-            activeTabId: BASE_PANEL_ID,
-          },
-      floatingPanels: this.floatingPanelList.map((float) => ({
-        ...float,
-        panelIds: float.panelIds.slice(),
-      })),
-      panelState,
+      root: this._serializeRoot(),
+      floatingPanels: toJS(this.floatingPanelList),
+      panelState: Object.fromEntries(toJS(this.panelStateRegistry)) as Record<PanelId, PanelState>,
       focusedPanelId: this._focusedPanelId,
     };
   }
@@ -221,8 +219,8 @@ export default class LayoutStore {
   // Public mutation API (kept in sync with the former pure operations)
   // ---------------------------------------------------------------------------
 
-  @action.bound setLayout(layout: LayoutModel): void {
-    this._installLayoutDTO(parsePersistedLayout({ version: LAYOUT_SCHEMA_VERSION, layout }).layout);
+  @action.bound setLayout(layout: LayoutDTO): void {
+    this._installLayoutDTO(parsePersistedLayout({ layout }).layout);
   }
 
   @action.bound dockPanel(panelId: PanelId, targetPanelId: PanelId, mode: DockDropMode): void {
@@ -474,7 +472,7 @@ export default class LayoutStore {
   }
 
   @action.bound resetLayout(): void {
-    this._installLayoutDTO(createInitialLayout());
+    this._installInitialLayout();
     this._activeDragSession = null;
     this._hoveredAnchor = null;
   }
@@ -694,41 +692,27 @@ export default class LayoutStore {
 
   @action.bound recoverPersistentPreferences(): void {
     const raw = localStorage.getItem(LAYOUT_STORAGE_KEY);
-    if (!raw) {
-      // No saved layout: start from defaults. Legacy UiStore layout fields are
-      // intentionally not migrated.
-      this._installLayoutDTO(createInitialLayout());
-      this.toolbarOrderList.replace([...DEFAULT_TOOLBAR_ORDER]);
-      this._toolbarItemVisibility = createDefaultToolbarVisibility();
-      return;
+    if (raw) {
+      try {
+        const prefs = JSON.parse(raw) as Partial<LayoutPersistencePayload> | null;
+        this._installLayoutDTO(parsePersistedLayout(prefs).layout);
+        this.setToolbarOrder(sanitizeToolbarOrder(prefs?.toolbarOrder));
+        this._toolbarItemVisibility = sanitizeToolbarVisibility(prefs?.toolbarItemVisibility);
+        return;
+      } catch (e) {
+        console.error('Cannot parse layout preferences, falling back to defaults', e);
+      }
     }
-    try {
-      const parsed = JSON.parse(raw) as unknown;
-      this._installLayoutDTO(parsePersistedLayout(parsed).layout);
-      this.toolbarOrderList.replace(
-        sanitizeToolbarOrder(
-          parsed && typeof parsed === 'object' && 'toolbarOrder' in parsed
-            ? (parsed as { toolbarOrder: unknown }).toolbarOrder
-            : undefined,
-        ),
-      );
-      this._toolbarItemVisibility = sanitizeToolbarVisibility(
-        parsed && typeof parsed === 'object' && 'toolbarItemVisibility' in parsed
-          ? (parsed as { toolbarItemVisibility: unknown }).toolbarItemVisibility
-          : undefined,
-      );
-    } catch (e) {
-      console.error('Cannot parse layout preferences, falling back to default', e);
-      this._installLayoutDTO(createInitialLayout());
-      this.toolbarOrderList.replace([...DEFAULT_TOOLBAR_ORDER]);
-      this._toolbarItemVisibility = createDefaultToolbarVisibility();
-    }
+    // No saved layout (or an unreadable one): start from the default arrangement.
+    // Legacy UiStore layout fields are intentionally not migrated.
+    this.resetLayout();
+    this.resetToolbarOrder();
+    this.resetToolbarVisibility();
   }
 
   getPersistentPreferences(): LayoutPersistencePayload {
     return {
-      version: LAYOUT_SCHEMA_VERSION,
-      layout: this.layout,
+      layout: this._serializeLayout(),
       toolbarOrder: this.toolbarOrderList.slice(),
       toolbarItemVisibility: { ...this._toolbarItemVisibility },
     };
@@ -740,7 +724,7 @@ export default class LayoutStore {
 
   @action.bound startDragSession(session: DockDragSession): void {
     if (DEBUG_LAYOUT) {
-      console.debug(`${LOG_SCOPE} drag:start`, { session, layout: this.layout });
+      console.debug(`${LOG_SCOPE} drag:start`, { session, layout: this._serializeLayout() });
     }
     this._activeDragSession = session;
   }
@@ -751,7 +735,7 @@ export default class LayoutStore {
 
   @action.bound clearDragSession(): void {
     if (DEBUG_LAYOUT) {
-      console.debug(`${LOG_SCOPE} drag:clear`, { layout: this.layout });
+      console.debug(`${LOG_SCOPE} drag:clear`, { layout: this._serializeLayout() });
     }
     this._activeDragSession = null;
     this._hoveredAnchor = null;
@@ -761,8 +745,34 @@ export default class LayoutStore {
   // Graph ↔ DTO conversion (store-private; no standalone codec module)
   // ---------------------------------------------------------------------------
 
+  /** Serializes the live root, or a lone content leaf when the graph is empty. */
+  private _serializeRoot(): DockNode {
+    const root = this._root;
+    if (root) {
+      return root.serialize();
+    }
+    return {
+      kind: 'tab-group',
+      id: `leaf-${BASE_PANEL_ID}`,
+      tabs: [BASE_PANEL_ID],
+      activeTabId: BASE_PANEL_ID,
+    };
+  }
+
+  /**
+   * Installs the production default: the full layout with the legacy hidden
+   * panels closed through the store's own close path, so their placement is
+   * recorded exactly like a user-driven close.
+   */
+  private _installInitialLayout(): void {
+    this._installLayoutDTO(createDefaultLayout());
+    for (const panelId of INITIALLY_CLOSED_PANELS) {
+      this.closePanel(panelId);
+    }
+  }
+
   @action
-  private _installLayoutDTO(dto: LayoutModel): void {
+  private _installLayoutDTO(dto: LayoutDTO): void {
     for (const node of this.nodeRegistry.values()) {
       node.dispose();
     }
@@ -779,7 +789,7 @@ export default class LayoutStore {
               open: state.open,
               ...(state.lastPlacement ? { lastPlacement: { ...state.lastPlacement } } : {}),
             }
-          : { open: id === BASE_PANEL_ID },
+          : defaultPanelState(id),
       );
     }
     this.floatingPanelList.replace(
@@ -852,9 +862,23 @@ export default class LayoutStore {
     return isClientDockTabGroup(node) ? node : undefined;
   }
 
+  /**
+   * Tab group that currently holds `panelId`.
+   *
+   * `panelState.lastPlacement.containerId` is only refreshed on open/close, so it
+   * can lag behind for a panel that was dragged while open. It is therefore used
+   * as a validated fast path: only when the recorded container still exists and
+   * still contains the panel. Otherwise the tree is walked.
+   */
   private _findOwningTabGroup(
     panelId: PanelId,
   ): { group: ClientDockTabGroup; index: number } | undefined {
+    const containerId = this.panelStateRegistry.get(panelId)?.lastPlacement?.containerId;
+    const hinted = containerId ? this._findTabGroupById(containerId) : undefined;
+    const hintedIndex = hinted?.tabs.indexOf(panelId) ?? -1;
+    if (hinted && hintedIndex >= 0) {
+      return { group: hinted, index: hintedIndex };
+    }
     for (const node of this._walkNodes(this.root)) {
       if (isClientDockTabGroup(node)) {
         const index = node.tabs.indexOf(panelId);
@@ -903,7 +927,10 @@ export default class LayoutStore {
   // ---------------------------------------------------------------------------
 
   private _createLeaf(panelId: PanelId, collapsed = false): ClientDockTabGroup {
-    const id = `leaf-${panelId}`;
+    // The deterministic id is also the reuse key: a leaf for this panel may
+    // already exist (default layout or a previous open), and callers expect the
+    // registered instance back instead of a duplicate.
+    const id = getLeafNodeId(panelId);
     const existing = this.nodeRegistry.get(id);
     if (isClientDockTabGroup(existing)) {
       return existing;
@@ -1229,7 +1256,10 @@ export default class LayoutStore {
 
   private _applyGraph(reason: string, meta?: Record<string, unknown>): void {
     if (DEBUG_LAYOUT) {
-      console.debug(`${LOG_SCOPE} layout:${reason}`, { ...(meta ?? {}), layout: this.layout });
+      console.debug(`${LOG_SCOPE} layout:${reason}`, {
+        ...(meta ?? {}),
+        layout: this._serializeLayout(),
+      });
     }
     this._normalizeGraph();
     if (ASSERT_LAYOUT_INTEGRITY) {
@@ -1379,7 +1409,7 @@ export default class LayoutStore {
       float.panelIds.forEach((id) => present.add(id));
     }
     for (const id of PanelIds) {
-      const previous = this.panelStateRegistry.get(id) ?? { open: id === BASE_PANEL_ID };
+      const previous = this.panelStateRegistry.get(id) ?? defaultPanelState(id);
       this.panelStateRegistry.set(id, {
         ...previous,
         open: id === BASE_PANEL_ID ? true : present.has(id),
