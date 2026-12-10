@@ -36,6 +36,14 @@ const renderPanel = ({ panelId }: DockPanelRenderProps) => {
   return <Panel />;
 };
 
+/*
+ * The main application layout component that integrates the dock system.
+ * It observes the layout store and renders all the panels of the application.
+ *
+ * To continue to navigate from here to the app's panels or content,
+ * go to the `PANEL_REGISTRY` in `panelRegistry.tsx` where each panel component
+ * is registered and mapped to its corresponding `PanelId`.
+ */
 const AppLayout = observer(() => {
   const { layoutStore } = useStore();
   const controller = useMemo(() => createDockController(layoutStore), [layoutStore]);

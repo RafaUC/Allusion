@@ -188,7 +188,7 @@ const Layout = ({ contentRect, dockMode = false }: LayoutProps) => {
   }
 
   const overviewContainer = dockMode ? (
-    <div id="overview-inspector-splitter" className="split">
+    <div id="overview-inspector-splitter" className="split dock-content-splitter">
       {overviewElem}
     </div>
   ) : (
