@@ -39,7 +39,10 @@ const SecondaryCommands = observer(
                 <MenuCheckboxItem
                   key={id}
                   checked={layoutStore.isToolbarItemVisible(id)}
-                  onClick={() => layoutStore.toggleToolbarItemVisibility(id)}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    layoutStore.toggleToolbarItemVisibility(id);
+                  }}
                   text={TOOLBAR_ITEM_LABELS[id]}
                 />
               ))}

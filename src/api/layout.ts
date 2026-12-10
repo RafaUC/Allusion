@@ -10,7 +10,7 @@
  */
 import type { PanelId } from '../frontend/containers/AppLayout/panelIds';
 import type {
-  ToolbarItemId,
+  ToolbarOrderItemId,
   ToolbarItemVisibility,
 } from '../frontend/containers/AppToolbar/toolbarLayout';
 import type { DockDropMode, DockNode, FloatingPanelBounds } from '../../widgets/dock/types';
@@ -67,7 +67,7 @@ export type LayoutDTO = {
 export type LayoutPersistencePayload = {
   layout: LayoutDTO;
   /** Left-to-right order of the main toolbar items. */
-  toolbarOrder: ToolbarItemId[];
+  toolbarOrder: ToolbarOrderItemId[];
   /** Which main toolbar items are visible (the More menu always is). */
   toolbarItemVisibility: ToolbarItemVisibility;
 };

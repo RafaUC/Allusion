@@ -104,7 +104,11 @@ export const MenuSubItem = ({
       setIsOpen(false);
       // Returns focus to the anchor element.
       (e.currentTarget.firstElementChild as HTMLElement).focus();
-    } else if (!disabled && (e.key === 'ArrowRight' || e.key === 'Enter')) {
+    } else if (
+      !disabled &&
+      e.target === e.currentTarget.firstElementChild &&
+      (e.key === 'ArrowRight' || e.key === 'Enter')
+    ) {
       // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
       const first: HTMLElement | null =
         e.currentTarget.lastElementChild!.querySelector('[role^="menuitem"]');
@@ -205,14 +209,17 @@ function handleFocus(event: React.FocusEvent) {
     previous.tabIndex = -1;
   }
   liTarget.tabIndex = 0;
-  // target.focus({ preventScroll: true }); // CHROME BUG: Option is ignored, probably fixed in Electron 9.
-  liTarget.focus();
+  liTarget.focus({ preventScroll: true });
 }
 
 function handleMenuKeyDown(event: React.KeyboardEvent) {
-  if (event.key === 'Enter') {
+  if (
+    event.key === 'Enter' ||
+    (event.key === ' ' && (event.target as HTMLElement).matches('[role="menuitemcheckbox"]'))
+  ) {
     if ((event.target as HTMLElement).matches('[role^="menuitem"]')) {
       event.stopPropagation();
+      event.preventDefault();
       requestAnimationFrame(() =>
         requestAnimationFrame(() => (event.target as HTMLElement).click()),
       );
