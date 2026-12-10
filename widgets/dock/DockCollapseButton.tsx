@@ -1,5 +1,5 @@
 import React, { useCallback } from 'react';
-import type { DockCollapseHandle } from '../../src/frontend/layout/types';
+import type { DockCollapseHandle } from './types';
 import { useDockRenderContext } from './DockRoot';
 import { DockCollapseIcon } from './DockCollapseIcon';
 

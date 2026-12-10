@@ -5,11 +5,7 @@ import { DockHeaderActions } from './DockHeaderActions';
 import { DockSplitPane } from './DockSplitPane';
 import { useObservedSync } from './useObservedSync';
 import { cx } from 'widgets/utility';
-import {
-  MIN_SPLIT_RATIO,
-  normalizePaneGrow,
-  normalizeSizes,
-} from '../../src/frontend/layout/geometry';
+import { MIN_SPLIT_RATIO, normalizePaneGrow, normalizeSizes } from './geometry';
 
 // Mirrors the dock header metrics in dock.scss (`--dock-action-size`,
 // `--dock-action-gap`, `--dock-header-padding`).

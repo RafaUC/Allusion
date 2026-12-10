@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
-import type { AnchorCandidate } from '../../src/frontend/layout/anchors';
+import type { AnchorCandidate } from './anchors';
 
 export interface ObservedSyncOptions {
   /** Also re-run the sync when the first target scrolls. */
@@ -59,11 +59,11 @@ export function useObservedSync(
  * the candidate, resizes/window resizes/scrolls re-publish it, and teardown
  * unregisters it.
  */
-export function useDockAnchorCandidate(
+export function useDockAnchorCandidate<P extends string = string>(
   key: string,
   sync: () => void,
   getTargets: () => readonly (Element | null | undefined)[],
-  registerCandidate: (candidateKey: string, candidate: AnchorCandidate | null) => void,
+  registerCandidate: (candidateKey: string, candidate: AnchorCandidate<P> | null) => void,
   options: { scroll?: boolean } = {},
 ): void {
   const { scroll = false } = options;

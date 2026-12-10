@@ -1,6 +1,6 @@
 import React, { useCallback } from 'react';
 import type { DockNode } from '../../src/frontend/layout/types';
-import { getFirstLeaf } from '../../src/frontend/layout/tree';
+import { getFirstLeaf } from './treeQueries';
 import { useDockRenderContext } from './DockRoot';
 import { DockTabGroup } from './DockTabGroup';
 import { DockSplit } from './DockSplit';

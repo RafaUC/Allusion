@@ -1,6 +1,6 @@
 import React from 'react';
 import { IconSet } from 'widgets/icons';
-import type { DockCollapseDirection, DockCollapseHandle } from '../../src/frontend/layout/types';
+import type { DockCollapseDirection, DockCollapseHandle } from './types';
 
 const ROTATION: Record<DockCollapseDirection, number> = {
   right: 0,

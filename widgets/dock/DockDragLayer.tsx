@@ -1,6 +1,6 @@
 import React from 'react';
-import { LAYOUT_ROOT_CONTAINER_ID, type AnchorHit } from '../../src/frontend/layout/anchors';
-import { splitSpecForMode } from '../../src/frontend/layout/geometry';
+import { LAYOUT_ROOT_CONTAINER_ID, type AnchorHit } from './anchors';
+import { splitSpecForMode } from './geometry';
 
 interface DockDragLayerProps {
   anchor: AnchorHit | null;

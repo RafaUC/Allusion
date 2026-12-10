@@ -10,6 +10,8 @@ import type { DockNode, DockTabGroupNode } from '../types';
 import { isSplit, isTabGroup } from './nodes';
 import { normalizeSplit } from './nodeNormalize';
 
+export { getFirstLeaf, getFirstLeafLabel } from '../../../../widgets/dock/treeQueries';
+
 /** Depth-first, pre-order iteration over every node of the tree. */
 export function* walkTree(node: DockNode): Generator<DockNode> {
   yield node;
@@ -57,19 +59,6 @@ export function mapTree(
 // ---------------------------------------------------------------------------
 
 /** First leaf of a subtree, matching the collapse handle key. */
-export function getFirstLeaf(node: DockNode): DockTabGroupNode | null {
-  if (isTabGroup(node)) {
-    return node;
-  }
-  for (const child of node.children) {
-    const leaf = getFirstLeaf(child);
-    if (leaf) {
-      return leaf;
-    }
-  }
-  return null;
-}
-
 export function getPanelIdsFromNode(node: DockNode): PanelId[] {
   return collectPanelIds(node);
 }
@@ -167,15 +156,6 @@ export function getNodeAtPath(node: DockNode, path: number[]): DockNode | undefi
     current = current.children[index];
   }
   return current;
-}
-
-/** Display label for a collapsed node: the first leaf's active tab. */
-export function getFirstLeafLabel(node: DockNode): string {
-  const leaf = getFirstLeaf(node);
-  if (!leaf) {
-    return '';
-  }
-  return leaf.tabs.includes(leaf.activeTabId) ? leaf.activeTabId : leaf.tabs[0] ?? '';
 }
 
 /** Target for operations that cannot resolve a real target panel. */

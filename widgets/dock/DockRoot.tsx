@@ -24,7 +24,7 @@ import {
   type AnchorCandidate,
   type AnchorHit,
 } from '../../src/frontend/layout/anchors';
-import { getFloatingBounds } from '../../src/frontend/layout/geometry';
+import { getFloatingBounds } from './geometry';
 import { DockContainer } from './DockContainer';
 import { DockDragLayer } from './DockDragLayer';
 import { useDockAnchorCandidate } from './useObservedSync';

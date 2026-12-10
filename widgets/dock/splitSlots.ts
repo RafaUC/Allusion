@@ -6,7 +6,7 @@
  * no React, no DOM.
  */
 import type React from 'react';
-import type { DockCollapseHandle, DockNode } from '../../src/frontend/layout/types';
+import type { DockCollapseHandle, DockNode } from './types';
 
 /** Header slot assigned to a split's collapse control. */
 export interface DockSplitSlot {

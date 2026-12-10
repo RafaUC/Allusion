@@ -1,84 +1,46 @@
 /**
- * Versioned, JSON-safe layout model for the dock framework.
+ * Versioned, JSON-safe layout model for the app.
  *
- * This module is pure data/types only: no React, no MobX, no DOM. The tree is
- * normalized and operated on by pure functions in `tree.ts`/`validation.ts`.
+ * Presentation-generic node and gesture types live in `widgets/dock/types`;
+ * this module specializes them to `PanelId`, adds the app persistence payload,
+ * and keeps the existing import path stable.
  *
  * Sizes are normalized ratios (0..1) so layouts survive window resizes without
  * persisting pixel values.
  */
 import type { PanelId } from './panelIds';
+import type {
+  DockAnchorTarget as GenericDockAnchorTarget,
+  DockAxis,
+  DockCollapseDirection,
+  DockCollapseHandle,
+  DockCollapseTarget,
+  DockDragSession as GenericDockDragSession,
+  DockDropMode,
+  DockNodeKind,
+  DockSplitNode as GenericDockSplitNode,
+  DockTabGroupNode as GenericDockTabGroupNode,
+  FloatingPanelBounds,
+} from '../../../widgets/dock/types';
 import type { ToolbarItemId, ToolbarItemVisibility } from './toolbarLayout';
 
 export const LAYOUT_SCHEMA_VERSION = 1 as const;
 
-export type DockAxis = 'horizontal' | 'vertical';
+export type {
+  DockAxis,
+  DockCollapseDirection,
+  DockCollapseHandle,
+  DockCollapseTarget,
+  DockDropMode,
+  DockNodeKind,
+  FloatingPanelBounds,
+};
 
-export type DockDropMode = 'split-left' | 'split-right' | 'split-top' | 'split-bottom' | 'tab';
-
-export type DockNodeKind = 'split' | 'tab-group';
-
-/**
- * A leaf tab group. Every leaf of the dock tree is one of these, including a
- * leaf that renders a single panel: when `tabs` has one entry the tab strip
- * expands that tab to fill the bar instead of showing panel chrome.
- */
-export interface DockTabGroupNode {
-  kind: 'tab-group';
-  id: string;
-  /** Always at least one entry. `content` is only valid as a sole tab. */
-  tabs: PanelId[];
-  /** Must be a member of `tabs`. */
-  activeTabId: PanelId;
-  /** When true, the group is collapsed to its tab-bar thickness. */
-  collapsed?: boolean;
-}
-
-/** A split container. `sizes` are normalized ratios aligned with `children`. */
-export interface DockSplitNode {
-  kind: 'split';
-  id: string;
-  axis: DockAxis;
-  children: DockNode[];
-  /** Normalized ratios in the same order as `children`; sum should be ~1. */
-  sizes: number[];
-  /** When true, the whole split collapses to the thickness of its first bar. */
-  collapsed?: boolean;
-}
-
+export type DockTabGroupNode = GenericDockTabGroupNode<PanelId>;
+export type DockSplitNode = GenericDockSplitNode<PanelId>;
 export type DockNode = DockSplitNode | DockTabGroupNode;
-
-/** Identifies the node that a collapse control collapses. */
-export type DockCollapseTarget = { kind: 'container'; id: string };
-
-/** Edge a collapsible node shrinks toward when it collapses. */
-export type DockCollapseDirection = 'left' | 'right' | 'up' | 'down';
-
-/**
- * A collapsible dock node derived from the tree.
- *
- * Every split inside another split (except branches holding the base content
- * panel) is collapsible, as is every non-base leaf. `axis` is the parent split's
- * axis: collapsing shrinks the node along that axis (width for rows, height for
- * columns). `direction` is the edge the node shrinks toward, so controls can
- * point a chevron along the collapse axis.
- */
-export interface DockCollapseHandle {
-  /** Node key: `split:<id>` or `group:<id>`. */
-  key: string;
-  /** Node collapsed by this handle. */
-  target: DockCollapseTarget;
-  /** Nesting depth in the dock tree (root split = 0), used to stagger controls. */
-  depth: number;
-  /** Axis along which the node is collapsed. */
-  axis: DockAxis;
-  /** Edge the node collapses toward while expanded. */
-  direction: DockCollapseDirection;
-  /** Current collapsed state of the node. */
-  collapsed: boolean;
-  /** Display label for the collapsed rail. */
-  label: string;
-}
+export type DockDragSession = GenericDockDragSession<PanelId>;
+export type DockAnchorTarget = GenericDockAnchorTarget<PanelId>;
 
 /** Where a panel was last placed, used to restore it when reopened. */
 export interface LastPlacement {
@@ -106,13 +68,6 @@ export interface PanelState {
   lastPlacement?: LastPlacement;
 }
 
-export interface FloatingPanelBounds {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
 /** A floating panel record. `content` is never allowed here. */
 export interface FloatingPanelState {
   id: string;
@@ -133,29 +88,6 @@ export interface LayoutModel {
   panelState: Record<PanelId, PanelState>;
   /** Panel that most recently received logical focus (may be closed on restore). */
   focusedPanelId?: PanelId;
-}
-
-/** Drag/drop session state. Transient (not persisted). */
-export interface DockDragSession {
-  panelId: PanelId;
-  source: 'dock' | 'float' | 'panel-command';
-  pointerId?: number;
-  /** When set, the drag moves the whole tab group instead of a single panel. */
-  groupId?: string;
-  /** Panels moved together when `groupId` is set (same order as the group tabs). */
-  groupPanelIds?: PanelId[];
-}
-
-/** Anchor target during a drag session. Transient (not persisted). */
-export interface DockAnchorTarget {
-  containerId: string;
-  mode: DockDropMode;
-  /** Panel/group being targeted, when applicable. */
-  targetPanelId?: PanelId;
-  /** Tab group receiving a tab/group drop, when applicable. */
-  groupId?: string;
-  /** Insertion slot within a tab strip (0..tab count). */
-  tabIndex?: number;
 }
 
 /** Diagnostic produced by layout normalization/validation. */

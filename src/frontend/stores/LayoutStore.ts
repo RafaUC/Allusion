@@ -183,6 +183,8 @@ export default class LayoutStore {
    * JSON-safe snapshot of the graph in the persisted v1 shape. Kept as a
    * computed so consumers that still read `layoutStore.layout` stay reactive
    * and only pay for serialization when the layout actually changes.
+   *
+   * // ToDo: Preplace for a Serialize method in the style of the serialize of other sores/ clientEntities,  use  native ts  methods to clone the observed objects instead of loops or object composition
    */
   @computed get layout(): LayoutModel {
     const root = this._root;
@@ -221,6 +223,7 @@ export default class LayoutStore {
   // Public mutation API (kept in sync with the former pure operations)
   // ---------------------------------------------------------------------------
 
+  // TODO: Proper rename LayoutModel DTO to the patterns used in other features and declare the types inside tha Api module
   @action.bound setLayout(layout: LayoutModel): void {
     this._installLayoutDTO(parsePersistedLayout({ version: LAYOUT_SCHEMA_VERSION, layout }).layout);
   }
@@ -692,6 +695,7 @@ export default class LayoutStore {
     localStorage.removeItem(LAYOUT_STORAGE_KEY);
   }
 
+  // TODO: Implement proper recovery of persistent preferences in a proper style, seee the correspondent method in UiStore for reference
   @action.bound recoverPersistentPreferences(): void {
     const raw = localStorage.getItem(LAYOUT_STORAGE_KEY);
     if (!raw) {
@@ -852,6 +856,7 @@ export default class LayoutStore {
     return isClientDockTabGroup(node) ? node : undefined;
   }
 
+  // TODO: no es mas facil extraer el id de el nodo/containerId directamente de el panelState?
   private _findOwningTabGroup(
     panelId: PanelId,
   ): { group: ClientDockTabGroup; index: number } | undefined {

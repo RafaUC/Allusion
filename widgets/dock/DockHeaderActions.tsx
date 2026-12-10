@@ -1,5 +1,5 @@
 import React from 'react';
-import type { DockCollapseHandle } from '../../src/frontend/layout/types';
+import type { DockCollapseHandle } from './types';
 import { DockCollapseButton } from './DockCollapseButton';
 import { headerSlotStyle } from './splitSlots';
 
