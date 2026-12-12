@@ -42,7 +42,13 @@ const PreviewApp = observer(() => {
       }`}
     >
       <ErrorBoundary>
-        <Toolbar id="toolbar" label="Preview Command Bar" controls="content-view" isCompact>
+        <Toolbar
+          id="toolbar"
+          label="Preview Command Bar"
+          controls="content-view"
+          isCompact
+          showAlignToggle={false}
+        >
           <ToolbarButton
             icon={IconSet.ARROW_LEFT}
             text="Previous Image"

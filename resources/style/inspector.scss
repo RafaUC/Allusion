@@ -118,6 +118,7 @@
   .exif-viewer-toolbar {
     background-color: var(--shade1);
     display: flex;
+    height: auto;
     width: calc(100% + 0.75rem);
     padding-inline: 0.75rem;
     margin-inline: -0.75rem;

@@ -17,6 +17,8 @@ import ADD_TAG_FILL from 'resources/icons/add-tag-fill.svg?react';
 // import ADD_TAG_OUTLINE from 'resources/icons/add-tag-outline.svg?react';
 // import ADD_TAG_TRANS from 'resources/icons/add-tag-trans.svg?react';
 import ADD from 'resources/icons/add.svg?react';
+import ALIGN_LEFT from 'resources/icons/align-left.svg?react';
+import ALIGN_RIGHT from 'resources/icons/align-right.svg?react';
 import ARROW_DOWN from 'resources/icons/arrow-down.svg?react';
 import ARROW_LEFT from 'resources/icons/arrow-left.svg?react';
 import ARROW_RIGHT from 'resources/icons/arrow-right.svg?react';
@@ -122,6 +124,8 @@ const IconSet = {
   // ADD_TAG_OUTLINE: toSvg(ADD_TAG_OUTLINE),
   // ADD_TAG_TRANS: toSvg(ADD_TAG_TRANS),
   ADD: toSvg(ADD),
+  ALIGN_LEFT: toSvg(ALIGN_LEFT),
+  ALIGN_RIGHT: toSvg(ALIGN_RIGHT),
   ARROW_DOWN: toSvg(ARROW_DOWN),
   ARROW_LEFT: toSvg(ARROW_LEFT),
   ARROW_RIGHT: toSvg(ARROW_RIGHT),

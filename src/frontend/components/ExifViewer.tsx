@@ -4,6 +4,7 @@ import { useStore } from '../contexts/StoreContext';
 import { IconSet } from 'widgets/icons';
 import { MenuButton, MenuItem } from 'widgets/menus';
 import { Button } from 'widgets/button';
+import { Toolbar } from 'widgets/toolbar';
 import ImageInfo from './ImageInfo';
 
 interface ExifViewerProps {
@@ -45,10 +46,11 @@ const ExifViewer = ({ file }: ExifViewerProps) => {
 
   return (
     <div id="exif-viewer">
-      <div
+      <Toolbar
         className={`exif-viewer-toolbar ${
           selectedGroup === defaultGroup ? 'is-default' : 'is-exif'
         }`}
+        label="File info controls"
       >
         <Button text="Info" onClick={() => setSelectedgroup(defaultGroup)} />
         <MenuButton
@@ -64,7 +66,7 @@ const ExifViewer = ({ file }: ExifViewerProps) => {
               <MenuItem key={key} onClick={() => setSelectedgroup(key)} text={key} />
             ))}
         </MenuButton>
-      </div>
+      </Toolbar>
       {selectedGroup === defaultGroup ? (
         <ImageInfo file={file} />
       ) : (
