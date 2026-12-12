@@ -1,5 +1,6 @@
 import { observer } from 'mobx-react-lite';
 import React, { useId } from 'react';
+import { Toolbar } from 'widgets/toolbar';
 
 import ExifViewer from '../../components/ExifViewer';
 import { FileExtraPropertiesEditor } from '../../components/FileExtraPropertiesEditor';
@@ -49,12 +50,7 @@ const DockEditorHeaderSlot = ({
   const headerId = useId();
   return (
     <div>
-      <div
-        id={headerId}
-        className="dock-panel-toolbar"
-        role="toolbar"
-        aria-label="Panel controls"
-      />
+      <Toolbar id={headerId} className="dock-panel-toolbar" label="Panel controls" />
       {children(headerId)}
     </div>
   );

@@ -89,6 +89,10 @@
   align-items: center;
   justify-content: flex-start;
   gap: 0.25rem;
+  // Never inherit the generic `[role='toolbar']` height: common editor headers
+  // are themselves a toolbar, while outliner headers wrap one. Both must end
+  // up with the same 2rem header.
+  height: auto;
   min-height: 2rem;
   min-width: 0;
   padding: 0.25rem 0.375rem;

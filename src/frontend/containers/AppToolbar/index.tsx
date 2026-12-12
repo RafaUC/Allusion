@@ -149,7 +149,13 @@ const AppToolbar = observer(() => {
 
   if (uiStore.isSlideMode) {
     return (
-      <Toolbar id="toolbar" label="App Toolbar" controls="layout-container" isCompact>
+      <Toolbar
+        id="toolbar"
+        label="App Toolbar"
+        controls="layout-container"
+        isCompact
+        showAlignToggle={false}
+      >
         <SlideModeCommand />
         <SecondaryCommands />
       </Toolbar>
@@ -157,7 +163,13 @@ const AppToolbar = observer(() => {
   }
 
   return (
-    <Toolbar id="toolbar" label="App Toolbar" controls="layout-container" isCompact>
+    <Toolbar
+      id="toolbar"
+      label="App Toolbar"
+      controls="layout-container"
+      isCompact
+      showAlignToggle={false}
+    >
       {order.map((id) => {
         const isSeparator = isToolbarSeparatorId(id);
         if (!isSeparator && !layoutStore.isToolbarItemVisible(id)) {

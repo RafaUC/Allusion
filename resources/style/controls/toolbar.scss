@@ -37,6 +37,65 @@
       flex: 0 0 auto;
     }
   }
+
+  // Small control that flips the toolbar between start/end alignment. The auto
+  // margin mirrors the `space-between` layout: it eats the free space on the
+  // side opposite to the aligned items, so the toggle always lands on the
+  // opposite edge of the toolbar.
+  .toolbar-align-toggle {
+    order: 1;
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.25rem;
+    height: 1.25rem;
+    min-width: 1.25rem;
+    min-height: 1.25rem;
+    padding: 0;
+    margin-block: 0;
+    margin-inline: 0;
+    border-radius: 0.25rem;
+    color: var(--text-color-muted);
+    background: transparent;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.12s ease;
+
+    .custom-icon {
+      width: 0.75rem;
+      height: 0.75rem;
+    }
+
+    &:hover,
+    &:focus-visible {
+      color: var(--text-color-strong);
+      background: var(--hover-color);
+    }
+  }
+
+  // Items aligned to the start: keep the toggle after them and push it right.
+  &[data-align='start'] > .toolbar-align-toggle {
+    order: 1;
+    margin-inline-start: auto;
+  }
+
+  // Items aligned to the end: pull the toggle before them and push it left.
+  &[data-align='end'] > .toolbar-align-toggle {
+    order: -1;
+    margin-inline-end: auto;
+  }
+}
+
+// Reveal the toggle when the panel that owns it is hovered (focus-within is
+// kept as a keyboard-accessibility fallback). The dock tab group is the panel
+// container; `#inspector` covers the non-docked inspector.
+.dock-tab-group:hover .toolbar-align-toggle,
+.dock-tab-group:focus-within .toolbar-align-toggle,
+#inspector:hover .toolbar-align-toggle,
+#inspector:focus-within .toolbar-align-toggle {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .expandable-button-list {
