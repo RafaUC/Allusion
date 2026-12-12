@@ -26,7 +26,6 @@ import { useAction, useAutorun, useComputed } from '../../hooks/mobx';
 import { Menu, useContextMenu } from 'widgets/menus';
 import { EditorTagSummaryItems } from '../../containers/ContentView/menu-items';
 import { useGalleryInputKeydownHandler } from 'src/frontend/hooks/useHandleInputKeydown';
-import useFocusEnforcer from '../../hooks/useFocusEnforcer';
 import { BULK_APPLY_OPTION, CREATE_OPTION } from './specialOptions';
 import useNormaltaggingMode from './useNormaltaggingMode';
 import useBulkTaggingMode, { BulkTag, isBulkText } from './useBulkTaggingMode';
@@ -34,7 +33,6 @@ import { useScopeInteraction } from 'src/frontend/hooks/useScopeInteraction';
 import FocusManager from 'src/frontend/FocusManager';
 import { PortalButtonWrapper } from '../FileExtraPropertiesEditor';
 import TagSelectorSettingsButton from '../TagSelectorSettingsButton';
-import { FILE_EDITOR_HEADER_ID } from 'src/frontend/containers/Outliner/FileEditorsPanel';
 
 const POPUP_ID = 'tag-editor-popup';
 const PANEL_SIZE_ID = 'tag-editor-height';
@@ -43,7 +41,7 @@ const REM_VALUE = parseFloat(getComputedStyle(document.documentElement).fontSize
 const MIN_SUMMARY_THRESHOLD = REM_VALUE * 2.1;
 
 interface FileTagsEditorProps {
-  headerContainerId?: string;
+  headerContainerId: string;
 }
 
 export const FileTagsEditor = observer(({ headerContainerId }: FileTagsEditorProps) => {
@@ -228,17 +226,11 @@ export const FileTagsEditor = observer(({ headerContainerId }: FileTagsEditorPro
     inputRef.current?.focus();
   });
 
-  useFocusEnforcer({
-    ref: panelRef,
-    isActive: !uiStore.areFileEditorsDocked,
-    onFocusLost: resetTextBox,
-  });
-
   const handleTagContextMenu = TagSummaryMenu();
 
   return (
     <>
-      <PortalButtonWrapper containerId={headerContainerId ?? FILE_EDITOR_HEADER_ID}>
+      <PortalButtonWrapper containerId={headerContainerId}>
         <TagSelectorSettingsButton />
       </PortalButtonWrapper>
       <div
@@ -246,7 +238,6 @@ export const FileTagsEditor = observer(({ headerContainerId }: FileTagsEditorPro
         id="tag-editor"
         style={{ height: storedHeight ?? undefined }}
         role="combobox"
-        data-docked={uiStore.areFileEditorsDocked}
         aria-haspopup="grid"
         aria-expanded="true"
         aria-owns={POPUP_ID}

@@ -146,7 +146,6 @@ type PersistentPreferenceFields =
   | 'markdownTooltipZoomFactor'
   | 'theme'
   | 'scrollbarsStyle'
-  | 'areFileEditorsDocked'
   | 'thumbnailDirectory'
   | 'taggingServiceURL'
   | 'taggingServiceParallelRequests'
@@ -239,7 +238,6 @@ class UiStore {
   @observable showTreeConnectorLines: boolean = false;
   @observable isRefreshing: boolean = false;
 
-  @observable areFileEditorsDocked: boolean = false;
   @observable focusTagEditor: boolean = false;
   @observable isTagPaletteEditorOpen: boolean = false;
   /** Dialog for removing unlinked files from Allusion's database */
@@ -764,14 +762,6 @@ class UiStore {
 
   @action.bound closeManyExternalFiles(): void {
     this.isManyExternalFilesOpen = false;
-  }
-
-  @action.bound toggleFileEditorsDocked(): void {
-    this.areFileEditorsDocked = !this.areFileEditorsDocked;
-  }
-
-  @action.bound setFileEditorsDocked(val: boolean): void {
-    this.areFileEditorsDocked = val;
   }
 
   @action.bound setFocusTagEditor(value: boolean): void {
@@ -1395,7 +1385,7 @@ class UiStore {
     } else if (matches(hotkeyMap.toggleInspector)) {
       this.rootStore.layoutStore.toggleInspector();
     } else if (matches(hotkeyMap.openFileTagsEditor)) {
-      this.rootStore.layoutStore.openFileTagsEditor();
+      this.rootStore.layoutStore.focusOrCloseFileTagsEditor();
     } else if (matches(hotkeyMap.toggleExtraPropertiesEditor)) {
       this.rootStore.layoutStore.toggleFileExtraPropertiesEditor();
     } else if (matches(hotkeyMap.toggleLeftFileInfoViewer)) {
@@ -1634,7 +1624,6 @@ class UiStore {
         this.showTreeConnectorLines = Boolean(prefs.showTreeConnectorLines ?? false);
         this.isThumbnailFilenameOverlayEnabled = Boolean(prefs.isThumbnailFilenameOverlayEnabled ?? false); // eslint-disable-line prettier/prettier
         this.isThumbnailResolutionOverlayEnabled = Boolean(prefs.isThumbnailResolutionOverlayEnabled ?? false); // eslint-disable-line prettier/prettier
-        this.areFileEditorsDocked = Boolean(prefs.areFileEditorsDocked ?? false);
         this.isClearTagSelectorsOnSelectEnabled = Boolean(prefs.isClearTagSelectorsOnSelectEnabled ?? false); // eslint-disable-line prettier/prettier
         this.isIncludeSubtagsOnMatchEnabled = Boolean(prefs.isIncludeSubtagsOnMatchEnabled ?? false); // eslint-disable-line prettier/prettier
         this.outlinerWidth = Math.max(Number(prefs.outlinerWidth), UiStore.MIN_OUTLINER_WIDTH);
@@ -1699,7 +1688,6 @@ class UiStore {
       markdownTooltipZoomFactor: this.markdownTooltipZoomFactor,
       theme: this.theme,
       scrollbarsStyle: this.scrollbarsStyle,
-      areFileEditorsDocked: this.areFileEditorsDocked,
       thumbnailDirectory: this.thumbnailDirectory,
       taggingServiceURL: this.taggingServiceURL,
       taggingServiceParallelRequests: this.taggingServiceParallelRequests,
