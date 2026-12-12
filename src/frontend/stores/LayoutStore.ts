@@ -621,8 +621,33 @@ export default class LayoutStore {
   }
 
   @action.bound toggleFileTagsEditor(): void {
-    this.togglePanel('file-tags-editor');
-    this.rootStore.uiStore.setFocusTagEditor(true);
+    if (this.isPanelOpen('file-tags-editor')) {
+      this.closeFileTagsEditor();
+    } else {
+      this.openFileTagsEditor();
+    }
+  }
+
+  /**
+   * Shortcut behaviour: focus the editor input when it does not have focus,
+   * and only close the editor when the input itself already has focus.
+   * `focusedPanelId` is not used here because the dock engine marks the panel as
+   * focused when it opens, even if the input has since lost DOM focus.
+   */
+  @action.bound focusOrCloseFileTagsEditor(): void {
+    const input =
+      typeof document === 'undefined'
+        ? null
+        : document.getElementById('tag-editor')?.querySelector('input');
+    if (
+      this.isPanelOpen('file-tags-editor') &&
+      input !== null &&
+      document.activeElement === input
+    ) {
+      this.closeFileTagsEditor();
+    } else {
+      this.openFileTagsEditor();
+    }
   }
 
   @action.bound openFileTagsEditor(): void {
