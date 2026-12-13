@@ -119,6 +119,7 @@
 
   &--vertical {
     cursor: s-resize;
+    border-bottom: 0.0625rem solid var(--border-color);
 
     &::before {
       top: -3px;
@@ -199,6 +200,7 @@
     overflow: hidden;
     border: 0;
     border: 0.0625rem solid var(--border-color);
+    border-top: 0;
 
 
     // Header strip uses the same base surface as the outliner panel headers.
