@@ -35,13 +35,13 @@ describe('toolbar item order', () => {
 
   test('default separators divide the content filters, panels and selection', () => {
     expect(DEFAULT_TOOLBAR_ORDER.slice(0, 3)).toEqual([
+      'separator-1',
       'content-filters',
-      'separator-content',
-      'panel-locations',
+      'separator-2',
     ]);
-    expect(DEFAULT_TOOLBAR_ORDER.slice(7, 10)).toEqual([
+    expect(DEFAULT_TOOLBAR_ORDER.slice(8, 11)).toEqual([
       'panel-file-info',
-      'separator-panels',
+      'separator-3',
       'selection',
     ]);
   });

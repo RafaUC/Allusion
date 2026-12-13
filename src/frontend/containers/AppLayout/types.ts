@@ -32,8 +32,10 @@ export type {
   FloatingPanelState,
   LastPlacement,
   LayoutDTO,
+  LayoutMode,
   LayoutParseResult,
   LayoutPersistencePayload,
+  LayoutSnapshots,
   PanelState,
 } from '../../../api/layout';
 

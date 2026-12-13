@@ -63,9 +63,18 @@ export type LayoutDTO = {
   focusedPanelId?: PanelId;
 };
 
+/** Layout modes that keep their own independently persisted graph. */
+export const LayoutModes = ['normal', 'slide', 'all-closed'] as const;
+
+export type LayoutMode = (typeof LayoutModes)[number];
+
+/** One layout snapshot per mode. */
+export type LayoutSnapshots = Record<LayoutMode, LayoutDTO>;
+
 /** Persisted payload wrapper stored in localStorage. */
 export type LayoutPersistencePayload = {
-  layout: LayoutDTO;
+  /** Layout graph per mode. */
+  layoutSnapshots: LayoutSnapshots;
   /** Left-to-right order of the main toolbar items. */
   toolbarOrder: ToolbarOrderItemId[];
   /** Which main toolbar items are visible (the More menu always is). */
