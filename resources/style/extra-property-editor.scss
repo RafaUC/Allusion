@@ -5,11 +5,6 @@
   resize: vertical;
   transition: height 0.05s ease-out;
 
-  .floating-panel & {
-    padding: 0.6rem;
-    padding-right: 0.3rem;
-  }
-
   .btn-content-text {
     position: unset !important;
     top: unset !important;
