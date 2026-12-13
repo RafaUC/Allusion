@@ -47,7 +47,6 @@ import {
   createDefaultLayout,
   defaultPanelState,
   getLeafNodeId,
-  LEFT_PANELS_SPLIT_ID,
 } from '../containers/AppLayout/defaultLayout';
 
 export const LAYOUT_STORAGE_KEY = 'layout';
@@ -122,6 +121,16 @@ export default class LayoutStore {
   /** Presence/restore state per registered panel. Store-private; use `panelStates` to read. */
   private readonly panelStateRegistry = observable.map<PanelId, PanelState>();
   @observable private _focusedPanelId: PanelId = BASE_PANEL_ID;
+  /**
+   * Layout captured when `toggleAllPanels` hid everything. `null` means nothing
+   * is hidden. Transient: it is never persisted as the current layout, and any
+   * manual open/close invalidates it so the next toggle starts a fresh hide.
+   * While hidden, `getPersistentPreferences` writes this layout instead of the
+   * all-closed graph so quitting does not leave every panel closed.
+   */
+  private _hiddenLayoutSnapshot: LayoutDTO | null = null;
+  /** Guards snapshot invalidation while a bulk hide/restore is running. */
+  private _isTogglingAllPanels = false;
 
   /**
    * Transient drag snapshots. These are immutable values replaced wholesale on
@@ -209,11 +218,6 @@ export default class LayoutStore {
       panelState: Object.fromEntries(toJS(this.panelStateRegistry)) as Record<PanelId, PanelState>,
       focusedPanelId: this._focusedPanelId,
     };
-  }
-
-  @computed get isOutlinerOpen(): boolean {
-    const node = this.nodeRegistry.get(LEFT_PANELS_SPLIT_ID);
-    return isClientDockSplit(node) ? !node.collapsed : false;
   }
 
   // ---------------------------------------------------------------------------
@@ -514,6 +518,7 @@ export default class LayoutStore {
     if (panelId === BASE_PANEL_ID) {
       return;
     }
+    this._invalidateHiddenPanelsSnapshot();
     const state = this.panelStateRegistry.get(panelId) ?? { open: false };
     if (state.open && this._isPanelPlaced(panelId)) {
       return;
@@ -547,6 +552,7 @@ export default class LayoutStore {
     if (panelId === BASE_PANEL_ID) {
       return;
     }
+    this._invalidateHiddenPanelsSnapshot();
     const state = this.panelStateRegistry.get(panelId) ?? { open: false };
     if (!state.open && !this._containsPanel(this.root, panelId)) {
       return;
@@ -590,22 +596,6 @@ export default class LayoutStore {
     for (const panelId of panelIds) {
       this.setPanelOpen(panelId, open);
     }
-  }
-
-  @action.bound setOutlinerOpen(open: boolean): void {
-    const node = this.nodeRegistry.get(LEFT_PANELS_SPLIT_ID);
-    if (!isClientDockSplit(node) || node.collapsed === !open) {
-      return;
-    }
-    this.setCollapsed({ kind: 'container', id: LEFT_PANELS_SPLIT_ID }, !open);
-  }
-
-  @action.bound toggleOutliner(): void {
-    this.setOutlinerOpen(!this.isOutlinerOpen);
-  }
-
-  @action.bound openOutliner(): void {
-    this.setOutlinerOpen(true);
   }
 
   @action.bound toggleInspector(): void {
@@ -695,6 +685,44 @@ export default class LayoutStore {
     }
   }
 
+  /**
+   * Hides every open non-base panel, or restores the layout captured before
+   * hiding. Closing panels one by one mutates the graph and invalidates the
+   * recorded placements, so the hide path snapshots the whole layout and the
+   * restore path installs it back instead of reopening panels individually.
+   */
+  @action.bound toggleAllPanels(): void {
+    this._isTogglingAllPanels = true;
+    try {
+      if (this._hiddenLayoutSnapshot !== null) {
+        const snapshot = this._hiddenLayoutSnapshot;
+        this._hiddenLayoutSnapshot = null;
+        this._installLayoutDTO(snapshot);
+        return;
+      }
+
+      const openPanelIds = PanelIds.filter(
+        (panelId) => panelId !== BASE_PANEL_ID && this.isPanelOpen(panelId),
+      );
+      if (openPanelIds.length === 0) {
+        return;
+      }
+
+      this._hiddenLayoutSnapshot = this._serializeLayout();
+      for (const panelId of openPanelIds) {
+        this.closePanel(panelId);
+      }
+    } finally {
+      this._isTogglingAllPanels = false;
+    }
+  }
+
+  private _invalidateHiddenPanelsSnapshot(): void {
+    if (!this._isTogglingAllPanels) {
+      this._hiddenLayoutSnapshot = null;
+    }
+  }
+
   @action.bound resetPanelVisibility(): void {
     this.resetLayout();
   }
@@ -738,7 +766,9 @@ export default class LayoutStore {
 
   getPersistentPreferences(): LayoutPersistencePayload {
     return {
-      layout: this._serializeLayout(),
+      // While hidden, persist the last visible layout so a restart brings the
+      // panels back instead of restoring an all-closed graph.
+      layout: this._hiddenLayoutSnapshot ?? this._serializeLayout(),
       toolbarOrder: this.toolbarOrderList.slice(),
       toolbarItemVisibility: { ...this._toolbarItemVisibility },
     };
@@ -799,6 +829,7 @@ export default class LayoutStore {
 
   @action
   private _installLayoutDTO(dto: LayoutDTO): void {
+    this._hiddenLayoutSnapshot = null;
     for (const node of this.nodeRegistry.values()) {
       node.dispose();
     }
