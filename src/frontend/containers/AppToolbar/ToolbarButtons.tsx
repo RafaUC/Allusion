@@ -70,7 +70,7 @@ export const InspectorButton = observer(() => {
  * Presence toggle for a registry panel. Layout presence is the only source of
  * truth, so the button stays valid after the panel is moved, tabbed or floated.
  */
-export const OutlinerPanelButton = observer(({ panelId }: { panelId: PanelId }) => {
+export const PanelToggleButton = observer(({ panelId }: { panelId: PanelId }) => {
   const { layoutStore } = useStore();
   const { title, icon } = PANEL_METADATA[panelId];
   return (

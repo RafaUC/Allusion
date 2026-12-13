@@ -89,16 +89,14 @@ const MultiSplitPane: React.FC<MultiSplitPaneProps> = ({
   const ref = useRef<HTMLDivElement>(null);
   if (dockMode) {
     return (
-      <div className={`section dock-outliner-pane ${className || ''}`} {...props} ref={ref}>
+      <div className={`section dock-tree-pane ${className || ''}`} {...props} ref={ref}>
         <header
           {...headerProps}
-          className={`dock-outliner-pane__toolbar ${
-            headerProps?.className || ''
-          } dock-panel-toolbar`}
+          className={`dock-tree-pane__toolbar ${headerProps?.className || ''} dock-panel-toolbar`}
         >
           {headerToolbar}
         </header>
-        <div className="dock-outliner-pane__body">{children}</div>
+        <div className="dock-tree-pane__body">{children}</div>
       </div>
     );
   }

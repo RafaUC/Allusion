@@ -24,7 +24,7 @@ import {
   FileExtraPropertiesEditorButton,
   FileTagEditorButton,
   InspectorButton,
-  OutlinerPanelButton,
+  PanelToggleButton,
 } from './ToolbarButtons';
 
 interface DropTarget {
@@ -117,7 +117,7 @@ const AppToolbar = observer(() => {
     // Uniform presence toggles are data-driven; dedicated commands stay below.
     const panelId = PANEL_TOGGLE_TOOLBAR_ITEMS[id];
     if (panelId) {
-      return <OutlinerPanelButton panelId={panelId} />;
+      return <PanelToggleButton panelId={panelId} />;
     }
     switch (id) {
       case 'panel-file-tags':
