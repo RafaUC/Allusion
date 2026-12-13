@@ -12,6 +12,8 @@ export interface DockTabGroupView {
   nodeId: string;
   /** Tab panel ids in strip order. */
   tabs: string[];
+  /** Display labels for the tabs, keyed by panel id. */
+  tabLabels?: Readonly<Record<string, string>>;
   /** Active tab id (may be stale; the first tab is used then). */
   activeTabId: string;
   /** Whether the leaf is collapsed to its tab-bar thickness. */
@@ -33,6 +35,7 @@ export interface DockTabGroupView {
 const DockTabGroupBase = ({
   nodeId,
   tabs,
+  tabLabels,
   activeTabId,
   collapsed,
   hideCollapse,
@@ -102,6 +105,7 @@ const DockTabGroupBase = ({
         <DockTabs
           groupId={nodeId}
           tabs={tabs}
+          tabLabels={tabLabels}
           activeTabId={activePanelId}
           onActivate={handleActivateTab}
           onClose={handleCloseTab}

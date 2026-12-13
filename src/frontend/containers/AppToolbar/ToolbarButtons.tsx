@@ -1,70 +1,9 @@
 import { observer } from 'mobx-react-lite';
 import React from 'react';
 import { useStore } from 'src/frontend/contexts/StoreContext';
-import { INTERACTION_PATH_ATTRIBUTE_NAME } from 'src/frontend/hooks/useScopeInteraction';
 import { IconSet } from 'widgets/icons';
 import { ToolbarButton } from 'widgets/toolbar';
 import { PANEL_METADATA, PanelId } from '../AppLayout/panelIds';
-
-export const FileTagEditorButton = observer(() => {
-  const { layoutStore } = useStore();
-  return (
-    <div {...{ [INTERACTION_PATH_ATTRIBUTE_NAME]: 'floating-panel/file-tags-editor-button' }}>
-      <ToolbarButton
-        id="file-tags-editor-button"
-        icon={IconSet.TAG_LINE}
-        onClick={layoutStore.toggleFileTagsEditor}
-        text="Tag selected files"
-        tooltip="Add or remove tags from selected images"
-      />
-    </div>
-  );
-});
-
-export const FileExtraPropertiesEditorButton = observer(() => {
-  const { layoutStore } = useStore();
-  return (
-    <div {...{ [INTERACTION_PATH_ATTRIBUTE_NAME]: 'floating-panel/file-tags-editor-button' }}>
-      <ToolbarButton
-        id="file-extra-properties-editor-button"
-        icon={IconSet.OUTLINER4}
-        onClick={layoutStore.toggleFileExtraPropertiesEditor}
-        text="File extra properties"
-        tooltip="Add or remove extra properties from selected images"
-        {...{ [INTERACTION_PATH_ATTRIBUTE_NAME]: 'floating-panel/file-tags-editor-button' }}
-      />
-    </div>
-  );
-});
-
-export const FileExifEditorButton = observer(() => {
-  const { layoutStore } = useStore();
-  return (
-    <div {...{ [INTERACTION_PATH_ATTRIBUTE_NAME]: 'floating-panel/file-tags-editor-button' }}>
-      <ToolbarButton
-        id="file-exif-editor-button"
-        icon={IconSet.META_INFO_2}
-        onClick={layoutStore.toggleFileExifEditor}
-        text="File info"
-        tooltip="View or edit the info from the selected image"
-        {...{ [INTERACTION_PATH_ATTRIBUTE_NAME]: 'floating-panel/file-tags-editor-button' }}
-      />
-    </div>
-  );
-});
-
-export const InspectorButton = observer(() => {
-  const { layoutStore } = useStore();
-  return (
-    <ToolbarButton
-      icon={IconSet.INFO}
-      onClick={layoutStore.toggleInspector}
-      checked={layoutStore.isPanelOpen('inspector')}
-      text="Toggle the inspector panel"
-      tooltip="Toggle the inspector panel"
-    />
-  );
-});
 
 /**
  * Presence toggle for a registry panel. Layout presence is the only source of

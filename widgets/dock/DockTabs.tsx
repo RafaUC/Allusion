@@ -12,6 +12,8 @@ interface DockTabsProps {
   groupId: string;
   tabs: string[];
   activeTabId: string;
+  /** Display labels keyed by panel id; falls back to the raw id when missing. */
+  tabLabels?: Readonly<Record<string, string>>;
   onActivate: (panelId: string) => void;
   onClose: (panelId: string) => void;
   /** Suppress the group's own collapse control (used inside a collapsed split). */
@@ -20,6 +22,7 @@ interface DockTabsProps {
 
 interface DockTabItemProps {
   panelId: string;
+  label: string;
   isActive: boolean;
   canClose: boolean;
   onActivate: (panelId: string) => void;
@@ -28,7 +31,7 @@ interface DockTabItemProps {
 }
 
 const DockTabItem = React.memo(
-  ({ panelId, isActive, canClose, onActivate, onClose, onDragStart }: DockTabItemProps) => {
+  ({ panelId, label, isActive, canClose, onActivate, onClose, onDragStart }: DockTabItemProps) => {
     const className = cx('dock-tab', isActive && 'dock-tab--active');
 
     const handleActivateClick = useCallback(() => {
@@ -63,18 +66,18 @@ const DockTabItem = React.memo(
           tabIndex={isActive ? 0 : -1}
           className="dock-tab__button dock-tab__drag-handle"
           data-dock-drag-handle="tab"
-          title={panelId}
+          title={label}
           onClick={handleActivateClick}
           onPointerDown={handlePointerDown}
         >
-          <span className="dock-tab__label">{panelId}</span>
+          <span className="dock-tab__label">{label}</span>
         </button>
         {canClose && (
           <button
             type="button"
             className="dock-tab__close"
-            aria-label={`Close ${panelId} tab`}
-            title={`Close ${panelId}`}
+            aria-label={`Close ${label} tab`}
+            title={`Close ${label}`}
             onClick={handleCloseClick}
           >
             {IconSet.CLOSE}
@@ -136,7 +139,7 @@ DockTabsScrollButtons.displayName = 'DockTabsScrollButtons';
  *   buttons, and activating a tab scrolls it fully into view.
  */
 export const DockTabs = React.memo(
-  ({ groupId, tabs, activeTabId, onActivate, onClose, hideCollapse }: DockTabsProps) => {
+  ({ groupId, tabs, activeTabId, tabLabels, onActivate, onClose, hideCollapse }: DockTabsProps) => {
     const {
       startPanelDrag,
       startGroupDrag,
@@ -302,10 +305,11 @@ export const DockTabs = React.memo(
     const tabItems = useMemo(() => {
       return tabs.map((panelId) => ({
         panelId,
+        label: tabLabels?.[panelId] ?? panelId,
         isActive: panelId === activeTabId,
         canClose: capabilities.canClose(panelId),
       }));
-    }, [activeTabId, capabilities, tabs]);
+    }, [activeTabId, capabilities, tabLabels, tabs]);
 
     const stripClassName = cx(
       'dock-tabs',
@@ -327,6 +331,7 @@ export const DockTabs = React.memo(
             <DockTabItem
               key={tab.panelId}
               panelId={tab.panelId}
+              label={tab.label}
               isActive={tab.isActive}
               canClose={tab.canClose}
               onActivate={onActivate}

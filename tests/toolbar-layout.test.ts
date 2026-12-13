@@ -73,12 +73,18 @@ describe('toolbar item order', () => {
     ).toEqual([]);
   });
 
-  test('uniform panel toggles map to panel ids', () => {
+  test('every panel-backed toolbar item uses the shared presence toggle', () => {
     expect(PANEL_TOGGLE_TOOLBAR_ITEMS).toEqual({
       'panel-locations': 'locations',
       'panel-tags': 'tags',
       'panel-saved-searches': 'saved-searches',
+      'panel-inspector': 'inspector',
+      'panel-file-tags': 'file-tags-editor',
+      'panel-extra-properties': 'file-extra-properties-editor',
+      'panel-file-info': 'file-info',
     });
+    const panelItemIds = TOOLBAR_ITEM_IDS.filter((id) => id.startsWith('panel-'));
+    expect(Object.keys(PANEL_TOGGLE_TOOLBAR_ITEMS).sort()).toEqual([...panelItemIds].sort());
   });
 
   test('panel-backed labels follow the panel catalog titles', () => {

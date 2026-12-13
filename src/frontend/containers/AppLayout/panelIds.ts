@@ -78,7 +78,7 @@ export const PANEL_CAPABILITIES: Readonly<Record<PanelId, PanelCapabilities>> = 
 export const PANEL_METADATA: Readonly<Record<PanelId, PanelMetadata>> = {
   content:                        { title: 'Content',                      icon: 'MEDIA' },
   locations:                      { title: 'Locations',                    icon: 'FOLDER_CLOSE' },
-  tags:                           { title: 'Tags',                         icon: 'TAG_LINE' },
+  tags:                           { title: 'Tags',                         icon: 'TAG_TREE' },
   'saved-searches':               { title: 'Saved Searches',               icon: 'SEARCH' },
   inspector:                      { title: 'Inspector',                    icon: 'INFO' },
   'file-tags-editor':             { title: 'File Tags Editor',             icon: 'TAG_LINE' },

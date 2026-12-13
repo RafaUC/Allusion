@@ -10,6 +10,7 @@ import {
   type DockTabGroupView,
 } from 'widgets/dock';
 import { getFirstLeaf } from 'widgets/dock/treeQueries';
+import { isPanelId, PANEL_METADATA } from './panelIds';
 
 interface DockNodeViewProps {
   node: DockNode;
@@ -17,11 +18,16 @@ interface DockNodeViewProps {
 
 type DockTabGroupNode = Extract<DockNode, { kind: 'tab-group' }>;
 
+function getTabLabel(panelId: string): string {
+  return isPanelId(panelId) ? PANEL_METADATA[panelId].title : panelId;
+}
+
 /** Shared view mapping for every leaf, collapsed or not. */
 function toTabGroupView(leaf: DockTabGroupNode, collapsed: boolean): DockTabGroupView {
   return {
     nodeId: leaf.id,
     tabs: leaf.tabs.slice(),
+    tabLabels: Object.fromEntries(leaf.tabs.map((panelId) => [panelId, getTabLabel(panelId)])),
     activeTabId: leaf.activeTabId,
     collapsed,
   };

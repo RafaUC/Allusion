@@ -5,12 +5,16 @@ import { IconSet } from 'widgets';
 import { ToolbarButton } from 'widgets/toolbar';
 import { FileRemoval } from '../../components/RemovalAlert';
 import { useStore } from '../../contexts/StoreContext';
-import {
-  FileExifEditorButton,
-  FileExtraPropertiesEditorButton,
-  FileTagEditorButton,
-  InspectorButton,
-} from './ToolbarButtons';
+import { PanelToggleButton } from './ToolbarButtons';
+import { PANEL_TOGGLE_TOOLBAR_ITEMS, type PanelToggleToolbarItemId } from './toolbarLayout';
+
+/** Panels that stay reachable from the compact slide-mode toolbar. */
+const SLIDE_MODE_PANEL_ITEMS: readonly PanelToggleToolbarItemId[] = [
+  'panel-file-tags',
+  'panel-extra-properties',
+  'panel-file-info',
+  'panel-inspector',
+];
 
 export const FileSelectionCommand = observer(() => {
   const { uiStore, fileStore } = useStore();
@@ -70,13 +74,11 @@ export const SlideModeCommand = observer(() => {
 
       <div className="spacer" />
 
-      {layoutStore.isToolbarItemVisible('panel-file-tags') && <FileTagEditorButton />}
-      {layoutStore.isToolbarItemVisible('panel-extra-properties') && (
-        <FileExtraPropertiesEditorButton />
+      {SLIDE_MODE_PANEL_ITEMS.map((itemId) =>
+        layoutStore.isToolbarItemVisible(itemId) ? (
+          <PanelToggleButton key={itemId} panelId={PANEL_TOGGLE_TOOLBAR_ITEMS[itemId]} />
+        ) : null,
       )}
-      {layoutStore.isToolbarItemVisible('panel-file-info') && <FileExifEditorButton />}
-
-      {layoutStore.isToolbarItemVisible('panel-inspector') && <InspectorButton />}
     </>
   );
 });

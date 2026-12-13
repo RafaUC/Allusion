@@ -70,16 +70,30 @@ export const TOGGLEABLE_TOOLBAR_ITEM_IDS: readonly ToggleableToolbarItemId[] =
 
 export type ToolbarItemVisibility = Record<ToggleableToolbarItemId, boolean>;
 
+/** Toolbar items whose only job is toggling a dock panel's presence. */
+export type PanelToggleToolbarItemId = Extract<ToolbarItemId, `panel-${string}`>;
+
 /**
  * Panel-backed items rendered by the shared presence toggle: the toolbar button
- * is just "show/hide this panel". The file editors keep dedicated buttons
- * because their click also focuses the editor or requires a selection.
+ * is always just "show/hide this panel". Selection guards, editor modes and
+ * other panel-specific behaviour belong to the panel content, not the toolbar.
+ *
+ * Typing this as a full record keeps every `panel-*` toolbar item mapped, so a
+ * new panel cannot silently fall back to a bespoke button.
  */
-export const PANEL_TOGGLE_TOOLBAR_ITEMS: Partial<Record<ToolbarItemId, PanelId>> = {
+export const PANEL_TOGGLE_TOOLBAR_ITEMS: Record<PanelToggleToolbarItemId, PanelId> = {
   'panel-locations': 'locations',
   'panel-tags': 'tags',
   'panel-saved-searches': 'saved-searches',
+  'panel-inspector': 'inspector',
+  'panel-file-tags': 'file-tags-editor',
+  'panel-extra-properties': 'file-extra-properties-editor',
+  'panel-file-info': 'file-info',
 };
+
+export function isPanelToggleToolbarItemId(id: ToolbarItemId): id is PanelToggleToolbarItemId {
+  return Object.prototype.hasOwnProperty.call(PANEL_TOGGLE_TOOLBAR_ITEMS, id);
+}
 
 const NON_PANEL_TOOLBAR_ITEM_LABELS = {
   selection: 'Selection counter',
