@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect } from 'react';
+import React, { useEffect } from 'react';
 import { observer } from 'mobx-react-lite';
 
 import { useStore } from './contexts/StoreContext';
@@ -21,13 +21,11 @@ import { useClipboardImporter } from './hooks/useClipboardImporter';
 const PLATFORM = process.platform;
 
 const App = observer(() => {
-  const { uiStore, layoutStore } = useStore();
+  const { uiStore } = useStore();
 
   // Listen to responses of Web Workers
   useWorkerListener();
   useClipboardImporter(uiStore);
-
-  const isOutlinerOpen = layoutStore.isOutlinerOpen;
 
   useEffect(() => {
     // Add listener for global keyboard shortcuts
@@ -36,16 +34,9 @@ const App = observer(() => {
     return () => window.removeEventListener('keydown', uiStore.processGlobalShortCuts);
   }, [uiStore.processGlobalShortCuts]);
 
-  // Automatically expand outliner when detecting a drag event
-  const openOutlinerOnDragEnter = useCallback(() => {
-    if (!isOutlinerOpen) {
-      layoutStore.toggleOutliner();
-    }
-  }, [layoutStore, isOutlinerOpen]);
-
   return (
     <CustomThemeProvider>
-      <DropContextProvider onDragEnter={openOutlinerOnDragEnter}>
+      <DropContextProvider>
         <div
           data-os={PLATFORM}
           data-fullscreen={uiStore.isFullScreen}

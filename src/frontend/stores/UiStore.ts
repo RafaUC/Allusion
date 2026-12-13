@@ -54,8 +54,8 @@ const ScrollbarsStyles = ['classic', 'hover'] as const;
 export type ScrollbarsStyle = (typeof ScrollbarsStyles)[number];
 
 export interface IHotkeyMap {
-  // Outliner actions
-  toggleOutliner: string;
+  // Panel actions
+  toggleAllPanels: string;
   replaceQuery: string;
 
   // Inspector actions
@@ -92,7 +92,7 @@ export interface IHotkeyMap {
 
 // https://blueprintjs.com/docs/#core/components/hotkeys.dialog
 export const defaultHotkeyMap: IHotkeyMap = {
-  toggleOutliner: '1',
+  toggleAllPanels: '1',
   toggleInspector: '2',
   openFileTagsEditor: '3',
   toggleEditTagProperties: '4',
@@ -164,9 +164,6 @@ type PersistentPreferenceFields =
   | 'inheritedTagsVisibilityMode'
   | 'isThumbnailFilenameOverlayEnabled'
   | 'isThumbnailResolutionOverlayEnabled'
-  | 'outlinerWidth'
-  | 'outlinerExpansion'
-  | 'outlinerHeights'
   | 'slideInspectorWidth'
   | 'overviewInspectorWidth'
   | 'recentlyUsedTagsMaxLength'
@@ -184,7 +181,6 @@ type PersistentPreferenceFields =
   | 'searchRootGroup';
 
 class UiStore {
-  static MIN_OUTLINER_WIDTH = 192; // default of 12 rem
   static MIN_INSPECTOR_WIDTH = 288; // default of 18 rem
   static MAX_RECENTLY_USED_TAGS = 40;
   static MAX_TAGGING_SERVICE_PARALLEL_REQUESTS = 10;
@@ -211,9 +207,6 @@ class UiStore {
   @observable method: ViewMethod = ViewMethod.Grid;
   @observable isSlideMode: boolean = false;
   @observable isFullScreen: boolean = false;
-  @observable outlinerWidth: number = UiStore.MIN_OUTLINER_WIDTH;
-  readonly outlinerExpansion = observable<boolean>([true, true, true, true]);
-  readonly outlinerHeights = observable<number>([200, 200, 200, 200]);
   @observable slideInspectorWidth: number = UiStore.MIN_INSPECTOR_WIDTH;
   @observable overviewInspectorWidth: number = UiStore.MIN_INSPECTOR_WIDTH;
   /** Whether to show the tags on images in the content view */
@@ -1380,8 +1373,8 @@ class UiStore {
     const { hotkeyMap } = this;
     let isMatch = true;
     // UI
-    if (matches(hotkeyMap.toggleOutliner)) {
-      this.rootStore.layoutStore.toggleOutliner();
+    if (matches(hotkeyMap.toggleAllPanels)) {
+      this.rootStore.layoutStore.toggleAllPanels();
     } else if (matches(hotkeyMap.toggleInspector)) {
       this.rootStore.layoutStore.toggleInspector();
     } else if (matches(hotkeyMap.openFileTagsEditor)) {
@@ -1434,29 +1427,6 @@ class UiStore {
     if (isMatch) {
       e.preventDefault();
     }
-  }
-
-  @action.bound moveOutlinerSplitter(x: number, width: number): void {
-    const layoutStore = this.rootStore.layoutStore;
-    if (layoutStore.isOutlinerOpen) {
-      const w = clamp(x, UiStore.MIN_OUTLINER_WIDTH, width * 0.75);
-      this.outlinerWidth = w;
-
-      // Automatically collapse if less than 3/4 of min-width?
-      if (x < UiStore.MIN_OUTLINER_WIDTH * 0.75) {
-        layoutStore.setOutlinerOpen(false);
-      }
-    } else if (x >= UiStore.MIN_OUTLINER_WIDTH) {
-      layoutStore.setOutlinerOpen(true);
-    }
-  }
-
-  @action.bound setOutlinerExpansion(newVal: boolean[]): void {
-    this.outlinerExpansion.replace(newVal);
-  }
-
-  @action.bound setOutlinerHeights(newVal: number[]): void {
-    this.outlinerHeights.replace(newVal);
   }
 
   @action.bound replaceBulkAutoRemoveStrings(newVal: string[]): void {
@@ -1593,12 +1563,6 @@ class UiStore {
         if (prefs.galleryVideoPlaybackMode) {
           this.setGalleryVideoPlaybackMode(prefs.galleryVideoPlaybackMode);
         }
-        if (prefs.outlinerExpansion) {
-          this.setOutlinerExpansion(prefs.outlinerExpansion);
-        }
-        if (prefs.outlinerHeights) {
-          this.setOutlinerHeights(prefs.outlinerHeights);
-        }
 
         if (prefs.bulkAutoRemoveStrings) {
           this.replaceBulkAutoRemoveStrings(prefs.bulkAutoRemoveStrings);
@@ -1626,7 +1590,6 @@ class UiStore {
         this.isThumbnailResolutionOverlayEnabled = Boolean(prefs.isThumbnailResolutionOverlayEnabled ?? false); // eslint-disable-line prettier/prettier
         this.isClearTagSelectorsOnSelectEnabled = Boolean(prefs.isClearTagSelectorsOnSelectEnabled ?? false); // eslint-disable-line prettier/prettier
         this.isIncludeSubtagsOnMatchEnabled = Boolean(prefs.isIncludeSubtagsOnMatchEnabled ?? false); // eslint-disable-line prettier/prettier
-        this.outlinerWidth = Math.max(Number(prefs.outlinerWidth), UiStore.MIN_OUTLINER_WIDTH);
         this.slideInspectorWidth = Math.max(Number(prefs.slideInspectorWidth), UiStore.MIN_INSPECTOR_WIDTH); // eslint-disable-line prettier/prettier
         this.overviewInspectorWidth = Math.max(Number(prefs.overviewInspectorWidth), UiStore.MIN_INSPECTOR_WIDTH); // eslint-disable-line prettier/prettier
         Object.entries<string>(prefs.hotkeyMap).forEach(
@@ -1706,11 +1669,8 @@ class UiStore {
       thumbnailTagOverlayMode: this.thumbnailTagOverlayMode,
       inheritedTagsVisibilityMode: this.inheritedTagsVisibilityMode,
       isThumbnailResolutionOverlayEnabled: this.isThumbnailResolutionOverlayEnabled,
-      outlinerExpansion: this.outlinerExpansion.slice(),
-      outlinerHeights: this.outlinerHeights.slice(),
       autoDisableBulkTagNames: this.autoDisableBulkTagNames.slice(),
       bulkAutoRemoveStrings: this.bulkAutoRemoveStrings.slice(),
-      outlinerWidth: this.outlinerWidth,
       slideInspectorWidth: this.slideInspectorWidth,
       overviewInspectorWidth: this.overviewInspectorWidth,
       isRefreshLocationsStartupEnabled: this.isRefreshLocationsStartupEnabled,
