@@ -13,19 +13,14 @@ import SecondaryCommands from './SecondaryCommands';
 import { ToolbarItem } from './ToolbarItem';
 import {
   isGrowableToolbarItem,
+  isPanelToggleToolbarItemId,
   isToolbarSeparatorId,
   PANEL_TOGGLE_TOOLBAR_ITEMS,
   sanitizeToolbarOrder,
   type ToolbarItemId,
   type ToolbarOrderItemId,
 } from './toolbarLayout';
-import {
-  FileExifEditorButton,
-  FileExtraPropertiesEditorButton,
-  FileTagEditorButton,
-  InspectorButton,
-  PanelToggleButton,
-} from './ToolbarButtons';
+import { PanelToggleButton } from './ToolbarButtons';
 
 interface DropTarget {
   id: ToolbarOrderItemId;
@@ -114,20 +109,12 @@ const AppToolbar = observer(() => {
   }, [layoutStore, order]);
 
   const renderItem = (id: ToolbarItemId): React.ReactNode => {
-    // Uniform presence toggles are data-driven; dedicated commands stay below.
-    const panelId = PANEL_TOGGLE_TOOLBAR_ITEMS[id];
-    if (panelId) {
-      return <PanelToggleButton panelId={panelId} />;
+    // Every panel-backed item is a uniform presence toggle; the switch below
+    // only holds commands that need selection or editor state.
+    if (isPanelToggleToolbarItemId(id)) {
+      return <PanelToggleButton panelId={PANEL_TOGGLE_TOOLBAR_ITEMS[id]} />;
     }
     switch (id) {
-      case 'panel-file-tags':
-        return <FileTagEditorButton />;
-      case 'panel-extra-properties':
-        return <FileExtraPropertiesEditorButton />;
-      case 'panel-file-info':
-        return <FileExifEditorButton />;
-      case 'panel-inspector':
-        return <InspectorButton />;
       case 'searchbar':
         return <Searchbar />;
       case 'selection':

@@ -103,6 +103,7 @@ import TAG_GROUP_OPEN from 'resources/icons/tag-group-open.svg?react';
 import TAG_GROUP from 'resources/icons/tag-group.svg?react';
 import TAG from 'resources/icons/tag.svg?react';
 import TAG_LINE from 'resources/icons/tag-line.svg?react';
+import TAG_TREE from 'resources/icons/tag-tree.svg?react';
 import THUMB_SM from 'resources/icons/thumb-sm.svg?react';
 import THUMB_MD from 'resources/icons/thumb-md.svg?react';
 import THUMB_BG from 'resources/icons/thumb-bg.svg?react';
@@ -211,6 +212,7 @@ const IconSet = {
   TAG_GROUP: toSvg(TAG_GROUP),
   TAG: toSvg(TAG),
   TAG_LINE: toSvg(TAG_LINE),
+  TAG_TREE: toSvg(TAG_TREE),
   THUMB_SM: toSvg(THUMB_SM),
   THUMB_MD: toSvg(THUMB_MD),
   THUMB_BG: toSvg(THUMB_BG),

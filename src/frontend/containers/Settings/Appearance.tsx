@@ -121,31 +121,6 @@ export const Appearance = observer(() => {
         </RadioGroup>
       </div>
 
-      <h3>Layout</h3>
-
-      <div className="vstack">
-        <Button
-          icon={IconSet.RELOAD}
-          text="Reset layout and toolbar"
-          tooltip="Restore the default panel layout, panel visibility, toolbar order and toolbar items"
-          onClick={resetLayoutAndToolbar}
-        />
-      </div>
-
-      <h3>Toolbar Items</h3>
-
-      <div className="vstack">
-        {TOGGLEABLE_TOOLBAR_ITEM_IDS.map((id) => (
-          <Toggle
-            key={id}
-            checked={layoutStore.isToolbarItemVisible(id)}
-            onChange={() => layoutStore.toggleToolbarItemVisibility(id)}
-          >
-            {TOOLBAR_ITEM_LABELS[id]}
-          </Toggle>
-        ))}
-      </div>
-
       <h3>Thumbnail</h3>
 
       <div className="vstack">
@@ -261,6 +236,31 @@ export const Appearance = observer(() => {
           min={markdownZoomFactorOptions[0].value}
           max={markdownZoomFactorOptions[markdownZoomFactorOptions.length - 1].value}
           step={0.05}
+        />
+      </div>
+
+      <h3>Toolbar Items</h3>
+
+      <div className="vstack">
+        {TOGGLEABLE_TOOLBAR_ITEM_IDS.map((id) => (
+          <Toggle
+            key={id}
+            checked={layoutStore.isToolbarItemVisible(id)}
+            onChange={() => layoutStore.toggleToolbarItemVisibility(id)}
+          >
+            {TOOLBAR_ITEM_LABELS[id]}
+          </Toggle>
+        ))}
+      </div>
+
+      <h3>Layout</h3>
+
+      <div className="vstack">
+        <Button
+          icon={IconSet.RELOAD}
+          text="Reset layout and toolbar"
+          tooltip="Restore the default panel layout, panel visibility, toolbar order and toolbar items"
+          onClick={resetLayoutAndToolbar}
         />
       </div>
     </>

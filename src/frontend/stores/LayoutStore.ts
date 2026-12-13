@@ -576,8 +576,14 @@ export default class LayoutStore {
   @action.bound togglePanel(panelId: PanelId): void {
     if (this.isPanelOpen(panelId)) {
       this.closePanel(panelId);
-    } else {
-      this.openPanel(panelId);
+      return;
+    }
+    this.openPanel(panelId);
+    // Opening the tag editor means the user wants to type a tag right away;
+    // keep that behaviour on this shared presence path so the toolbar does not
+    // need a dedicated button.
+    if (panelId === 'file-tags-editor') {
+      this.rootStore.uiStore.setFocusTagEditor(true);
     }
   }
 
@@ -608,14 +614,6 @@ export default class LayoutStore {
 
   @action.bound closeInspector(): void {
     this.closePanel('inspector');
-  }
-
-  @action.bound toggleFileTagsEditor(): void {
-    if (this.isPanelOpen('file-tags-editor')) {
-      this.closeFileTagsEditor();
-    } else {
-      this.openFileTagsEditor();
-    }
   }
 
   /**
