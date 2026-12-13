@@ -4,12 +4,14 @@
  * Pure module: no React, no MobX, no DOM.
  */
 import { BASE_PANEL_ID, isPanelId, PanelIds, type PanelId } from './panelIds';
-import type {
-  FloatingPanelState,
-  LastPlacement,
-  LayoutParseResult,
-  LayoutPersistencePayload,
-  PanelState,
+import {
+  LayoutModes,
+  type FloatingPanelState,
+  type LastPlacement,
+  type LayoutDTO,
+  type LayoutMode,
+  type LayoutParseResult,
+  type PanelState,
 } from '../../../api/layout';
 import { createDefaultLayout, defaultPanelState } from './defaultLayout';
 import { DockNode, LayoutIssue } from './types';
@@ -172,12 +174,26 @@ export function parsePersistedLayout(value: unknown): LayoutParseResult {
   return { layout, usedFallback };
 }
 
-function isLayoutPersistencePayload(value: unknown): value is LayoutPersistencePayload {
-  return isRecord(value) && isRecord(value.layout);
+/** Extracts and validates the per-mode snapshots from a persisted payload. */
+export function parsePersistedLayoutSnapshots(
+  value: unknown,
+): Partial<Record<LayoutMode, LayoutDTO>> {
+  const result: Partial<Record<LayoutMode, LayoutDTO>> = {};
+  const record = isRecord(value) ? value : {};
+  const snapshots = isRecord(record.layoutSnapshots) ? record.layoutSnapshots : {};
+
+  for (const mode of LayoutModes) {
+    const candidate = snapshots[mode];
+    if (isRecord(candidate) && isDockNode(candidate.root)) {
+      result[mode] = validateLayoutDTO(candidate).layout;
+    }
+  }
+
+  return result;
 }
 
 function parseLayoutPayload(value: unknown): ValidationResult {
-  if (isLayoutPersistencePayload(value)) {
+  if (isRecord(value) && isRecord(value.layout)) {
     return validateLayoutDTO(value.layout);
   }
   if (isRecord(value) && 'root' in value) {

@@ -484,14 +484,20 @@ class UiStore {
 
   @action.bound enableSlideMode(): void {
     this.isSlideMode = true;
+    this.rootStore.layoutStore.setLayoutMode('slide');
   }
 
   @action.bound disableSlideMode(): void {
     this.isSlideMode = false;
+    this.rootStore.layoutStore.setLayoutMode('normal');
   }
 
   @action.bound toggleSlideMode(): void {
-    this.isSlideMode = !this.isSlideMode;
+    if (this.isSlideMode) {
+      this.disableSlideMode();
+      return;
+    }
+    this.enableSlideMode();
   }
 
   /** This does not actually set the window to full-screen, just for bookkeeping! Use RendererMessenger instead */

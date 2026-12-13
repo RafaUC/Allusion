@@ -11,7 +11,9 @@ import type {
   FloatingPanelState,
   LastPlacement,
   LayoutDTO,
+  LayoutMode,
   LayoutPersistencePayload,
+  LayoutSnapshots,
   PanelState,
 } from '../../api/layout';
 import { MIN_SPLIT_RATIO, splitSpecForMode } from '../../../widgets/dock/geometry';
@@ -42,11 +44,16 @@ import type {
   DockNode,
 } from '../containers/AppLayout/types';
 import type RootStore from './RootStore';
-import { parsePersistedLayout } from '../containers/AppLayout/layoutUtils';
 import {
+  parsePersistedLayout,
+  parsePersistedLayoutSnapshots,
+} from '../containers/AppLayout/layoutUtils';
+import {
+  createContentOnlyLayout,
   createDefaultLayout,
   defaultPanelState,
   getLeafNodeId,
+  MAIN_SPLIT_ID,
 } from '../containers/AppLayout/defaultLayout';
 
 export const LAYOUT_STORAGE_KEY = 'layout';
@@ -106,7 +113,10 @@ function clampShare(share: number | undefined): number {
  *
  * Persistence is store-level: the whole graph is serialized into the versioned
  * preferences payload, and loading only validates plus merges defaults (no
- * migration logic). Graph↔DTO conversion lives here as private helpers.
+ * migration logic). Each layout mode (`normal`, `slide`, `all-closed`) keeps its
+ * own snapshot; switching modes stores the live graph in the outgoing snapshot
+ * so every mode survives a restart with the arrangement the user left it in.
+ * Graph↔DTO conversion lives here as private helpers.
  *
  * Toolbar order/visibility and the toolbar actions over panels belong to this
  * store as well.
@@ -121,16 +131,23 @@ export default class LayoutStore {
   /** Presence/restore state per registered panel. Store-private; use `panelStates` to read. */
   private readonly panelStateRegistry = observable.map<PanelId, PanelState>();
   @observable private _focusedPanelId: PanelId = BASE_PANEL_ID;
+  /** Mode whose live layout is currently installed. */
+  @observable private _activeLayoutMode: LayoutMode = 'normal';
   /**
-   * Layout captured when `toggleAllPanels` hid everything. `null` means nothing
-   * is hidden. Transient: it is never persisted as the current layout, and any
-   * manual open/close invalidates it so the next toggle starts a fresh hide.
-   * While hidden, `getPersistentPreferences` writes this layout instead of the
-   * all-closed graph so quitting does not leave every panel closed.
+   * Static per-mode layouts. The active mode's live graph is written back on
+   * mode switches and persistence, so edits survive a restart. The all-closed
+   * snapshot only ever holds its own edits; entering the mode always rebuilds it
+   * from scratch, so it never restores a previous arrangement.
    */
-  private _hiddenLayoutSnapshot: LayoutDTO | null = null;
-  /** Guards snapshot invalidation while a bulk hide/restore is running. */
-  private _isTogglingAllPanels = false;
+  @observable.ref private _layoutSnapshots: LayoutSnapshots = {
+    normal: createContentOnlyLayout(),
+    slide: createContentOnlyLayout(),
+    'all-closed': createContentOnlyLayout(),
+  };
+  /** Boot normal layout, kept as the reset target for the normal mode. */
+  private _defaultNormalLayout: LayoutDTO = createContentOnlyLayout();
+  /** Mode to return to when `toggleAllPanels` leaves the all-closed mode. */
+  private _modeBeforeAllClosed: LayoutMode = 'normal';
 
   /**
    * Transient drag snapshots. These are immutable values replaced wholesale on
@@ -152,6 +169,7 @@ export default class LayoutStore {
     this.rootStore = rootStore;
     makeObservable(this);
     this._installInitialLayout();
+    this._layoutSnapshots = this._defaultLayoutSnapshots();
   }
 
   // ---------------------------------------------------------------------------
@@ -193,6 +211,21 @@ export default class LayoutStore {
   /** Which toolbar items are visible. The `more` menu is always visible. */
   get toolbarItemVisibility(): Readonly<ToolbarItemVisibility> {
     return this._toolbarItemVisibility;
+  }
+
+  /** Snapshot held for each layout mode. */
+  get layoutSnapshots(): Readonly<LayoutSnapshots> {
+    return this._layoutSnapshots;
+  }
+
+  /** Mode whose layout is currently installed. */
+  get activeLayoutMode(): LayoutMode {
+    return this._activeLayoutMode;
+  }
+
+  /** True while the all-closed mode is active (all optional panels hidden). */
+  get isAllClosedMode(): boolean {
+    return this._activeLayoutMode === 'all-closed';
   }
 
   // ---------------------------------------------------------------------------
@@ -477,9 +510,70 @@ export default class LayoutStore {
   }
 
   @action.bound resetLayout(): void {
-    this._installInitialLayout();
+    this._layoutSnapshots = this._defaultLayoutSnapshots();
+    this._modeBeforeAllClosed = 'normal';
+    this._installLayoutDTO(this._layoutSnapshots[this._activeLayoutMode]);
     this._activeDragSession = null;
     this._hoveredAnchor = null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Layout modes
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Switches modes: the live graph is stored in the outgoing mode's own
+   * snapshot, then the target snapshot is installed. Entering all-closed always
+   * rebuilds its snapshot as an empty layout, so a previous visit never leaks
+   * panels back in.
+   */
+  @action.bound setLayoutMode(mode: LayoutMode): void {
+    if (mode === this._activeLayoutMode) {
+      return;
+    }
+    this._captureActiveLayoutSnapshot();
+    if (mode === 'all-closed') {
+      this._modeBeforeAllClosed = this._activeLayoutMode;
+      this._layoutSnapshots = {
+        ...this._layoutSnapshots,
+        'all-closed': createContentOnlyLayout(),
+      };
+    }
+    this._installLayoutDTO(this._layoutSnapshots[mode]);
+    this._activeLayoutMode = mode;
+    this._activeDragSession = null;
+    this._hoveredAnchor = null;
+  }
+
+  /** Stores the live layout in a mode snapshot, by default the active mode. */
+  @action.bound saveLayoutSnapshot(mode: LayoutMode = this._activeLayoutMode): void {
+    this._layoutSnapshots = { ...this._layoutSnapshots, [mode]: this._serializeLayout() };
+  }
+
+  /** Restores a mode snapshot to its boot default; installs it when active. */
+  @action.bound resetLayoutSnapshot(mode: LayoutMode): void {
+    const snapshot = mode === 'normal' ? this._defaultNormalLayout : createContentOnlyLayout();
+    this._layoutSnapshots = { ...this._layoutSnapshots, [mode]: snapshot };
+    if (this._activeLayoutMode === mode) {
+      this._installLayoutDTO(snapshot);
+    }
+  }
+
+  /** Boot snapshots: the normal default plus the content-only modes. */
+  private _defaultLayoutSnapshots(): LayoutSnapshots {
+    return {
+      normal: this._defaultNormalLayout,
+      slide: createContentOnlyLayout(),
+      'all-closed': createContentOnlyLayout(),
+    };
+  }
+
+  /** Writes the live layout into the active mode's own snapshot. */
+  private _captureActiveLayoutSnapshot(): void {
+    this._layoutSnapshots = {
+      ...this._layoutSnapshots,
+      [this._activeLayoutMode]: this._serializeLayout(),
+    };
   }
 
   // ---------------------------------------------------------------------------
@@ -518,7 +612,6 @@ export default class LayoutStore {
     if (panelId === BASE_PANEL_ID) {
       return;
     }
-    this._invalidateHiddenPanelsSnapshot();
     const state = this.panelStateRegistry.get(panelId) ?? { open: false };
     if (state.open && this._isPanelPlaced(panelId)) {
       return;
@@ -552,7 +645,6 @@ export default class LayoutStore {
     if (panelId === BASE_PANEL_ID) {
       return;
     }
-    this._invalidateHiddenPanelsSnapshot();
     const state = this.panelStateRegistry.get(panelId) ?? { open: false };
     if (!state.open && !this._containsPanel(this.root, panelId)) {
       return;
@@ -684,41 +776,13 @@ export default class LayoutStore {
   }
 
   /**
-   * Hides every open non-base panel, or restores the layout captured before
-   * hiding. Closing panels one by one mutates the graph and invalidates the
-   * recorded placements, so the hide path snapshots the whole layout and the
-   * restore path installs it back instead of reopening panels individually.
+   * Switches between the last visible mode and all-closed. Entering all-closed
+   * always installs a fresh empty layout; leaving restores the mode that was
+   * active before.
    */
   @action.bound toggleAllPanels(): void {
-    this._isTogglingAllPanels = true;
-    try {
-      if (this._hiddenLayoutSnapshot !== null) {
-        const snapshot = this._hiddenLayoutSnapshot;
-        this._hiddenLayoutSnapshot = null;
-        this._installLayoutDTO(snapshot);
-        return;
-      }
-
-      const openPanelIds = PanelIds.filter(
-        (panelId) => panelId !== BASE_PANEL_ID && this.isPanelOpen(panelId),
-      );
-      if (openPanelIds.length === 0) {
-        return;
-      }
-
-      this._hiddenLayoutSnapshot = this._serializeLayout();
-      for (const panelId of openPanelIds) {
-        this.closePanel(panelId);
-      }
-    } finally {
-      this._isTogglingAllPanels = false;
-    }
-  }
-
-  private _invalidateHiddenPanelsSnapshot(): void {
-    if (!this._isTogglingAllPanels) {
-      this._hiddenLayoutSnapshot = null;
-    }
+    const target: LayoutMode = this.isAllClosedMode ? this._modeBeforeAllClosed : 'all-closed';
+    this.setLayoutMode(target);
   }
 
   @action.bound resetPanelVisibility(): void {
@@ -747,7 +811,18 @@ export default class LayoutStore {
     if (raw) {
       try {
         const prefs = JSON.parse(raw) as Partial<LayoutPersistencePayload> | null;
-        this._installLayoutDTO(parsePersistedLayout(prefs).layout);
+        const defaults = this._defaultLayoutSnapshots();
+        const snapshots = parsePersistedLayoutSnapshots(prefs);
+        this._layoutSnapshots = {
+          normal: snapshots.normal ?? defaults.normal,
+          slide: snapshots.slide ?? defaults.slide,
+          'all-closed': snapshots['all-closed'] ?? defaults['all-closed'],
+        };
+        // The visible layout always starts in normal mode; UiStore re-activates
+        // slide mode (and its snapshot) after the remembered files are loaded.
+        this._activeLayoutMode = 'normal';
+        this._modeBeforeAllClosed = 'normal';
+        this._installLayoutDTO(this._layoutSnapshots.normal);
         this.setToolbarOrder(sanitizeToolbarOrder(prefs?.toolbarOrder));
         this._toolbarItemVisibility = sanitizeToolbarVisibility(prefs?.toolbarItemVisibility);
         return;
@@ -763,10 +838,15 @@ export default class LayoutStore {
   }
 
   getPersistentPreferences(): LayoutPersistencePayload {
+    // The active mode's snapshot always mirrors the live graph, including
+    // all-closed: edits made there only ever overwrite its own snapshot and
+    // never leak into the normal or slide layouts.
+    const snapshots: LayoutSnapshots = {
+      ...this._layoutSnapshots,
+      [this._activeLayoutMode]: this._serializeLayout(),
+    };
     return {
-      // While hidden, persist the last visible layout so a restart brings the
-      // panels back instead of restoring an all-closed graph.
-      layout: this._hiddenLayoutSnapshot ?? this._serializeLayout(),
+      layoutSnapshots: snapshots,
       toolbarOrder: this.toolbarOrderList.slice(),
       toolbarItemVisibility: { ...this._toolbarItemVisibility },
     };
@@ -816,18 +896,24 @@ export default class LayoutStore {
   /**
    * Installs the production default: the full layout with the legacy hidden
    * panels closed through the store's own close path, so their placement is
-   * recorded exactly like a user-driven close.
+   * recorded exactly like a user-driven close. The resulting graph is kept as
+   * the normal reset target.
+   *
+   * Runs as an action: this is the one place that serializes the graph without a
+   * reactive context (nothing observes it yet), and the reads are a one-off
+   * snapshot rather than a subscription.
    */
+  @action
   private _installInitialLayout(): void {
     this._installLayoutDTO(createDefaultLayout());
     for (const panelId of INITIALLY_CLOSED_PANELS) {
       this.closePanel(panelId);
     }
+    this._defaultNormalLayout = this._serializeLayout();
   }
 
   @action
   private _installLayoutDTO(dto: LayoutDTO): void {
-    this._hiddenLayoutSnapshot = null;
     for (const node of this.nodeRegistry.values()) {
       node.dispose();
     }
@@ -1041,10 +1127,23 @@ export default class LayoutStore {
     }
     const ratio = clampShare(share);
     const inverse = 1 - ratio;
-    const split = new ClientDockSplit(this._nextNodeId('split'), spec.axis);
-    this.nodeRegistry.set(split.id, split);
     const oldParent = anchor.group.parent;
     const oldIndex = oldParent?.indexOf(anchor.group) ?? -1;
+
+    // Reuse a single-child parent on the same axis instead of nesting a new
+    // split. The content-only root is exactly that shape, and nesting would
+    // change the tree depth: normalization then flattens the outer split and the
+    // root id changes, which remounts the content pane on the next mode switch.
+    if (oldParent && oldParent.children.length === 1 && oldParent.axis === spec.axis) {
+      oldParent.setChildren(
+        spec.before ? [inserted, anchor.group] : [anchor.group, inserted],
+        spec.before ? [ratio, inverse] : [inverse, ratio],
+      );
+      return true;
+    }
+
+    const split = new ClientDockSplit(this._nextNodeId('split'), spec.axis);
+    this.nodeRegistry.set(split.id, split);
     if (oldParent) {
       oldParent.replaceChild(oldIndex, split);
     } else if (this._root === anchor.group) {
@@ -1324,7 +1423,7 @@ export default class LayoutStore {
 
   private _normalizeGraph(): void {
     const seen = new Set<PanelId>();
-    let root = this._root ? this._normalizeNode(this._root, seen) : null;
+    let root = this._root ? this._normalizeNode(this._root, seen, true) : null;
 
     // Content must exist and always sit alone in its own leaf inside a split. In dock mode,
     // its gallery is the only child of the overview splitter, so it matches
@@ -1340,7 +1439,20 @@ export default class LayoutStore {
       } else {
         root = content;
       }
-      root = this._normalizeNode(root, new Set()) ?? content;
+      root = this._normalizeNode(root, new Set(), true) ?? content;
+    }
+
+    // A bare content root (a persisted snapshot from before the wrapper existed)
+    // gets the stable main split too, so every mode keeps the content leaf at the
+    // same tree position and a mode switch never remounts the gallery.
+    if (isClientDockTabGroup(root)) {
+      const split = new ClientDockSplit(
+        this.nodeRegistry.has(MAIN_SPLIT_ID) ? this._nextNodeId('split-main') : MAIN_SPLIT_ID,
+        'horizontal',
+      );
+      this.nodeRegistry.set(split.id, split);
+      split.setChildren([root], [1]);
+      root = split;
     }
 
     root.attachTo(undefined);
@@ -1353,7 +1465,11 @@ export default class LayoutStore {
     }
   }
 
-  private _normalizeNode(node: ClientDockNode, seen: Set<PanelId>): ClientDockNode | null {
+  private _normalizeNode(
+    node: ClientDockNode,
+    seen: Set<PanelId>,
+    isRoot = false,
+  ): ClientDockNode | null {
     if (isClientDockTabGroup(node)) {
       return this._normalizeTabGroup(node, seen);
     }
@@ -1375,6 +1491,15 @@ export default class LayoutStore {
       return null;
     }
     if (children.length === 1) {
+      // Keep the root split when it only wraps the base content panel: it anchors
+      // the content pane at the same tree position in every layout mode, so a
+      // mode switch reuses the content pane instead of remounting the gallery.
+      // Nested single-child splits are still flattened, so repeated open/close
+      // cycles cannot grow an unbounded chain of wrappers around the content.
+      if (isRoot && this._containsPanel(children[0], BASE_PANEL_ID)) {
+        node.setChildren(children, [1]);
+        return node;
+      }
       this._deleteNode(node);
       return children[0];
     }

@@ -10,6 +10,9 @@ import { PANEL_TOGGLE_TOOLBAR_ITEMS, type PanelToggleToolbarItemId } from './too
 
 /** Panels that stay reachable from the compact slide-mode toolbar. */
 const SLIDE_MODE_PANEL_ITEMS: readonly PanelToggleToolbarItemId[] = [
+  'panel-locations',
+  'panel-tags',
+  'panel-saved-searches',
   'panel-file-tags',
   'panel-extra-properties',
   'panel-file-info',

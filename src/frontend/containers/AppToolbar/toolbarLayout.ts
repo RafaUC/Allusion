@@ -39,15 +39,16 @@ export type ToolbarOrderItemId = ToolbarItemId | ToolbarSeparatorId;
  * right of it.
  */
 export const DEFAULT_TOOLBAR_ORDER: readonly ToolbarOrderItemId[] = [
+  'separator-1',
   'content-filters',
-  'separator-content',
+  'separator-2',
   'panel-locations',
   'panel-tags',
   'panel-saved-searches',
   'panel-file-tags',
   'panel-extra-properties',
   'panel-file-info',
-  'separator-panels',
+  'separator-3',
   'selection',
   'searchbar',
   'remove-files',
