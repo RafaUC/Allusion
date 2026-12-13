@@ -15,8 +15,8 @@ import {
   ClientTagSearchCriteria,
 } from '../../entities/SearchCriteria';
 import { ClientTag } from '../../entities/Tag';
-import { LocationTreeItemRevealer } from '../Outliner/LocationsPanel';
-import { TagsTreeItemRevealer } from '../Outliner/TagsPanel/TagsTree';
+import { LocationTreeItemRevealer } from '../Panels/LocationsPanel';
+import { TagsTreeItemRevealer } from '../Panels/TagsPanel/TagsTree';
 import { ClientExtraProperty } from 'src/frontend/entities/ExtraProperty';
 import { isFileExtensionVideo } from 'common/fs';
 import { runInAction } from 'mobx';

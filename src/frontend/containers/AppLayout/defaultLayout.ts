@@ -7,7 +7,7 @@
 import { BASE_PANEL_ID, PanelIds, type PanelId } from './panelIds';
 import type { DockSplitNode, DockTabGroupNode, LayoutDTO, PanelState } from './types';
 
-export const OUTLINER_SPLIT_ID = 'split-outliner';
+export const LEFT_PANELS_SPLIT_ID = 'split-left-panels';
 
 /**
  * Deterministic leaf id. `LayoutStore`'s private `_createLeaf` relies on this
@@ -38,9 +38,9 @@ function leafNode(panelId: PanelId): DockTabGroupNode {
 }
 
 export function createDefaultLayout(): LayoutDTO {
-  const leftOutliner: DockSplitNode = {
+  const leftPanels: DockSplitNode = {
     kind: 'split',
-    id: OUTLINER_SPLIT_ID,
+    id: LEFT_PANELS_SPLIT_ID,
     axis: 'vertical',
     children: [leafNode('locations'), leafNode('tags'), leafNode('saved-searches')],
     sizes: [1 / 3, 1 / 3, 1 / 3],
@@ -63,7 +63,7 @@ export function createDefaultLayout(): LayoutDTO {
     kind: 'split',
     id: 'split-main',
     axis: 'horizontal',
-    children: [leftOutliner, leafNode(BASE_PANEL_ID), rightInspector],
+    children: [leftPanels, leafNode(BASE_PANEL_ID), rightInspector],
     sizes: [0.2, 0.6, 0.2],
   };
 

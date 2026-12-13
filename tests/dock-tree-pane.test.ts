@@ -2,7 +2,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import MultiSplitPane from '../widgets/MultiSplit/MultiSplitPane';
 
-describe('dock outliner pane', () => {
+describe('dock tree pane', () => {
   it('should retain the toolbar and header attributes without a second title or collapse', () => {
     const html = renderToStaticMarkup(
       React.createElement(
@@ -19,10 +19,10 @@ describe('dock outliner pane', () => {
     );
 
     expect(html).toContain('id="locations"');
-    expect(html).toContain('dock-outliner-pane__toolbar custom-header');
+    expect(html).toContain('dock-tree-pane__toolbar custom-header');
     expect(html).toContain('aria-label="Location controls"');
     expect(html).toContain('>Add</button>');
-    expect(html).toContain('dock-outliner-pane__body');
+    expect(html).toContain('dock-tree-pane__body');
     expect(html).toContain('Panel content');
     expect(html).not.toContain('<h2');
     expect(html).not.toContain('class="collapse"');
@@ -41,6 +41,6 @@ describe('dock outliner pane', () => {
     expect(html).toContain('<h2>Locations</h2>');
     expect(html).toContain('class="collapse"');
     expect(html).toContain('Panel content');
-    expect(html).not.toContain('dock-outliner-pane');
+    expect(html).not.toContain('dock-tree-pane');
   });
 });

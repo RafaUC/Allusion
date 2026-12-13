@@ -47,7 +47,7 @@ import {
   createDefaultLayout,
   defaultPanelState,
   getLeafNodeId,
-  OUTLINER_SPLIT_ID,
+  LEFT_PANELS_SPLIT_ID,
 } from '../containers/AppLayout/defaultLayout';
 
 export const LAYOUT_STORAGE_KEY = 'layout';
@@ -212,7 +212,7 @@ export default class LayoutStore {
   }
 
   @computed get isOutlinerOpen(): boolean {
-    const node = this.nodeRegistry.get(OUTLINER_SPLIT_ID);
+    const node = this.nodeRegistry.get(LEFT_PANELS_SPLIT_ID);
     return isClientDockSplit(node) ? !node.collapsed : false;
   }
 
@@ -593,11 +593,11 @@ export default class LayoutStore {
   }
 
   @action.bound setOutlinerOpen(open: boolean): void {
-    const node = this.nodeRegistry.get(OUTLINER_SPLIT_ID);
+    const node = this.nodeRegistry.get(LEFT_PANELS_SPLIT_ID);
     if (!isClientDockSplit(node) || node.collapsed === !open) {
       return;
     }
-    this.setCollapsed({ kind: 'container', id: OUTLINER_SPLIT_ID }, !open);
+    this.setCollapsed({ kind: 'container', id: LEFT_PANELS_SPLIT_ID }, !open);
   }
 
   @action.bound toggleOutliner(): void {

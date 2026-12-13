@@ -71,9 +71,9 @@
   display: flex;
 }
 
-// Outliner panels retain their controls while the dock tab owns the title and collapse.
-.dock-outliner-panel,
-.dock-outliner-pane {
+// Tree panels retain their controls while the dock tab owns the title and collapse.
+.dock-tree-panel,
+.dock-tree-pane {
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -90,7 +90,7 @@
   justify-content: flex-start;
   gap: 0.25rem;
   // Never inherit the generic `[role='toolbar']` height: common editor headers
-  // are themselves a toolbar, while outliner headers wrap one. Both must end
+  // are themselves a toolbar, while tree panel headers wrap one. Both must end
   // up with the same 2rem header.
   height: auto;
   min-height: 2rem;
@@ -157,14 +157,14 @@
   padding-inline: 0;
 }
 
-.dock-outliner-pane__body {
+.dock-tree-pane__body {
   flex: 1 1 0;
   min-width: 0;
   min-height: 0;
   overflow: auto;
 }
 
-.dock-outliner-pane__body:has(> .virtualized-tree) {
+.dock-tree-pane__body:has(> .virtualized-tree) {
   overflow: hidden;
 }
 

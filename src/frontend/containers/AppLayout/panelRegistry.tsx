@@ -7,18 +7,18 @@ import { FileExtraPropertiesEditor } from '../../components/FileExtraPropertiesE
 import { FileTagsEditor } from '../../components/FileTagsEditor';
 import ContentView from '../ContentView';
 import Inspector from '../Inspector';
-import LocationsPanel from '../Outliner/LocationsPanel';
-import SavedSearchesPanel from '../Outliner/SavedSearchesPanel';
-import TagsPanel from '../Outliner/TagsPanel';
+import LocationsPanel from '../Panels/LocationsPanel';
+import SavedSearchesPanel from '../Panels/SavedSearchesPanel';
+import TagsPanel from '../Panels/TagsPanel';
 import { useStore } from '../../contexts/StoreContext';
 import type { PanelId } from './panelIds';
 
-/** Keep the hierarchy preference when an outliner panel moves outside the old outliner. */
-const DockOutlinerPanel = observer(({ children }: { children: React.ReactNode }) => {
+/** Keep the hierarchy preference when a tree panel moves. */
+const DockTreePanel = observer(({ children }: { children: React.ReactNode }) => {
   const { uiStore } = useStore();
   return (
     <div
-      className={`dock-outliner-panel ${
+      className={`dock-tree-panel ${
         uiStore.showTreeConnectorLines ? 'show-hierarchy-connector' : ''
       }`}
     >
@@ -27,15 +27,15 @@ const DockOutlinerPanel = observer(({ children }: { children: React.ReactNode })
   );
 });
 
-/** Outliner panels keep their controls while the dock tab owns the title. */
-function dockOutliner(
+/** Tree panels keep their controls while the dock tab owns the title. */
+function dockTreePanel(
   Panel: React.ComponentType<{ dockMode?: boolean }>,
   displayName: string,
 ): React.ComponentType {
   const View = () => (
-    <DockOutlinerPanel>
+    <DockTreePanel>
       <Panel dockMode />
-    </DockOutlinerPanel>
+    </DockTreePanel>
   );
   View.displayName = displayName;
   return View;
@@ -66,7 +66,7 @@ const DockFileExtraPropertiesEditor = () => (
   <DockEditorHeaderSlot>
     {(headerId) => (
       <FileExtraPropertiesEditor
-        id="outliner-extra-porperties"
+        id="extra-properties-editor-panel"
         addButtonContainerID={headerId}
         menuPlacement="right-start"
       />
@@ -90,9 +90,9 @@ const DockContentView = () => (
 /** Components are registered once; the layout determines which instances are mounted. */
 export const PANEL_REGISTRY: Record<PanelId, React.ComponentType> = {
   content: DockContentView,
-  locations: dockOutliner(LocationsPanel, 'DockLocationsPanel'),
-  tags: dockOutliner(TagsPanel, 'DockTagsPanel'),
-  'saved-searches': dockOutliner(SavedSearchesPanel, 'DockSavedSearchesPanel'),
+  locations: dockTreePanel(LocationsPanel, 'DockLocationsPanel'),
+  tags: dockTreePanel(TagsPanel, 'DockTagsPanel'),
+  'saved-searches': dockTreePanel(SavedSearchesPanel, 'DockSavedSearchesPanel'),
   inspector: () => <Inspector dockMode />,
   'file-tags-editor': DockFileTagsEditor,
   'file-extra-properties-editor': DockFileExtraPropertiesEditor,
