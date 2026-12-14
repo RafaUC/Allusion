@@ -14,11 +14,10 @@ const enum TooltipInfo {
 }
 
 /**
- * Content-scope controls that used to live in the outliner action bar.
+ * Content-scope controls for filtering the gallery by all/untagged/missing.
  *
  * They are plain toolbar buttons so the same styles, tooltips and compact
- * behavior apply whether they sit in the main toolbar or in the legacy
- * `OutlinerActionBar` wrapper.
+ * behavior apply in the main toolbar and in slide mode.
  */
 export const ContentFilters = observer(() => {
   const { fileStore, uiStore } = useStore();

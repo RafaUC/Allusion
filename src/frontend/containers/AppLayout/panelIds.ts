@@ -82,7 +82,7 @@ export const PANEL_METADATA: Readonly<Record<PanelId, PanelMetadata>> = {
   'saved-searches':               { title: 'Saved Searches',               icon: 'SEARCH' },
   inspector:                      { title: 'Inspector',                    icon: 'INFO' },
   'file-tags-editor':             { title: 'File Tags Editor',             icon: 'TAG_LINE' },
-  'file-extra-properties-editor': { title: 'Extra File Properties Editor', icon: 'OUTLINER4' },
+  'file-extra-properties-editor': { title: 'Extra File Properties Editor', icon: 'META_INFO' },
   'file-info':                    { title: 'File Info',                    icon: 'META_INFO_2' },
 };
 
