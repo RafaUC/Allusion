@@ -46,10 +46,10 @@ export type FloatingPanelState = {
   id: string;
   panelIds: PanelId[];
   activePanelId: PanelId;
+  /** Desktop bounds in DIP screen coordinates; floats live on the desktop, not in the renderer viewport. */
   bounds: FloatingPanelBounds;
-  /** Native float window id when using the native path; absent for DOM fallback. */
-  windowId?: string;
-  zIndex: number;
+  /** Electron display id hint for restore; bounds are authoritative and clamped when the display set changes. */
+  displayId?: number;
 };
 
 /** Persisted layout graph and per-panel presence state. */

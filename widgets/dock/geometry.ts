@@ -111,15 +111,177 @@ export function normalizePaneGrow(collapsed: boolean[], sizes: number[]): number
 
 export const DEFAULT_FLOAT_SIZE = { width: 360, height: 480 };
 
-/** Floating bounds centered on the drop point, clamped to the viewport. */
-export function getFloatingBounds(
-  clientX: number,
-  clientY: number,
-  viewportWidth: number,
-  viewportHeight: number,
+/** Smallest usable float; work areas smaller than this win and shrink the float. */
+export const MIN_FLOAT_WIDTH = 220;
+export const MIN_FLOAT_HEIGHT = 160;
+
+/** Side/corner a resize gesture drags. */
+export type FloatingResizeEdge = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
+
+/**
+ * Display work area in the same x/y space as float bounds (DIP screen
+ * coordinates). Deliberately not `Rect`: dock hit-testing works in client
+ * space with left/top, floats live on the desktop with x/y.
+ */
+export interface FloatArea {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Normalizes size: integers, never below the minimum. Position is untouched. */
+function normalizeFloatSize(bounds: FloatingPanelBounds): FloatingPanelBounds {
+  return {
+    x: bounds.x,
+    y: bounds.y,
+    width: clamp(Math.round(bounds.width), MIN_FLOAT_WIDTH, Number.MAX_SAFE_INTEGER),
+    height: clamp(Math.round(bounds.height), MIN_FLOAT_HEIGHT, Number.MAX_SAFE_INTEGER),
+  };
+}
+
+function containsPoint(area: FloatArea, x: number, y: number): boolean {
+  return x >= area.x && x < area.x + area.width && y >= area.y && y < area.y + area.height;
+}
+
+/** The work area that contains the float center, or the closest one. */
+export function nearestWorkArea(
+  bounds: FloatingPanelBounds,
+  workAreas: readonly FloatArea[],
+): FloatArea | undefined {
+  if (workAreas.length === 0) {
+    return undefined;
+  }
+  const centerX = bounds.x + bounds.width / 2;
+  const centerY = bounds.y + bounds.height / 2;
+  let best: FloatArea | undefined;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (const area of workAreas) {
+    if (containsPoint(area, centerX, centerY)) {
+      return area;
+    }
+    const dx = Math.max(area.x - centerX, 0, centerX - (area.x + area.width));
+    const dy = Math.max(area.y - centerY, 0, centerY - (area.y + area.height));
+    const distance = dx * dx + dy * dy;
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = area;
+    }
+  }
+  return best;
+}
+
+/**
+ * Floating bounds centered on a desktop point, clamped into the containing
+ * work area. Screen coordinates are DIP; an empty work-area list leaves the
+ * position untouched so callers can normalize again once displays are known.
+ */
+export function getFloatingBoundsAt(
+  screenX: number,
+  screenY: number,
+  workAreas: readonly FloatArea[],
+  size: { width: number; height: number } = DEFAULT_FLOAT_SIZE,
 ): FloatingPanelBounds {
-  const { width, height } = DEFAULT_FLOAT_SIZE;
-  const x = Math.max(0, Math.min(viewportWidth - width, Math.round(clientX - width / 2)));
-  const y = Math.max(0, Math.min(viewportHeight - height, Math.round(clientY - height / 2)));
+  const width = clamp(Math.round(size.width), MIN_FLOAT_WIDTH, Number.MAX_SAFE_INTEGER);
+  const height = clamp(Math.round(size.height), MIN_FLOAT_HEIGHT, Number.MAX_SAFE_INTEGER);
+  return clampFloatingBounds(
+    { x: Math.round(screenX - width / 2), y: Math.round(screenY - height / 2), width, height },
+    workAreas,
+  );
+}
+
+/**
+ * Clamps a float into one display work area, keeping its whole rect visible.
+ * The saved display disappearing moves the float to the nearest work area
+ * without changing its size; with no work areas only the size is normalized.
+ */
+export function clampFloatingBounds(
+  bounds: FloatingPanelBounds,
+  workAreas: readonly FloatArea[],
+): FloatingPanelBounds {
+  const area = nearestWorkArea(bounds, workAreas);
+  const maxWidth = area ? Math.max(1, Math.floor(area.width)) : Number.MAX_SAFE_INTEGER;
+  const maxHeight = area ? Math.max(1, Math.floor(area.height)) : Number.MAX_SAFE_INTEGER;
+  const width = clamp(Math.round(bounds.width), Math.min(MIN_FLOAT_WIDTH, maxWidth), maxWidth);
+  const height = clamp(Math.round(bounds.height), Math.min(MIN_FLOAT_HEIGHT, maxHeight), maxHeight);
+  if (!area) {
+    return { x: Math.round(bounds.x), y: Math.round(bounds.y), width, height };
+  }
+  const x = clamp(Math.round(bounds.x), area.x, Math.max(area.x, area.x + area.width - width));
+  const y = clamp(Math.round(bounds.y), area.y, Math.max(area.y, area.y + area.height - height));
   return { x, y, width, height };
+}
+
+/** Moves a float by a pointer delta without changing its size. */
+export function translateFloatingBounds(
+  bounds: FloatingPanelBounds,
+  deltaX: number,
+  deltaY: number,
+): FloatingPanelBounds {
+  return {
+    x: Math.round(bounds.x + deltaX),
+    y: Math.round(bounds.y + deltaY),
+    width: Math.round(bounds.width),
+    height: Math.round(bounds.height),
+  };
+}
+
+/**
+ * Resizes a float from one edge/corner. The opposite edge stays anchored and
+ * the float never shrinks below `MIN_FLOAT_*`; when dragging past the minimum,
+ * the moving edge stops while the anchored edge stays put.
+ */
+export function resizeFloatingBounds(
+  bounds: FloatingPanelBounds,
+  edge: FloatingResizeEdge,
+  deltaX: number,
+  deltaY: number,
+): FloatingPanelBounds {
+  const base = normalizeFloatSize(bounds);
+  let { x, y, width, height } = base;
+  if (edge.includes('e')) {
+    width = base.width + deltaX;
+  }
+  if (edge.includes('s')) {
+    height = base.height + deltaY;
+  }
+  if (edge.includes('w')) {
+    x = base.x + deltaX;
+    width = base.width - deltaX;
+  }
+  if (edge.includes('n')) {
+    y = base.y + deltaY;
+    height = base.height - deltaY;
+  }
+  if (width < MIN_FLOAT_WIDTH) {
+    if (edge.includes('w')) {
+      x -= MIN_FLOAT_WIDTH - width;
+    }
+    width = MIN_FLOAT_WIDTH;
+  }
+  if (height < MIN_FLOAT_HEIGHT) {
+    if (edge.includes('n')) {
+      y -= MIN_FLOAT_HEIGHT - height;
+    }
+    height = MIN_FLOAT_HEIGHT;
+  }
+  return {
+    x: Math.round(x),
+    y: Math.round(y),
+    width: Math.round(width),
+    height: Math.round(height),
+  };
+}
+
+/** Integer equality for float bounds. */
+export function floatingBoundsEqual(
+  first: FloatingPanelBounds,
+  second: FloatingPanelBounds,
+): boolean {
+  return (
+    first.x === second.x &&
+    first.y === second.y &&
+    first.width === second.width &&
+    first.height === second.height
+  );
 }

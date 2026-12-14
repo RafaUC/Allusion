@@ -82,8 +82,7 @@ function isFloatingPanel(value: unknown): value is FloatingPanelState {
     isNumber(bounds.y) &&
     isNumber(bounds.width) &&
     isNumber(bounds.height) &&
-    isNumber(value.zIndex) &&
-    (value.windowId === undefined || typeof value.windowId === 'string')
+    (value.displayId === undefined || typeof value.displayId === 'number')
   );
 }
 
