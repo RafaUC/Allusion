@@ -47,25 +47,38 @@ export const ColorPickerMenu = observer(({ tag }: { tag: ClientTag }) => {
       />
       <MenuSubItem text="Pick Color" icon={IconSet.COLOR}>
         <HexColorPicker color={color || undefined} onChange={handleChange} />
-        <div id='testId' style={{ display: 'grid', gridTemplateColumns: "repeat(auto-fill, minmax(24px, 1fr))", gap: '2px', marginTop: "4px" }}>
+        <div
+          id="testId"
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(24px, 1fr))',
+            gap: '2px',
+            marginTop: '4px',
+          }}
+        >
           {defaultColorOptions.map(({ title, color }) => (
-            <button style={{
+            <button
+              style={{
                 background: color,
                 border: color === '' ? '1px solid var(--text-color)' : 'none',
                 borderRadius: '100%',
                 height: '1rem',
                 width: '1rem',
-                margin: 0
+                margin: 0,
               }}
               key={title}
               aria-label={title}
               onClick={() => handleChange(color)}
             />
           ))}
-          <input value={color} className="input" type="text" style={{gridColumn: "span 2", padding: '1px'}}
+          <input
+            value={color}
+            className="input"
+            type="text"
+            style={{ gridColumn: 'span 2', padding: '1px' }}
             onChange={(event) => {
-              console.log(event.target.value)
-              handleChange(event.target.value)
+              console.log(event.target.value);
+              handleChange(event.target.value);
             }}
           />
         </div>
@@ -145,8 +158,8 @@ export const TagItemContextMenu = observer((props: IContextMenuProps) => {
         icon={IconSet.TAG_GROUP}
         disabled={ctxTags.some((tag) => tag.subTags.length > 0)}
       />
-      <MenuItem
-        onClick={() => dispatch(Factory.confirmDeletion(tag))}
+      <MenuItem //
+        onClick={() => uiStore.openTagRemoval(tag)}
         text="Delete"
         icon={IconSet.DELETE}
       />

@@ -5,10 +5,6 @@ import { useStore } from '../../../contexts/StoreContext';
 import { useAction } from '../../../hooks/mobx';
 import { comboMatches, getKeyCombo, parseKeyCombo } from '../../../hotkeyParser';
 import TagsTree from './TagsTree';
-import { TagPropertiesEditor } from './TagPropertiesEditor';
-import { TagsMoveTo } from './TagsMoveTo';
-import { TagMerge } from './TagMerge';
-import TagPaletteEditor from './TagPaletteEditor';
 
 const TagsPanel = (props: Partial<MultiSplitPaneProps>) => {
   const { uiStore } = useStore();
@@ -29,15 +25,7 @@ const TagsPanel = (props: Partial<MultiSplitPaneProps>) => {
     }
   });
 
-  return (
-    <>
-      <TagsTree onKeyDown={handleShortcuts} {...props} />
-      <TagPropertiesEditor />
-      <TagMerge />
-      <TagsMoveTo />
-      <TagPaletteEditor />
-    </>
-  );
+  return <TagsTree onKeyDown={handleShortcuts} {...props} />;
 };
 
 export default TagsPanel;

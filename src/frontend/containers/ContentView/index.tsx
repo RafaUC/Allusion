@@ -12,10 +12,8 @@ import { JumpMenuItems } from './menu-items';
 
 import { LayoutMenuItems, SortMenuItems } from '../AppToolbar/Menus';
 import { useTagDnD } from 'src/frontend/contexts/TagDnDContext';
-import { MoveFilesToTrashBin } from 'src/frontend/components/RemovalAlert';
 import { useAction } from 'src/frontend/hooks/mobx';
 import useIsWindowMaximized from 'src/frontend/hooks/useIsWindowMaximized';
-import { ManyOpenExternal } from 'src/frontend/components/WarningAlert';
 import ContentProgressBar from './ContentProgressBar';
 
 interface ContentViewProps {
@@ -126,8 +124,6 @@ const Content = observer(({ dockMode }: ContentViewProps) => {
       onKeyDown={handleKeyDown}
     >
       <Layout contentRect={contentRect} dockMode={dockMode} />
-      <MoveFilesToTrashBin />
-      <ManyOpenExternal />
     </div>
   );
 });

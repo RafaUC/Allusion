@@ -11,11 +11,6 @@ import { ExtraPropertySelector } from './ExtraPropertySelector';
 import { ClientFile } from '../entities/File';
 import { IComputedValue, runInAction } from 'mobx';
 import { IconSet } from 'widgets/icons';
-import {
-  ExtraPropertyOverwrite,
-  ExtraPropertyRemoval,
-  ExtraPropertyUnAssign,
-} from './RemovalAlert';
 import { debounce } from 'common/timeout';
 import { IAction } from '../containers/types';
 import { ID } from 'src/api/id';
@@ -50,16 +45,6 @@ export const FileExtraPropertiesEditor = observer(
     fillPanel = false,
   }: FileExtraPropertiesEditorProps) => {
     const { uiStore, fileStore, extraPropertyStore } = useStore();
-    const [deletableExtraProperty, setDeletableExtraProperty] = useState<ClientExtraProperty>();
-    const [removableExtraProperty, setRemovableExtraProperty] = useState<{
-      files: ClientFile[];
-      extraProperty: ClientExtraProperty;
-    }>();
-    const [assignableExtPropertyValue, setAssignableExtPropertyValue] = useState<{
-      files: ClientFile[];
-      extraProperty: ClientExtraProperty;
-      value: ExtraPropertyValue;
-    }>();
     const [editorState, dispatch] = useReducer(reducer, {
       editableNode: undefined,
     });
@@ -91,15 +76,15 @@ export const FileExtraPropertiesEditor = observer(
     );
     const onUpdate = useCallback(
       (extraProperty: ClientExtraProperty, value: ExtraPropertyValue) => {
-        setAssignableExtPropertyValue({ files: files, extraProperty: extraProperty, value: value });
+        uiStore.openExtraPropertyOverwrite(files, extraProperty, value);
       },
-      [files],
+      [files, uiStore],
     );
     const onRemove = useCallback(
       (extraProperty: ClientExtraProperty) => {
-        setRemovableExtraProperty({ files: files, extraProperty: extraProperty });
+        uiStore.openExtraPropertyUnassign(files, extraProperty);
       },
-      [files],
+      [files, uiStore],
     );
     const onRename = useCallback(
       (extraProperty: ClientExtraProperty) =>
@@ -138,7 +123,7 @@ export const FileExtraPropertiesEditor = observer(
     const extraPropertySelectorButtonMenuID = useId();
     const handleContextMenu = ExtraPropertyContextMenu({
       parentPopoverId: extraPropertySelectorButtonMenuID,
-      onDeleteExtraProperty: setDeletableExtraProperty,
+      onDeleteExtraProperty: uiStore.openExtraPropertyRemoval,
       onRemoveExtraProperty: onRemove,
       onRenameExtraProperty: onRename,
     });
@@ -196,24 +181,6 @@ export const FileExtraPropertiesEditor = observer(
         style={fillPanel ? undefined : { height: storedHeight ?? undefined }}
         className="extra-property-editor"
       >
-        {deletableExtraProperty && (
-          <ExtraPropertyRemoval
-            object={deletableExtraProperty}
-            onClose={() => setDeletableExtraProperty(undefined)}
-          />
-        )}
-        {removableExtraProperty && (
-          <ExtraPropertyUnAssign
-            object={removableExtraProperty}
-            onClose={() => setRemovableExtraProperty(undefined)}
-          />
-        )}
-        {assignableExtPropertyValue && (
-          <ExtraPropertyOverwrite
-            object={assignableExtPropertyValue}
-            onClose={() => setAssignableExtPropertyValue(undefined)}
-          />
-        )}
         <PortalButtonWrapper containerId={addButtonContainerID} onPortalCreation={focusButton}>
           <div tabIndex={-1} ref={buttonParentRef}>
             <MenuButton

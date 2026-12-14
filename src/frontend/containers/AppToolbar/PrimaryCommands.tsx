@@ -3,7 +3,6 @@ import React from 'react';
 
 import { IconSet } from 'widgets';
 import { ToolbarButton } from 'widgets/toolbar';
-import { FileRemoval } from '../../components/RemovalAlert';
 import { useStore } from '../../contexts/StoreContext';
 import { PanelToggleButton } from './ToolbarButtons';
 import { PANEL_TOGGLE_TOOLBAR_ITEMS, type PanelToggleToolbarItemId } from './toolbarLayout';
@@ -50,16 +49,13 @@ export const RemoveFilesPopover = observer(() => {
     return null;
   }
   return (
-    <>
-      <ToolbarButton
-        icon={IconSet.DELETE}
-        disabled={uiStore.fileSelection.size === 0}
-        onClick={uiStore.openToolbarFileRemover}
-        text="Delete"
-        tooltip="Delete selected missing images from library"
-      />
-      <FileRemoval />
-    </>
+    <ToolbarButton
+      icon={IconSet.DELETE}
+      disabled={uiStore.fileSelection.size === 0}
+      onClick={uiStore.openToolbarFileRemover}
+      text="Delete"
+      tooltip="Delete selected missing images from library"
+    />
   );
 });
 

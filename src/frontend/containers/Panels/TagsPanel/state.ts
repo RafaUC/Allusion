@@ -9,8 +9,6 @@ export const enum Flag {
   Expansion,
   ToggleNode,
   ExpandNode,
-  ConfirmDeletion,
-  AbortDeletion,
 }
 
 export interface ActionData<D> {
@@ -21,8 +19,7 @@ export interface ActionData<D> {
 export type Action =
   | IAction<Flag.InsertNode, ActionData<{ parent: ID; node: ID }>>
   | IAction<Flag.EnableEditing | Flag.ToggleNode | Flag.ExpandNode, ActionData<ID>>
-  | IAction<Flag.ConfirmDeletion, ActionData<ClientTag>>
-  | IAction<Flag.DisableEditing | Flag.AbortDeletion, ActionData<undefined>>
+  | IAction<Flag.DisableEditing, ActionData<undefined>>
   | IAction<
       Flag.Expansion,
       ActionData<IExpansionState | ((prevState: IExpansionState) => IExpansionState)>
@@ -56,20 +53,11 @@ export const Factory = {
     flag: Flag.ExpandNode,
     data: { source, data },
   }),
-  confirmDeletion: (data: ClientTag): Action => ({
-    flag: Flag.ConfirmDeletion,
-    data: { source: undefined, data },
-  }),
-  abortDeletion: (): Action => ({
-    flag: Flag.AbortDeletion,
-    data: { source: undefined, data: undefined },
-  }),
 };
 
 export type State = {
   expansion: IExpansionState;
   editableNode: ID | undefined;
-  deletableNode: ClientTag | undefined;
 };
 
 export function reducer(state: State, action: Action): State {
@@ -115,13 +103,6 @@ export function reducer(state: State, action: Action): State {
       return {
         ...state,
         expansion: { ...state.expansion, [action.data.data]: true },
-      };
-
-    case Flag.ConfirmDeletion:
-    case Flag.AbortDeletion:
-      return {
-        ...state,
-        deletableNode: action.data.data,
       };
 
     default:

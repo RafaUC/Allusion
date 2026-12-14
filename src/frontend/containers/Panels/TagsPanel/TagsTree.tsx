@@ -16,7 +16,6 @@ import {
   createLeafOnKeyDown,
 } from 'widgets/tree';
 import { ROOT_TAG_ID } from '../../../../api/tag';
-import { TagRemoval } from '../../../components/RemovalAlert';
 import { useStore } from '../../../contexts/StoreContext';
 import { DnDTagType, useTagDnD } from '../../../contexts/TagDnDContext';
 import { ClientTagSearchCriteria } from '../../../entities/SearchCriteria';
@@ -452,7 +451,7 @@ const customKeys = (
       break;
 
     case 'Delete':
-      treeData.dispatch(Factory.confirmDeletion(nodeData));
+      uiStore.openTagRemoval(nodeData);
       break;
 
     case 'ContextMenu':
@@ -570,7 +569,6 @@ const TagsTree = observer((props: Partial<MultiSplitPaneProps>) => {
   const [state, dispatchFn] = useReducer(reducer, {
     expansion: {},
     editableNode: undefined,
-    deletableNode: undefined,
   });
   const dndData = useTagDnD();
   const vTreeRef = useRef<VirtualizedTreeHandle>(null);
@@ -864,13 +862,6 @@ const TagsTree = observer((props: Partial<MultiSplitPaneProps>) => {
               onDrop={handleDrop}
             />
           }
-        />
-      )}
-
-      {state.deletableNode && (
-        <TagRemoval
-          object={state.deletableNode}
-          onClose={() => dispatch(Factory.abortDeletion())}
         />
       )}
     </MultiSplitPane>
