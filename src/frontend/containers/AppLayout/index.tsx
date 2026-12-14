@@ -10,6 +10,7 @@ import { getSplitCornerSlots } from 'widgets/dock/splitSlots';
 
 import { useStore } from '../../contexts/StoreContext';
 import { useComputed } from '../../hooks/mobx';
+import { DockFloatWindows } from '../../windows/DockFloatWindows';
 import { createDockController, DOCK_PANEL_CAPABILITIES } from './DockController';
 import { renderDockNode } from './DockNodeView';
 import { isBasePanel, type PanelId } from './panelIds';
@@ -54,17 +55,20 @@ const AppLayout = observer(() => {
   const slots = splitSlots.get();
 
   return (
-    <DockRoot
-      root={layoutStore.root}
-      controller={controller}
-      capabilities={DOCK_PANEL_CAPABILITIES}
-      activeDragSession={layoutStore.activeDragSession}
-      collapseHandles={collapseHandles.get()}
-      splitSlotsByLeaf={slots.slotsByLeaf}
-      splitSlotByNode={slots.slotBySplit}
-      renderNode={renderDockNode}
-      renderPanel={renderPanel}
-    />
+    <>
+      <DockRoot
+        root={layoutStore.root}
+        controller={controller}
+        capabilities={DOCK_PANEL_CAPABILITIES}
+        activeDragSession={layoutStore.activeDragSession}
+        collapseHandles={collapseHandles.get()}
+        splitSlotsByLeaf={slots.slotsByLeaf}
+        splitSlotByNode={slots.slotBySplit}
+        renderNode={renderDockNode}
+        renderPanel={renderPanel}
+      />
+      <DockFloatWindows renderPanel={renderPanel} />
+    </>
   );
 });
 

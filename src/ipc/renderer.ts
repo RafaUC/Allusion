@@ -5,7 +5,18 @@ import {
   CHECK_FOR_UPDATES,
   CLEAR_DATABASE,
   CLOSED_PREVIEW_WINDOW,
+  DOCK_FLOAT_CLOSE,
+  DOCK_FLOAT_CLOSED,
+  DOCK_FLOAT_FOCUSED,
+  DOCK_FLOAT_GET_DISPLAYS,
+  DOCK_FLOAT_MOVED,
+  DOCK_FLOAT_READY,
+  DOCK_FLOAT_SET_BOUNDS,
   DRAG_EXPORT,
+  DisplayWorkAreaMessage,
+  DockFloatBoundsMessage,
+  DockFloatFocusMessage,
+  DockFloatIdMessage,
   FULL_SCREEN_CHANGED,
   GET_PATH,
   GET_TAGS,
@@ -214,4 +225,27 @@ export class RendererMessenger {
     type: 'log' | 'info' | 'error' | 'warn' | 'debug',
     message: string,
   ) => ipcRenderer.send(CONSOLE_MESSAGE, { type, message });
+
+  /** Announces a mounted float document; the main process applies bounds and shows it. */
+  static dockFloatReady = (msg: DockFloatBoundsMessage) => ipcRenderer.send(DOCK_FLOAT_READY, msg);
+
+  /** Asks the main process to move/resize a float window (DIP screen bounds). */
+  static dockFloatSetBounds = (msg: DockFloatBoundsMessage) =>
+    ipcRenderer.send(DOCK_FLOAT_SET_BOUNDS, msg);
+
+  /** Asks the main process to close a float window. */
+  static dockFloatClose = (msg: DockFloatIdMessage) => ipcRenderer.send(DOCK_FLOAT_CLOSE, msg);
+
+  static onDockFloatClosed = (cb: (msg: DockFloatIdMessage) => void) =>
+    ipcRenderer.on(DOCK_FLOAT_CLOSED, (_, msg: DockFloatIdMessage) => cb(msg));
+
+  static onDockFloatFocused = (cb: (msg: DockFloatFocusMessage) => void) =>
+    ipcRenderer.on(DOCK_FLOAT_FOCUSED, (_, msg: DockFloatFocusMessage) => cb(msg));
+
+  static onDockFloatMoved = (cb: (msg: DockFloatBoundsMessage) => void) =>
+    ipcRenderer.on(DOCK_FLOAT_MOVED, (_, msg: DockFloatBoundsMessage) => cb(msg));
+
+  /** Every display work area in DIP screen coordinates. */
+  static getDisplayWorkAreas = (): Promise<DisplayWorkAreaMessage[]> =>
+    ipcRenderer.invoke(DOCK_FLOAT_GET_DISPLAYS);
 }

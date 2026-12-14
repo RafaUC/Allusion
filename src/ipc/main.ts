@@ -4,7 +4,16 @@ import {
   CHECK_FOR_UPDATES,
   CLEAR_DATABASE,
   CLOSED_PREVIEW_WINDOW,
+  DOCK_FLOAT_CLOSE,
+  DOCK_FLOAT_CLOSED,
+  DOCK_FLOAT_FOCUSED,
+  DOCK_FLOAT_MOVED,
+  DOCK_FLOAT_READY,
+  DOCK_FLOAT_SET_BOUNDS,
   DRAG_EXPORT,
+  DockFloatBoundsMessage,
+  DockFloatFocusMessage,
+  DockFloatIdMessage,
   FULL_SCREEN_CHANGED,
   GET_PATH,
   GET_TAGS,
@@ -199,4 +208,22 @@ export class MainMessenger {
   static onConsoleMessage = (
     cb: (type: 'log' | 'info' | 'error' | 'warn' | 'debug', message: string) => void,
   ) => ipcMain.on(CONSOLE_MESSAGE, (_, { type, message }) => cb(type, message));
+
+  static onDockFloatReady = (cb: (msg: DockFloatBoundsMessage) => void) =>
+    ipcMain.on(DOCK_FLOAT_READY, (_, msg: DockFloatBoundsMessage) => cb(msg));
+
+  static onDockFloatSetBounds = (cb: (msg: DockFloatBoundsMessage) => void) =>
+    ipcMain.on(DOCK_FLOAT_SET_BOUNDS, (_, msg: DockFloatBoundsMessage) => cb(msg));
+
+  static onDockFloatClose = (cb: (msg: DockFloatIdMessage) => void) =>
+    ipcMain.on(DOCK_FLOAT_CLOSE, (_, msg: DockFloatIdMessage) => cb(msg));
+
+  static sendDockFloatClosed = (wc: WebContents, msg: DockFloatIdMessage) =>
+    wc.send(DOCK_FLOAT_CLOSED, msg);
+
+  static sendDockFloatFocused = (wc: WebContents, msg: DockFloatFocusMessage) =>
+    wc.send(DOCK_FLOAT_FOCUSED, msg);
+
+  static sendDockFloatMoved = (wc: WebContents, msg: DockFloatBoundsMessage) =>
+    wc.send(DOCK_FLOAT_MOVED, msg);
 }
