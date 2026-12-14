@@ -164,6 +164,11 @@ export type DockFloatIdMessage = {
   floatId: string;
 };
 
+export type DockFloatVisibilityMessage = {
+  floatId: string;
+  visible: boolean;
+};
+
 export type DisplayWorkAreaMessage = {
   id: number;
   x: number;
@@ -190,3 +195,5 @@ export const DOCK_FLOAT_SET_OPACITY = 'DOCK_FLOAT_SET_OPACITY';
 export const DOCK_FLOAT_GET_MAIN_BOUNDS = 'DOCK_FLOAT_GET_MAIN_BOUNDS';
 /** Renderer polls the desktop cursor when a drag document stops reporting. */
 export const DOCK_FLOAT_GET_CURSOR = 'DOCK_FLOAT_GET_CURSOR';
+/** Renderer hides or reshows a provisional drag float without closing it. */
+export const DOCK_FLOAT_SET_VISIBLE = 'DOCK_FLOAT_SET_VISIBLE';

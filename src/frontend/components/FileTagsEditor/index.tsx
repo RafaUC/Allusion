@@ -42,9 +42,12 @@ const MIN_SUMMARY_THRESHOLD = REM_VALUE * 2.1;
 
 interface FileTagsEditorProps {
   headerContainerId: string;
+  /** Hosted in a dock panel: the layout owns the size, so no stored height or resize. */
+  fillPanel?: boolean;
 }
 
-export const FileTagsEditor = observer(({ headerContainerId }: FileTagsEditorProps) => {
+export const FileTagsEditor = observer((props: FileTagsEditorProps) => {
+  const { headerContainerId, fillPanel = false } = props;
   const { uiStore } = useStore();
   const clearInputOnSelect = uiStore.isClearTagSelectorsOnSelectEnabled;
   const [inputText, setInputText] = useState('');
@@ -133,7 +136,9 @@ export const FileTagsEditor = observer(({ headerContainerId }: FileTagsEditorPro
   // Remember the height when panels are resized
   const panelRef = useRef<HTMLDivElement>(null);
   const summaryRef = useRef<HTMLDivElement>(null);
-  const [storedHeight] = useState(localStorage.getItem(PANEL_SIZE_ID));
+  const [storedHeight] = useState(fillPanel ? null : localStorage.getItem(PANEL_SIZE_ID));
+  // The applied-tags summary keeps its own resizable height in every host; the
+  // layout only owns the panel height.
   const [storedSummaryHeight] = useState(localStorage.getItem(PANEL_SUMMARY_SIZE_ID));
   const [showSummary, setShowSummary] = useState(
     storedSummaryHeight ? parseFloat(storedSummaryHeight) > MIN_SUMMARY_THRESHOLD : true,
@@ -159,25 +164,36 @@ export const FileTagsEditor = observer(({ headerContainerId }: FileTagsEditorPro
       }
     };
     let rafID = 0;
-    const observer = new MutationObserver((mutations) => {
-      mutations.forEach((mutation) => {
-        if (
-          mutation.type == 'attributes' &&
-          mutation.attributeName === 'style' &&
-          panelRef.current &&
-          inputRef.current
-        ) {
-          storeHeight(panelRef.current.style.height);
-          if (rafID) {
-            cancelAnimationFrame(rafID);
+    // Only the standalone panel remembers its own height; when hosted in a
+    // dock panel the layout owns that size.
+    let observer: MutationObserver | null = null;
+    let resizeObserver: ResizeObserver | null = null;
+    if (!fillPanel) {
+      observer = new MutationObserver((mutations) => {
+        mutations.forEach((mutation) => {
+          if (
+            mutation.type == 'attributes' &&
+            mutation.attributeName === 'style' &&
+            panelRef.current &&
+            inputRef.current
+          ) {
+            storeHeight(panelRef.current.style.height);
+            if (rafID) {
+              cancelAnimationFrame(rafID);
+            }
+            rafID = requestAnimationFrame(() => {
+              updateMaxSummaryHeight();
+            });
           }
-          rafID = requestAnimationFrame(() => {
-            updateMaxSummaryHeight();
-          });
-        }
+        });
       });
-    });
-    observer.observe(panelRef.current, { attributes: true });
+      observer.observe(panelRef.current, { attributes: true });
+    } else if (typeof ResizeObserver !== 'undefined') {
+      // In a dock panel the height changes with the split/window, not via an
+      // inline style mutation, so keep the summary cap in sync with the panel.
+      resizeObserver = new ResizeObserver(() => updateMaxSummaryHeight());
+      resizeObserver.observe(panelRef.current);
+    }
     const summaryObserver = new MutationObserver((mutations) => {
       mutations.forEach((mutation) => {
         if (
@@ -200,13 +216,14 @@ export const FileTagsEditor = observer(({ headerContainerId }: FileTagsEditorPro
     updateMaxSummaryHeight();
 
     return () => {
-      observer.disconnect();
+      observer?.disconnect();
+      resizeObserver?.disconnect();
       summaryObserver.disconnect();
       if (rafID) {
         cancelAnimationFrame(rafID);
       }
     };
-  }, []);
+  }, [fillPanel]);
 
   const resetTextBox = useCallback(
     (force?: boolean) => {
@@ -236,7 +253,7 @@ export const FileTagsEditor = observer(({ headerContainerId }: FileTagsEditorPro
       <div
         ref={panelRef}
         id="tag-editor"
-        style={{ height: storedHeight ?? undefined }}
+        style={fillPanel ? undefined : { height: storedHeight ?? undefined }}
         role="combobox"
         aria-haspopup="grid"
         aria-expanded="true"

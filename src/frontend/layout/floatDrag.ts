@@ -34,6 +34,7 @@ import type { DockAnchorBridge, DockProvisionalDragBridge } from '../../../widge
 import type { DockDragSubject } from '../../../widgets/dock/dropActions';
 import {
   clampFloatingBounds,
+  floatingBoundsEqual,
   getFloatingBoundsAt,
   resizeFloatingBounds,
   translateFloatingBounds,
@@ -166,11 +167,12 @@ class FloatDragCoordinatorImpl implements FloatDragCoordinator {
   };
 
   readonly provisionalBridge: DockProvisionalDragBridge = {
-    isOutsideMainWindow: (screenX, screenY) => this.isOutsideMainWindow(screenX, screenY),
     beginProvisionalFloat: (subject, activePanelId, screenX, screenY) =>
       this.beginProvisionalFloat(subject, activePanelId, screenX, screenY),
     moveProvisionalFloat: (floatId, screenX, screenY) =>
       this.moveProvisionalFloat(floatId, screenX, screenY),
+    setProvisionalFloatVisible: (floatId, visible) =>
+      this.windows.setProvisionalVisible(floatId, visible),
     commitProvisionalFloat: (floatId, subject, screenX, screenY) =>
       this.commitProvisionalFloat(floatId, subject, screenX, screenY),
     cancelProvisionalFloat: (floatId) => this.cancelProvisionalFloat(floatId),
@@ -181,6 +183,8 @@ class FloatDragCoordinatorImpl implements FloatDragCoordinator {
   private readonly provisionalBounds = new Map<string, FloatingPanelBounds>();
   /** Plain snapshot of the float records; see the class comment. */
   private floats: FloatingPanelState[] = [];
+  /** Hidden provisional window kept for reuse by the next dock-origin drag. */
+  private provisionalPoolId: string | null = null;
   private session: DragSession | null = null;
   private mainBounds: MainBounds | null = null;
   private workAreas: FloatArea[] = [];
@@ -611,6 +615,15 @@ class FloatDragCoordinatorImpl implements FloatDragCoordinator {
       getFloatingBoundsAt(screenX, screenY, this.workAreas),
       this.workAreas,
     );
+    if (
+      this.provisionalPoolId !== null &&
+      this.windows.reuseProvisional(this.provisionalPoolId, panelIds, activePanel, bounds)
+    ) {
+      const floatId = this.provisionalPoolId;
+      this.provisionalBounds.set(floatId, bounds);
+      return floatId;
+    }
+    this.provisionalPoolId = null;
     const floatId = this.windows.openProvisional(panelIds, activePanel, bounds);
     if (floatId !== null) {
       this.provisionalBounds.set(floatId, bounds);
@@ -632,6 +645,11 @@ class FloatDragCoordinatorImpl implements FloatDragCoordinator {
       },
       this.workAreas,
     );
+    // Clamped against a work-area edge the bounds stop changing while the
+    // cursor keeps moving; do not stream redundant window moves.
+    if (floatingBoundsEqual(current, bounds)) {
+      return;
+    }
     this.provisionalBounds.set(floatId, bounds);
     // Pointer moves are already frame-aligned by Chromium, so the window is
     // moved immediately; an extra rAF here would add a frame of lag.
@@ -648,6 +666,9 @@ class FloatDragCoordinatorImpl implements FloatDragCoordinator {
       this.provisionalBounds.get(floatId) ??
       clampFloatingBounds(getFloatingBoundsAt(screenX, screenY, this.workAreas), this.workAreas);
     this.provisionalBounds.delete(floatId);
+    if (floatId === this.provisionalPoolId) {
+      this.provisionalPoolId = null;
+    }
     // Adopt before the record exists so `sync` reuses this window instead of
     // opening a second one for the same float id.
     this.windows.adoptProvisional(floatId);
@@ -660,7 +681,10 @@ class FloatDragCoordinatorImpl implements FloatDragCoordinator {
 
   private cancelProvisionalFloat(floatId: string): void {
     this.provisionalBounds.delete(floatId);
-    this.windows.closeProvisional(floatId);
+    // Park the window hidden instead of destroying it; the next dock-origin
+    // drag reuses it. Layout and records were never touched.
+    this.windows.setProvisionalVisible(floatId, false);
+    this.provisionalPoolId = floatId;
   }
 
   // ---------------------------------------------------------------------------

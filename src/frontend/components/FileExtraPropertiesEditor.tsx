@@ -25,6 +25,7 @@ import { createPortal } from 'react-dom';
 import { Placement } from '@floating-ui/core';
 import useMountState from '../hooks/useMountState';
 import { MarkdownTextArea } from './MarkdownTextArea';
+import { usePanelDocument } from '../contexts/PanelDocumentContext';
 
 const PANEL_HEIGHT_ID = 'extra-properties-editor-height';
 
@@ -37,10 +38,17 @@ interface FileExtraPropertiesEditorProps {
   file?: ClientFile;
   addButtonContainerID?: string;
   menuPlacement?: Placement;
+  /** Hosted in a dock panel: the layout owns the size, so no stored height or resize. */
+  fillPanel?: boolean;
 }
 
 export const FileExtraPropertiesEditor = observer(
-  ({ id, addButtonContainerID, menuPlacement }: FileExtraPropertiesEditorProps) => {
+  ({
+    id,
+    addButtonContainerID,
+    menuPlacement,
+    fillPanel = false,
+  }: FileExtraPropertiesEditorProps) => {
     const { uiStore, fileStore, extraPropertyStore } = useStore();
     const [deletableExtraProperty, setDeletableExtraProperty] = useState<ClientExtraProperty>();
     const [removableExtraProperty, setRemovableExtraProperty] = useState<{
@@ -150,9 +158,11 @@ export const FileExtraPropertiesEditor = observer(
 
     //resize
     const panelRef = useRef<HTMLDivElement>(null);
-    const [storedHeight] = useState(localStorage.getItem(`${PANEL_HEIGHT_ID}-${id}`));
+    const [storedHeight] = useState(
+      fillPanel ? null : localStorage.getItem(`${PANEL_HEIGHT_ID}-${id}`),
+    );
     useEffect(() => {
-      if (!panelRef.current) {
+      if (fillPanel || !panelRef.current) {
         return;
       }
       const storeHeight = debounce((val: string) =>
@@ -183,7 +193,7 @@ export const FileExtraPropertiesEditor = observer(
       <div
         id={id}
         ref={panelRef}
-        style={{ height: storedHeight ?? undefined }}
+        style={fillPanel ? undefined : { height: storedHeight ?? undefined }}
         className="extra-property-editor"
       >
         {deletableExtraProperty && (
@@ -258,27 +268,33 @@ export const PortalButtonWrapper = ({
   onPortalCreation,
 }: PortalButtonWrapperProps) => {
   const [container, setContainer] = useState<HTMLElement | null | undefined>(undefined);
+  // Floats portal their panels into a child window document; the toolbar slot
+  // lives there, not in the main document.
+  const ownerDocument = usePanelDocument();
 
   useEffect(() => {
     if (!containerId) {
       return;
     }
-    const element = document.getElementById(containerId);
+    setContainer(undefined);
+    const find = () => ownerDocument.getElementById(containerId);
+    const element = find();
     if (element) {
       setContainer(element);
       return;
     }
     // Fallback: observe DOM if container doesn't exist yet
-    const observer = new MutationObserver(() => {
-      const found = document.getElementById(containerId);
+    const Observer = ownerDocument.defaultView?.MutationObserver ?? MutationObserver;
+    const observer = new Observer(() => {
+      const found = find();
       if (found) {
         setContainer(found);
         observer.disconnect();
       }
     });
-    observer.observe(document.body, { childList: true, subtree: true });
+    observer.observe(ownerDocument.body, { childList: true, subtree: true });
     return () => observer.disconnect();
-  }, [containerId]);
+  }, [containerId, ownerDocument]);
 
   useEffect(() => {
     if (container && onPortalCreation) {

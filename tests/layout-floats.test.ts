@@ -322,6 +322,82 @@ describe('LayoutStore float tab transfer, merge and split', () => {
   });
 });
 
+describe('LayoutStore float restore on close/open', () => {
+  it('restores a panel closed from a float as a float at the same bounds', () => {
+    const store = createStore();
+    store.openPanel('inspector');
+    store.undockPanel('inspector', UNDOCK_BOUNDS);
+    const floatId = store.floatingPanels[0].id;
+    const bounds = { ...store.floatingPanels[0].bounds };
+
+    store.closePanel('inspector');
+    expect(store.floatingPanels).toHaveLength(0);
+    expect(store.isPanelOpen('inspector')).toBe(false);
+    expect(store.panelStates.get('inspector')?.lastPlacement?.mode).toBe('float');
+
+    store.openPanel('inspector');
+    expect(store.isPanelOpen('inspector')).toBe(true);
+    expect(store.floatingPanels).toHaveLength(1);
+    expect(store.floatingPanels[0].id).toBe(floatId);
+    expect(store.floatingPanels[0].panelIds).toEqual(['inspector']);
+    expect(store.floatingPanels[0].bounds).toEqual(bounds);
+    // It reopened as a float, not at its old docked spot.
+    expect(groupIdOf(store, 'inspector')).toBe('');
+  });
+
+  it('rejoins the open float when a tab closed from it is reopened', () => {
+    const store = createStore();
+    store.openPanel('inspector');
+    store.openPanel('file-info');
+    store.dockPanel('file-info', 'inspector', 'tab');
+    store.undockTabGroup(groupIdOf(store, 'inspector'), UNDOCK_BOUNDS);
+    const floatId = store.floatingPanels[0].id;
+
+    store.closePanel('inspector');
+    expect(store.floatingPanels[0].panelIds).toEqual(['file-info']);
+    expect(store.isPanelOpen('inspector')).toBe(false);
+
+    store.openPanel('inspector');
+    expect(store.floatingPanels).toHaveLength(1);
+    expect(store.floatingPanels[0].id).toBe(floatId);
+    expect(store.floatingPanels[0].panelIds).toEqual(['inspector', 'file-info']);
+    expect(store.floatingPanels[0].activePanelId).toBe('inspector');
+    expect(store.focusedPanelId).toBe('inspector');
+  });
+
+  it('recreates the float after its last tab was closed from the float chrome', () => {
+    const store = createStore();
+    store.openPanel('inspector');
+    store.undockPanel('inspector', UNDOCK_BOUNDS);
+    const floatId = store.floatingPanels[0].id;
+
+    store.closeFloatingTab(floatId, 'inspector');
+    expect(store.floatingPanels).toHaveLength(0);
+    expect(store.isPanelOpen('inspector')).toBe(false);
+
+    store.openPanel('inspector');
+    expect(store.floatingPanels).toHaveLength(1);
+    expect(store.floatingPanels[0].id).toBe(floatId);
+    expect(store.floatingPanels[0].bounds).toEqual(UNDOCK_BOUNDS);
+  });
+
+  it('recreates the float after the window closed externally', () => {
+    const store = createStore();
+    store.openPanel('inspector');
+    store.undockPanel('inspector', UNDOCK_BOUNDS);
+    const floatId = store.floatingPanels[0].id;
+
+    store.removeFloatingPanel(floatId);
+    expect(store.floatingPanels).toHaveLength(0);
+    expect(store.isPanelOpen('inspector')).toBe(false);
+
+    store.openPanel('inspector');
+    expect(store.floatingPanels).toHaveLength(1);
+    expect(store.floatingPanels[0].id).toBe(floatId);
+    expect(store.floatingPanels[0].bounds).toEqual(UNDOCK_BOUNDS);
+  });
+});
+
 describe('floating record sanitization (app policy)', () => {
   it('clamps persisted bounds into the work areas and repairs displayId', () => {
     const record: FloatingPanelState = {

@@ -49,7 +49,7 @@ const DockEditorHeaderSlot = ({
 }) => {
   const headerId = useId();
   return (
-    <div>
+    <div className="dock-panel-fill">
       <Toolbar id={headerId} className="dock-panel-toolbar" label="Panel controls" />
       {children(headerId)}
     </div>
@@ -58,7 +58,7 @@ const DockEditorHeaderSlot = ({
 
 const DockFileTagsEditor = () => (
   <DockEditorHeaderSlot>
-    {(headerId) => <FileTagsEditor headerContainerId={headerId} />}
+    {(headerId) => <FileTagsEditor headerContainerId={headerId} fillPanel />}
   </DockEditorHeaderSlot>
 );
 
@@ -69,6 +69,7 @@ const DockFileExtraPropertiesEditor = () => (
         id="extra-properties-editor-panel"
         addButtonContainerID={headerId}
         menuPlacement="right-start"
+        fillPanel
       />
     )}
   </DockEditorHeaderSlot>

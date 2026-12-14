@@ -27,6 +27,7 @@ const LAST_PLACEMENT_MODES = [
   'split-bottom',
   'tab',
   'replace',
+  'float',
 ] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -94,6 +95,30 @@ function sanitizeLastPlacement(value: unknown): LastPlacement | undefined {
     !isLastPlacementMode(value.mode)
   ) {
     return undefined;
+  }
+  if (value.mode === 'float') {
+    const bounds = value.floatBounds;
+    if (
+      !isRecord(bounds) ||
+      !isNumber(bounds.x) ||
+      !isNumber(bounds.y) ||
+      !isNumber(bounds.width) ||
+      !isNumber(bounds.height)
+    ) {
+      return undefined;
+    }
+    return {
+      containerId: value.containerId,
+      index: value.index,
+      mode: 'float',
+      floatBounds: {
+        x: bounds.x,
+        y: bounds.y,
+        width: bounds.width,
+        height: bounds.height,
+      },
+      ...(isNumber(value.displayId) ? { displayId: value.displayId } : {}),
+    };
   }
   return {
     containerId: value.containerId,
