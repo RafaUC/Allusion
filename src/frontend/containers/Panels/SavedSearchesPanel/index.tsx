@@ -9,7 +9,6 @@ import { Callout } from 'widgets/notifications';
 import { Toolbar, ToolbarButton } from 'widgets/toolbar';
 import Tree, { ITreeItem, createBranchOnKeyDown } from 'widgets/tree';
 import { generateId } from '../../../../api/id';
-import { SavedSearchRemoval } from '../../../components/RemovalAlert';
 import { useStore } from '../../../contexts/StoreContext';
 import { DnDSearchType, SearchDnDProvider, useSearchDnD } from '../../../contexts/TagDnDContext';
 import { ClientFileSearchCriteria, CustomKeyDict } from '../../../entities/SearchCriteria';
@@ -19,7 +18,6 @@ import {
   isClientSearchGroup,
 } from '../../../entities/SearchItem';
 import { useAutorun } from '../../../hooks/mobx';
-import SearchItemDialog from '../../AdvancedSearch/SearchItemDialog';
 import { IExpansionState } from '../../types';
 import { createDragReorderHelper } from '../TreeItemDnD';
 import { triggerContextMenuEvent } from '../utils';
@@ -32,10 +30,6 @@ const enum Tooltip {
 interface ITreeData {
   expansion: IExpansionState;
   setExpansion: React.Dispatch<IExpansionState>;
-  delete: (location: ClientFileSearchItem) => void;
-  edit: (location: ClientFileSearchItem) => void;
-  duplicate: (location: ClientFileSearchItem) => void;
-  replace: (location: ClientFileSearchItem) => void;
 }
 
 const toggleExpansion = (nodeData: ClientFileSearchItem, treeData: ITreeData) => {
@@ -48,10 +42,10 @@ const isExpanded = (nodeData: ClientFileSearchItem, treeData: ITreeData) =>
   !!treeData.expansion[nodeData.id];
 
 const customKeys = (
+  uiStore: ReturnType<typeof useStore>['uiStore'],
   search: (crits: ClientFileSearchCriteria[] | ClientSearchGroup, searchMatchAny: boolean) => void,
   event: React.KeyboardEvent<HTMLLIElement>,
   nodeData: ClientFileSearchItem | ClientFileSearchCriteria,
-  treeData: ITreeData,
 ) => {
   switch (event.key) {
     case 'F10':
@@ -73,7 +67,8 @@ const customKeys = (
     case 'Delete':
       if (nodeData instanceof ClientFileSearchItem) {
         event.stopPropagation();
-        treeData.delete(nodeData);
+        // The confirmation dialog is mounted in the main window.
+        uiStore.openSavedSearchRemoval(nodeData);
       }
       break;
 
@@ -114,24 +109,34 @@ const mapItem = (item: ClientFileSearchItem): ITreeItem => ({
 
 interface IContextMenuProps {
   searchItem: ClientFileSearchItem;
-  onEdit: (searchItem: ClientFileSearchItem) => void;
-  onDuplicate: (searchItem: ClientFileSearchItem) => void;
-  onReplace: (searchItem: ClientFileSearchItem) => void;
-  onDelete: (searchItem: ClientFileSearchItem) => void;
 }
 
 const SearchItemContextMenu = observer(
-  ({ searchItem, onDelete, onDuplicate, onReplace, onEdit }: IContextMenuProps) => {
+  //
+  ({ searchItem }: IContextMenuProps) => {
+    const { uiStore, searchStore } = useStore();
     return (
       <Menu>
-        <MenuItem text="Edit" onClick={() => onEdit(searchItem)} icon={IconSet.EDIT} />
+        <MenuItem
+          text="Edit"
+          onClick={() => uiStore.openSavedSearchEditor(searchItem)}
+          icon={IconSet.EDIT}
+        />
         <MenuItem
           text="Replace with current search"
-          onClick={() => onReplace(searchItem)}
+          onClick={() => searchStore.replaceWithActiveSearch(searchItem)}
           icon={IconSet.REPLACE}
         />
-        <MenuItem text="Duplicate" onClick={() => onDuplicate(searchItem)} icon={IconSet.PLUS} />
-        <MenuItem text="Delete" onClick={() => onDelete(searchItem)} icon={IconSet.DELETE} />
+        <MenuItem
+          text="Duplicate"
+          onClick={() => searchStore.duplicate(searchItem)}
+          icon={IconSet.PLUS}
+        />
+        <MenuItem
+          text="Delete"
+          onClick={() => uiStore.openSavedSearchRemoval(searchItem)}
+          icon={IconSet.DELETE}
+        />
       </Menu>
     );
   },
@@ -140,26 +145,15 @@ const SearchItemContextMenu = observer(
 const DnDHelper = createDragReorderHelper('saved-searches-dnd-preview', DnDSearchType);
 
 const SearchItem = observer(
-  ({ nodeData, treeData }: { nodeData: ClientFileSearchItem; treeData: ITreeData }) => {
+  ({ nodeData }: { nodeData: ClientFileSearchItem; treeData: ITreeData }) => {
     const rootStore = useStore();
     const { uiStore, searchStore } = rootStore;
-    const { edit: onEdit, duplicate: onDuplicate, delete: onDelete, replace: onReplace } = treeData;
     const show = useContextMenu();
     const handleContextMenu = useCallback(
       (event: React.MouseEvent<HTMLDivElement, MouseEvent>) => {
-        show(
-          event.clientX,
-          event.clientY,
-          <SearchItemContextMenu
-            searchItem={nodeData}
-            onEdit={onEdit}
-            onDelete={onDelete}
-            onDuplicate={onDuplicate}
-            onReplace={onReplace}
-          />,
-        );
+        show(event.clientX, event.clientY, <SearchItemContextMenu searchItem={nodeData} />);
       },
-      [show, nodeData, onEdit, onDelete, onDuplicate, onReplace],
+      [show, nodeData],
     );
 
     const handleClick = useCallback(
@@ -179,9 +173,9 @@ const SearchItem = observer(
       (e: React.MouseEvent<HTMLButtonElement>) => {
         e.preventDefault();
         e.stopPropagation();
-        treeData.edit(nodeData);
+        uiStore.openSavedSearchEditor(nodeData);
       },
-      [nodeData, treeData],
+      [nodeData, uiStore],
     );
 
     const dndData = useSearchDnD();
@@ -314,14 +308,7 @@ const SearchItemNode = observer(({ nodeData }: SearchItemCriteriaProps) => {
   );
 });
 
-interface ISearchTreeProps {
-  onEdit: (search: ClientFileSearchItem) => void;
-  onDelete: (search: ClientFileSearchItem) => void;
-  onDuplicate: (search: ClientFileSearchItem) => void;
-  onReplace: (search: ClientFileSearchItem) => void;
-}
-
-const SavedSearchesList = ({ onDelete, onEdit, onDuplicate, onReplace }: ISearchTreeProps) => {
+const SavedSearchesList = () => {
   const rootStore = useStore();
   const { searchStore, uiStore } = rootStore;
   const [expansion, setExpansion] = useState<IExpansionState>({});
@@ -329,12 +316,8 @@ const SavedSearchesList = ({ onDelete, onEdit, onDuplicate, onReplace }: ISearch
     () => ({
       expansion,
       setExpansion,
-      delete: onDelete,
-      edit: onEdit,
-      duplicate: onDuplicate,
-      replace: onReplace,
     }),
-    [expansion, onDelete, onDuplicate, onEdit, onReplace],
+    [expansion],
   );
   const [branches, setBranches] = useState<ITreeItem[]>([]);
 
@@ -353,6 +336,7 @@ const SavedSearchesList = ({ onDelete, onEdit, onDuplicate, onReplace }: ISearch
         toggleExpansion,
         customKeys.bind(
           null,
+          uiStore,
           (crits: ClientFileSearchCriteria[] | ClientSearchGroup, searchMatchAny: boolean) => {
             uiStore.replaceSearchCriterias(crits);
             if (uiStore.searchMatchAny !== searchMatchAny) {
@@ -391,9 +375,6 @@ const SavedSearchesPanel = observer((props: Partial<MultiSplitPaneProps>) => {
 
   const isEmpty = searchStore.searchList.length === 0;
 
-  const [editableSearch, setEditableSearch] = useState<ClientFileSearchItem>();
-  const [deletableSearch, setDeletableSearch] = useState<ClientFileSearchItem>();
-
   const saveCurrentSearch = async () => {
     const savedSearch = await searchStore.create(
       runInAction(() => {
@@ -408,7 +389,7 @@ const SavedSearchesPanel = observer((props: Partial<MultiSplitPaneProps>) => {
         );
       }),
     );
-    setEditableSearch(savedSearch);
+    uiStore.openSavedSearchEditor(savedSearch);
   };
 
   const data = useRef(observable({ source: undefined }));
@@ -430,27 +411,9 @@ const SavedSearchesPanel = observer((props: Partial<MultiSplitPaneProps>) => {
         }
         {...props}
       >
-        <SavedSearchesList
-          onEdit={setEditableSearch}
-          onDelete={setDeletableSearch}
-          onDuplicate={searchStore.duplicate}
-          onReplace={searchStore.replaceWithActiveSearch}
-        />
+        <SavedSearchesList />
         {isEmpty && (
           <Callout icon={IconSet.INFO}>Click + to save your current search criteria.</Callout>
-        )}
-
-        {editableSearch && (
-          <SearchItemDialog
-            searchItem={editableSearch}
-            onClose={() => setEditableSearch(undefined)}
-          />
-        )}
-        {deletableSearch && (
-          <SavedSearchRemoval
-            object={deletableSearch}
-            onClose={() => setDeletableSearch(undefined)}
-          />
         )}
       </MultiSplitPane>
     </SearchDnDProvider>

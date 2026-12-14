@@ -11,12 +11,19 @@ import { RendererMessenger } from '../../ipc/renderer';
 import { ClientFile } from '../entities/File';
 import { ClientFileSearchCriteria, ClientTagSearchCriteria } from '../entities/SearchCriteria';
 import { ClientTag } from '../entities/Tag';
+import { ClientLocation, ClientSubLocation } from '../entities/Location';
+import { ClientExtraProperty } from '../entities/ExtraProperty';
+import { ExtraPropertyValue } from '../../api/extraProperty';
 import { comboMatches, getKeyCombo, parseKeyCombo } from '../hotkeyParser';
 import RootStore from './RootStore';
 import { IExpansionState } from '../containers/types';
 import { ROOT_TAG_ID } from 'src/api/tag';
 import { AppToaster } from '../components/Toaster';
-import { ClientSearchGroup, isClientSearchGroup } from '../entities/SearchItem';
+import {
+  ClientSearchGroup,
+  ClientFileSearchItem,
+  isClientSearchGroup,
+} from '../entities/SearchItem';
 import { SearchGroupDTO } from 'src/api/file-search';
 import { Cursor, SearchConjunction } from 'src/api/data-storage-search';
 import { FileDTO } from 'src/api/file';
@@ -198,12 +205,7 @@ class UiStore {
   @observable markdownFieldZoomFactor: number = 1;
   @observable markdownDialogZoomFactor: number = 1;
   @observable markdownTooltipZoomFactor: number = 1;
-  @observable isSettingsOpen: boolean = false;
-  @observable isHelpCenterOpen: boolean = false;
-  @observable isAboutOpen: boolean = false;
-  @observable isLocationRecoveryOpen: ID | null = null;
   @observable isPreviewOpen: boolean = false;
-  @observable isAdvancedSearchOpen: boolean = false;
   @observable method: ViewMethod = ViewMethod.Grid;
   @observable isSlideMode: boolean = false;
   @observable isFullScreen: boolean = false;
@@ -232,7 +234,22 @@ class UiStore {
   @observable isRefreshing: boolean = false;
 
   @observable focusTagEditor: boolean = false;
-  @observable isTagPaletteEditorOpen: boolean = false;
+
+  // ---------------------------------------------------------------------------
+  // Dialog / editor payloads
+  // ---------------------------------------------------------------------------
+  // Volatile open flags and "selected object to act on" payloads for every
+  // dialog, editor and alert mounted by `MainWindowDialogs`. Panels only open
+  // them through the actions below; the components themselves live in the
+  // main window and never inside a panel subtree.
+
+  // Settings / help / about / search
+  @observable isSettingsOpen: boolean = false;
+  @observable isHelpCenterOpen: boolean = false;
+  @observable isAboutOpen: boolean = false;
+  @observable isAdvancedSearchOpen: boolean = false;
+
+  // File removal / external-open warnings
   /** Dialog for removing unlinked files from Allusion's database */
   @observable isToolbarFileRemoverOpen: boolean = false;
   /** Dialog for moving files to the system's trash bin, and removing from Allusion's database */
@@ -240,10 +257,35 @@ class UiStore {
   /** Dialog to warn the user when he tries to open too many files externally */
   @observable isManyExternalFilesOpen: boolean = false;
 
-  /* Tags selected to use in a tag operation dialog panel */
+  // Tags
   @observable tagToEdit: ClientTag | undefined = undefined;
   @observable tagToMerge: ClientTag | undefined = undefined;
   @observable tagToMove: ClientTag | undefined = undefined;
+  @observable tagToDelete: ClientTag | undefined = undefined;
+  @observable isTagPaletteEditorOpen: boolean = false;
+
+  // Locations
+  @observable isLocationRecoveryOpen: ID | null = null;
+  @observable locationToCreate: ClientLocation | undefined = undefined;
+  @observable locationToDelete: ClientLocation | undefined = undefined;
+  @observable subLocationToExclude: ClientSubLocation | undefined = undefined;
+  @observable locationToEdit: ClientLocation | ClientSubLocation | undefined = undefined;
+
+  // Saved searches
+  @observable savedSearchToEdit: ClientFileSearchItem | undefined = undefined;
+  @observable savedSearchToDelete: ClientFileSearchItem | undefined = undefined;
+
+  // Extra properties
+  @observable extraPropertyToDelete: ClientExtraProperty | undefined = undefined;
+  @observable extraPropertyToUnassign:
+    | { files: ClientFile[]; extraProperty: ClientExtraProperty }
+    | undefined = undefined;
+  @observable extraPropertyToOverwrite:
+    | { files: ClientFile[]; extraProperty: ClientExtraProperty; value: ExtraPropertyValue }
+    | undefined = undefined;
+
+  //-------------------------------------------------------------------------------------
+  //-------------------------------------------------------------------------------------
 
   // Usage preferences
   @observable isClearTagSelectorsOnSelectEnabled: boolean = false;
@@ -678,6 +720,13 @@ class UiStore {
     });
   }
 
+  // ---------------------------------------------------------------------------
+  // Dialog / editor actions
+  // ---------------------------------------------------------------------------
+  // Open/close actions for the dialogs, editors and alerts mounted by
+  // `MainWindowDialogs`. Grouped by domain to mirror the host sections.
+
+  // Settings / help / about / search
   @action.bound toggleSettings(): void {
     this.isSettingsOpen = !this.isSettingsOpen;
   }
@@ -702,6 +751,15 @@ class UiStore {
     this.isAboutOpen = false;
   }
 
+  @action.bound toggleAdvancedSearch(): void {
+    this.isAdvancedSearchOpen = !this.isAdvancedSearchOpen;
+  }
+
+  @action.bound closeAdvancedSearch(): void {
+    this.isAdvancedSearchOpen = false;
+  }
+
+  // Files
   @action.bound openToolbarFileRemover(): void {
     if (!this.rootStore.fileStore.showsMissingContent) {
       this.rootStore.fileStore.fetchMissingFiles();
@@ -721,6 +779,11 @@ class UiStore {
     this.isMoveFilesToTrashOpen = false;
   }
 
+  @action.bound closeManyExternalFiles(): void {
+    this.isManyExternalFilesOpen = false;
+  }
+
+  // Tags
   @action.bound openTagPropertiesEditor(tag: ClientTag): void {
     this.tagToEdit = tag;
   }
@@ -759,12 +822,12 @@ class UiStore {
     this.tagToMove = undefined;
   }
 
-  @action.bound closeManyExternalFiles(): void {
-    this.isManyExternalFilesOpen = false;
+  @action.bound openTagRemoval(tag: ClientTag): void {
+    this.tagToDelete = tag;
   }
 
-  @action.bound setFocusTagEditor(value: boolean): void {
-    this.focusTagEditor = value;
+  @action.bound closeTagRemoval(): void {
+    this.tagToDelete = undefined;
   }
 
   @action.bound toggleTagPaletteEditor(): void {
@@ -779,12 +842,98 @@ class UiStore {
     this.isTagPaletteEditorOpen = false;
   }
 
+  // Locations
   @action.bound openLocationRecovery(locationId: ID): void {
     this.isLocationRecoveryOpen = locationId;
   }
 
   @action.bound closeLocationRecovery(): void {
     this.isLocationRecoveryOpen = null;
+  }
+
+  @action.bound openLocationCreation(location: ClientLocation): void {
+    this.locationToCreate = location;
+  }
+
+  @action.bound closeLocationCreation(): void {
+    this.locationToCreate = undefined;
+  }
+
+  @action.bound openLocationRemoval(location: ClientLocation): void {
+    this.locationToDelete = location;
+  }
+
+  @action.bound closeLocationRemoval(): void {
+    this.locationToDelete = undefined;
+  }
+
+  @action.bound openSubLocationExclusion(subLocation: ClientSubLocation): void {
+    this.subLocationToExclude = subLocation;
+  }
+
+  @action.bound closeSubLocationExclusion(): void {
+    this.subLocationToExclude = undefined;
+  }
+
+  @action.bound openLocationPropertiesEditor(location: ClientLocation | ClientSubLocation): void {
+    this.locationToEdit = location;
+  }
+
+  @action.bound closeLocationPropertiesEditor(): void {
+    this.locationToEdit = undefined;
+  }
+
+  // Saved searches
+  @action.bound openSavedSearchEditor(searchItem: ClientFileSearchItem): void {
+    this.savedSearchToEdit = searchItem;
+  }
+
+  @action.bound closeSavedSearchEditor(): void {
+    this.savedSearchToEdit = undefined;
+  }
+
+  @action.bound openSavedSearchRemoval(searchItem: ClientFileSearchItem): void {
+    this.savedSearchToDelete = searchItem;
+  }
+
+  @action.bound closeSavedSearchRemoval(): void {
+    this.savedSearchToDelete = undefined;
+  }
+
+  // Extra properties
+  @action.bound openExtraPropertyRemoval(extraProperty: ClientExtraProperty): void {
+    this.extraPropertyToDelete = extraProperty;
+  }
+
+  @action.bound closeExtraPropertyRemoval(): void {
+    this.extraPropertyToDelete = undefined;
+  }
+
+  @action.bound openExtraPropertyUnassign(
+    files: ClientFile[],
+    extraProperty: ClientExtraProperty,
+  ): void {
+    this.extraPropertyToUnassign = { files, extraProperty };
+  }
+
+  @action.bound closeExtraPropertyUnassign(): void {
+    this.extraPropertyToUnassign = undefined;
+  }
+
+  @action.bound openExtraPropertyOverwrite(
+    files: ClientFile[],
+    extraProperty: ClientExtraProperty,
+    value: ExtraPropertyValue,
+  ): void {
+    this.extraPropertyToOverwrite = { files, extraProperty, value };
+  }
+
+  @action.bound closeExtraPropertyOverwrite(): void {
+    this.extraPropertyToOverwrite = undefined;
+  }
+
+  @action.bound setFocusTagEditor(value: boolean): void {
+    this.focusTagEditor = value;
   }
 
   @action.bound closePreviewWindow(): void {
@@ -826,14 +975,6 @@ class UiStore {
       return;
     }
     this.scrollbarsStyle = style;
-  }
-
-  @action.bound toggleAdvancedSearch(): void {
-    this.isAdvancedSearchOpen = !this.isAdvancedSearchOpen;
-  }
-
-  @action.bound closeAdvancedSearch(): void {
-    this.isAdvancedSearchOpen = false;
   }
 
   @action.bound toggleSearchMatchAny(): void {

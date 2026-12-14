@@ -11,7 +11,6 @@ import { Callout } from 'widgets/notifications';
 import { Toolbar, ToolbarButton } from 'widgets/toolbar';
 import { ITreeItem, createBranchOnKeyDown } from 'widgets/tree';
 import { RendererMessenger } from '../../../../ipc/renderer';
-import { LocationRemoval, SubLocationExclusion } from '../../../components/RemovalAlert';
 import { AppToaster } from '../../../components/Toaster';
 import DropContext from '../../../contexts/DropContext';
 import { useStore } from '../../../contexts/StoreContext';
@@ -28,13 +27,10 @@ import { IExpansionState } from '../../types';
 import { createDragReorderHelper } from '../TreeItemDnD';
 import TreeItemRevealer from '../TreeItemRevealer';
 import { triggerContextMenuEvent } from '../utils';
-import LocationCreationDialog from './LocationCreationDialog';
-import LocationRecoveryDialog from './LocationRecoveryDialog';
 import { onDragOver as onDragOverFileDnD } from './dnd';
 import { useFileDropHandling } from './useFileDnD';
 import { StringOperatorType } from 'src/api/data-storage-search';
 import UiStore from 'src/frontend/stores/UiStore';
-import { LocationPropertiesEditor } from './LocationPropertiesEditor';
 
 export class LocationTreeItemRevealer extends TreeItemRevealer {
   private locationStore?: LocationStore;
@@ -88,9 +84,6 @@ const enum Tooltip {
 interface ITreeData {
   expansion: IExpansionState;
   setExpansion: React.Dispatch<IExpansionState>;
-  delete: (location: ClientLocation) => void;
-  exclude: (subLocation: ClientSubLocation) => void;
-  onEdit: (loc: ClientLocation | ClientSubLocation) => void;
 }
 
 const toggleExpansion = (nodeData: ClientLocation | ClientSubLocation, treeData: ITreeData) => {
@@ -158,10 +151,10 @@ const getHandleClickCallback = (
 };
 
 const customKeys = (
+  uiStore: UiStore,
   search: (path: string) => void,
   event: React.KeyboardEvent<HTMLLIElement>,
   nodeData: ClientLocation | ClientSubLocation,
-  treeData: ITreeData,
 ) => {
   switch (event.key) {
     case 'F10':
@@ -178,7 +171,7 @@ const customKeys = (
     case 'Delete':
       if (nodeData instanceof ClientLocation) {
         event.stopPropagation();
-        treeData.delete(nodeData);
+        uiStore.openLocationRemoval(nodeData);
       }
       break;
 
@@ -192,15 +185,8 @@ const customKeys = (
 };
 
 const DirectoryMenu = observer(
-  ({
-    location,
-    onExclude,
-    onEdit,
-  }: {
-    location: ClientLocation | ClientSubLocation;
-    onExclude: (subLocation: ClientSubLocation) => void;
-    onEdit: (loc: ClientLocation | ClientSubLocation) => void;
-  }) => {
+  //
+  ({ location }: { location: ClientLocation | ClientSubLocation }) => {
     const { uiStore } = useStore();
 
     const path = location instanceof ClientLocation ? location.path : location.path;
@@ -236,7 +222,7 @@ const DirectoryMenu = observer(
     return (
       <>
         <MenuItem
-          onClick={() => onEdit(location)} //
+          onClick={() => uiStore.openLocationPropertiesEditor(location)} //
           text="Edit Tags"
           icon={IconSet.TAG_GROUP}
         />
@@ -266,7 +252,11 @@ const DirectoryMenu = observer(
         {location instanceof ClientSubLocation && (
           <MenuItem
             // Only show alert when excluding, not when re-including
-            onClick={location.isExcluded ? location.toggleExcluded : () => onExclude(location)}
+            onClick={
+              location.isExcluded
+                ? location.toggleExcluded
+                : () => uiStore.openSubLocationExclusion(location)
+            }
             text={location.isExcluded ? 'Re-include' : 'Exclude'}
             icon={!location.isExcluded ? IconSet.HIDDEN : IconSet.PREVIEW}
           />
@@ -281,18 +271,15 @@ const DirectoryMenu = observer(
   },
 );
 
-interface IContextMenuProps {
-  location: ClientLocation;
-  onDelete: (location: ClientLocation) => void;
-  onExclude: (location: ClientSubLocation) => void;
-  onEdit: (loc: ClientLocation | ClientSubLocation) => void;
-}
-
 const LocationTreeContextMenu = observer(
-  ({ location, onDelete, onExclude, onEdit }: IContextMenuProps) => {
+  //
+  ({ location }: { location: ClientLocation }) => {
     const { uiStore } = useStore();
 
-    const openDeleteDialog = useCallback(() => onDelete(location), [location, onDelete]);
+    const openDeleteDialog = useCallback(
+      () => uiStore.openLocationRemoval(location),
+      [location, uiStore],
+    );
 
     if (location.isBroken) {
       return (
@@ -309,7 +296,7 @@ const LocationTreeContextMenu = observer(
 
     return (
       <Menu>
-        <DirectoryMenu location={location} onExclude={onExclude} onEdit={onEdit} />
+        <DirectoryMenu location={location} />
         <MenuDivider />
         <MenuCheckboxItem
           checked={location.isWatchingFiles && location.worker !== undefined}
@@ -333,14 +320,10 @@ const SubLocation = observer((props: { nodeData: ClientSubLocation; treeData: IT
         e.clientX,
         e.clientY,
         <Menu>
-          <DirectoryMenu
-            location={nodeData}
-            onExclude={treeData.exclude}
-            onEdit={treeData.onEdit}
-          />
+          <DirectoryMenu location={nodeData} />
         </Menu>,
       ),
-    [nodeData, show, treeData.exclude, treeData.onEdit],
+    [nodeData, show],
   );
 
   const existingSearchCrit = uiStore.searchCriteriaList.find(
@@ -391,22 +374,13 @@ const DnDHelper = createDragReorderHelper('locations-dnd-preview', DnDLocationTy
 const Location = observer(
   ({ nodeData, treeData }: { nodeData: ClientLocation; treeData: ITreeData }) => {
     const { uiStore, locationStore } = useStore();
-    const { expansion, delete: onDelete, onEdit } = treeData;
+    const { expansion } = treeData;
     const show = useContextMenu();
     const handleContextMenu = useCallback(
       (event: React.MouseEvent<HTMLDivElement, MouseEvent>) => {
-        show(
-          event.clientX,
-          event.clientY,
-          <LocationTreeContextMenu
-            location={nodeData}
-            onDelete={onDelete}
-            onExclude={treeData.exclude}
-            onEdit={onEdit}
-          />,
-        );
+        show(event.clientX, event.clientY, <LocationTreeContextMenu location={nodeData} />);
       },
-      [show, nodeData, onDelete, treeData.exclude, onEdit],
+      [show, nodeData],
     );
 
     // TODO: idem
@@ -531,24 +505,15 @@ const LocationLabel = ({ nodeData, treeData }: { nodeData: any; treeData: any })
   <Location nodeData={nodeData} treeData={treeData} />
 );
 
-interface ILocationTreeProps {
-  onDelete: (loc: ClientLocation) => void;
-  onExclude: (loc: ClientSubLocation) => void;
-  onEdit: (loc: ClientLocation | ClientSubLocation) => void;
-}
-
-const LocationsTree = ({ onDelete, onExclude, onEdit }: ILocationTreeProps) => {
+const LocationsTree = () => {
   const { locationStore, uiStore } = useStore();
   const [expansion, setExpansion] = useState<IExpansionState>({});
   const treeData: ITreeData = useMemo<ITreeData>(
     () => ({
       expansion,
       setExpansion,
-      delete: onDelete,
-      exclude: onExclude,
-      onEdit: onEdit,
     }),
-    [expansion, onDelete, onEdit, onExclude],
+    [expansion],
   );
   const [branches, setBranches] = useState<ITreeItem[]>([]);
 
@@ -565,7 +530,9 @@ const LocationsTree = ({ onDelete, onExclude, onEdit }: ILocationTreeProps) => {
         isExpanded,
         () => {},
         toggleExpansion,
-        customKeys.bind(null, (path: string) => uiStore.replaceSearchCriteria(pathCriteria(path))),
+        customKeys.bind(null, uiStore, (path: string) =>
+          uiStore.replaceSearchCriteria(pathCriteria(path)),
+        ),
       ),
     [uiStore],
   );
@@ -601,12 +568,7 @@ const LocationsTree = ({ onDelete, onExclude, onEdit }: ILocationTreeProps) => {
 };
 
 const LocationsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
-  const { locationStore } = useStore();
-
-  const [creatableLocation, setCreatableLocation] = useState<ClientLocation>();
-  const [deletableLocation, setDeletableLocation] = useState<ClientLocation>();
-  const [excludableSubLocation, setExcludableSubLocation] = useState<ClientSubLocation>();
-  const [locationToEdit, setLocationToEdit] = useState<ClientLocation | ClientSubLocation>();
+  const { locationStore, uiStore } = useStore();
 
   // TODO: Offer option to replace child location(s) with the parent loc, so no data of imported images is lost
   const handleChooseWatchedDir = useCallback(async () => {
@@ -663,8 +625,8 @@ const LocationsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
       return;
     }
 
-    locationStore.create(path).then(setCreatableLocation);
-  }, [locationStore]);
+    locationStore.create(path).then((location) => uiStore.openLocationCreation(location));
+  }, [locationStore, uiStore]);
 
   const isEmpty = locationStore.locationList.length === 0;
   // Detect file dropping and show a blue outline around location panel
@@ -696,39 +658,8 @@ const LocationsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
       }
       {...props}
     >
-      <LocationsTree
-        onDelete={setDeletableLocation}
-        onExclude={setExcludableSubLocation}
-        onEdit={setLocationToEdit}
-      />
+      <LocationsTree />
       {isEmpty && <Callout icon={IconSet.INFO}>Click + to choose a location.</Callout>}
-
-      <LocationRecoveryDialog />
-
-      {creatableLocation && (
-        <LocationCreationDialog
-          location={creatableLocation}
-          onClose={() => setCreatableLocation(undefined)}
-        />
-      )}
-      {deletableLocation && (
-        <LocationRemoval
-          object={deletableLocation}
-          onClose={() => setDeletableLocation(undefined)}
-        />
-      )}
-      {excludableSubLocation && (
-        <SubLocationExclusion
-          object={excludableSubLocation}
-          onClose={() => setExcludableSubLocation(undefined)}
-        />
-      )}
-      {locationToEdit && (
-        <LocationPropertiesEditor
-          locationToEdit={locationToEdit}
-          onClose={() => setLocationToEdit(undefined)}
-        />
-      )}
     </MultiSplitPane>
   );
 });
