@@ -45,13 +45,13 @@ export interface DockAnchorBridge {
 }
 
 /**
- * Optional cross-window undock behavior. When a dock drag leaves the
- * main window, the consumer opens a provisional float window that follows the
- * pointer. Releasing it outside keeps the float; releasing over an anchor
- * discards it and applies the normal dock action; Escape discards it.
+ * Optional cross-window undock behavior. Whenever a dock drag has no dock
+ * anchor under the pointer, the drop will float: the consumer opens a
+ * provisional float window that follows the pointer (both outside the main
+ * window and over anchor-less areas inside it). Releasing it on a float target
+ * keeps the float; releasing over an anchor or pressing Escape discards it.
  */
 export interface DockProvisionalDragBridge {
-  isOutsideMainWindow(screenX: number, screenY: number): boolean;
   beginProvisionalFloat(
     subject: DockDragSubject,
     activePanelId: string,
@@ -59,6 +59,8 @@ export interface DockProvisionalDragBridge {
     screenY: number,
   ): string | null;
   moveProvisionalFloat(floatId: string, screenX: number, screenY: number): void;
+  /** Hides or reshows the provisional float while the pointer crosses anchors. */
+  setProvisionalFloatVisible(floatId: string, visible: boolean): void;
   commitProvisionalFloat(
     floatId: string,
     subject: DockDragSubject,
@@ -139,6 +141,8 @@ interface DockDragGestureState extends PointerGestureState {
   groupPanelIds?: string[];
   /** Provisional float opened after the drag left the main window. */
   provisionalId?: string;
+  /** Whether that provisional window is currently shown (hidden over anchors). */
+  provisionalVisible?: boolean;
   /** The OS refused the provisional window; do not retry every move. */
   provisionalFailed?: boolean;
 }
@@ -148,6 +152,12 @@ const DockDragContext = createContext<DockDragContextValue>({
   activeDragPanelId: null,
   hoveredAnchor: null,
 });
+
+/** True when the client point sits on a splitter grip; that is never a float drop. */
+function isOverResizeHandle(clientX: number, clientY: number): boolean {
+  const element = document.elementFromPoint(clientX, clientY);
+  return element?.closest('[data-dock-resize-handle]') != null;
+}
 
 /** Accessor for the stable dock render context (controller, pane renderer, drag start). */
 export function useDockRenderContext(): DockRootContextValue {
@@ -308,15 +318,17 @@ export const DockRoot = (props: DockRootProps) => {
     ),
     onMove: useCallback(
       (state: DockDragGestureState, event: PointerEvent) => {
-        // Once the drag leaves the main window, a provisional float follows the
-        // cursor; returning to the dock discards it on release. This runs even
-        // when the resolved anchor does not change so the float keeps moving.
+        const hit = resolveCurrentAnchor(event.clientX, event.clientY, state.panelId);
+        // No anchor under the pointer means the drop would float, so the
+        // provisional window follows the pointer both outside the main window
+        // and over anchor-less areas inside it (for example the content
+        // canvas). Over a dock anchor (or a splitter) the window is hidden, not
+        // closed: reopening a child window on every anchor crossing was slow
+        // and exposed the renderer to Electron's child-window teardown race.
         if (provisionalBridge) {
-          if (
-            state.provisionalId === undefined &&
-            !state.provisionalFailed &&
-            provisionalBridge.isOutsideMainWindow(event.screenX, event.screenY)
-          ) {
+          const overResizeHandle = hit === null && isOverResizeHandle(event.clientX, event.clientY);
+          const floatTarget = hit === null && !overResizeHandle;
+          if (floatTarget && state.provisionalId === undefined && !state.provisionalFailed) {
             const id = provisionalBridge.beginProvisionalFloat(
               provisionalSubject(state),
               state.panelId,
@@ -325,21 +337,32 @@ export const DockRoot = (props: DockRootProps) => {
             );
             if (id !== null) {
               state.provisionalId = id;
+              state.provisionalVisible = true;
             } else {
               state.provisionalFailed = true;
             }
           }
           if (state.provisionalId !== undefined) {
-            provisionalBridge.moveProvisionalFloat(
-              state.provisionalId,
-              event.screenX,
-              event.screenY,
-            );
+            if (!floatTarget) {
+              if (state.provisionalVisible !== false) {
+                provisionalBridge.setProvisionalFloatVisible(state.provisionalId, false);
+                state.provisionalVisible = false;
+              }
+            } else {
+              if (state.provisionalVisible === false) {
+                provisionalBridge.setProvisionalFloatVisible(state.provisionalId, true);
+                state.provisionalVisible = true;
+              }
+              provisionalBridge.moveProvisionalFloat(
+                state.provisionalId,
+                event.screenX,
+                event.screenY,
+              );
+            }
           }
         }
 
         setDragPosition({ x: event.clientX, y: event.clientY });
-        const hit = resolveCurrentAnchor(event.clientX, event.clientY, state.panelId);
         const anchorKey = hit
           ? `${hit.containerId}|${hit.mode}|${hit.panelId ?? ''}|${hit.groupId ?? ''}|${
               hit.tabIndex ?? ''
@@ -380,12 +403,18 @@ export const DockRoot = (props: DockRootProps) => {
           }
           const hit = resolveCurrentAnchor(event.clientX, event.clientY, state.panelId);
           if (state.provisionalId !== undefined) {
-            if (hit) {
-              // Dropped back on a dock anchor: the provisional window was never
-              // a record, so discard it and apply the ordinary dock action.
-              provisionalBridge?.cancelProvisionalFloat(state.provisionalId);
-            } else {
-              // Released outside: the provisional window becomes the float.
+            if (hit === null && !isOverResizeHandle(event.clientX, event.clientY)) {
+              // Released on a float target: the provisional window becomes the
+              // float. If it was hidden over an anchor, reshown and moved to the
+              // release point first so it does not adopt at the old bounds.
+              if (state.provisionalVisible === false) {
+                provisionalBridge?.setProvisionalFloatVisible(state.provisionalId, true);
+                provisionalBridge?.moveProvisionalFloat(
+                  state.provisionalId,
+                  event.screenX,
+                  event.screenY,
+                );
+              }
               provisionalBridge?.commitProvisionalFloat(
                 state.provisionalId,
                 provisionalSubject(state),
@@ -394,13 +423,16 @@ export const DockRoot = (props: DockRootProps) => {
               );
               return;
             }
+            // Dropped back on a dock anchor (or on a splitter): the provisional
+            // window never was a record, so discard it and discard the float
+            // action below if the pointer ends on a splitter.
+            provisionalBridge?.cancelProvisionalFloat(state.provisionalId);
           }
           const action = resolveDropAction(hit, state);
           switch (action.type) {
             case 'float': {
               // Dropping exactly on a splitter is not a float gesture.
-              const element = document.elementFromPoint(event.clientX, event.clientY);
-              if (element?.closest('[data-dock-resize-handle]')) {
+              if (isOverResizeHandle(event.clientX, event.clientY)) {
                 return;
               }
               // No anchor/target under the cursor: float the dragged panel/group.

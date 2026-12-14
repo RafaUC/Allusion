@@ -18,6 +18,7 @@ import type {
 } from '../../api/layout';
 import {
   clampFloatingBounds,
+  DEFAULT_FLOAT_SIZE,
   MIN_SPLIT_RATIO,
   splitSpecForMode,
 } from '../../../widgets/dock/geometry';
@@ -658,6 +659,7 @@ export default class LayoutStore {
     if (!float || panelId === BASE_PANEL_ID || !float.panelIds.includes(panelId)) {
       return;
     }
+    const placement = this._describeFloatPlacement(panelId);
     const panelIds = float.panelIds.filter((id) => id !== panelId);
     if (panelIds.length === 0) {
       this.floatingPanelList.remove(float);
@@ -668,7 +670,7 @@ export default class LayoutStore {
         activePanelId: float.activePanelId === panelId ? panelIds[0] : float.activePanelId,
       });
     }
-    this._setPanelOpen(panelId, false);
+    this._setPanelState(panelId, false, placement);
     this._applyGraph('closeFloatingTab', { floatId, panelId });
   }
 
@@ -730,10 +732,11 @@ export default class LayoutStore {
     if (!float) {
       return;
     }
+    const placements = float.panelIds.map((panelId) => this._describeFloatPlacement(panelId));
     this.floatingPanelList.remove(float);
-    for (const id of float.panelIds) {
-      this._setPanelOpen(id, false);
-    }
+    float.panelIds.forEach((panelId, index) => {
+      this._setPanelState(panelId, false, placements[index]);
+    });
     this._applyGraph('removeFloatingPanel', { floatId });
   }
 
@@ -940,6 +943,14 @@ export default class LayoutStore {
       return;
     }
 
+    // A panel that was closed while floating reappears in its float window
+    // (joining it again if the float is still open, or recreating it at the
+    // saved bounds) instead of restoring its older docked placement.
+    if (state.lastPlacement?.mode === 'float') {
+      this._openPanelAsFloat(panelId, state.lastPlacement);
+      return;
+    }
+
     let donorPanelId: PanelId | undefined;
     const restored = this._restorePanelPlacement(panelId, state.lastPlacement);
     if (restored?.restored && this._containsPanel(this.root, panelId)) {
@@ -969,7 +980,19 @@ export default class LayoutStore {
       return;
     }
     const state = this.panelStateRegistry.get(panelId) ?? { open: false };
-    if (!state.open && !this._containsPanel(this.root, panelId)) {
+    if (!state.open && !this._containsPanel(this.root, panelId) && !this._isFloating(panelId)) {
+      return;
+    }
+    // A floating panel records its float and bounds as its last placement, so
+    // reopening it through shortcuts/toolbar restores it as a float.
+    const floatPlacement = this._describeFloatPlacement(panelId);
+    if (floatPlacement) {
+      this._detachPanel(panelId);
+      this._setPanelState(panelId, false, floatPlacement);
+      if (this._focusedPanelId === panelId) {
+        this._focusedPanelId = BASE_PANEL_ID;
+      }
+      this._applyGraph('closePanel', { panelId });
       return;
     }
     // Describe the placement before detaching: the parent split, index and
@@ -1251,7 +1274,16 @@ export default class LayoutStore {
         state
           ? {
               open: state.open,
-              ...(state.lastPlacement ? { lastPlacement: { ...state.lastPlacement } } : {}),
+              ...(state.lastPlacement
+                ? {
+                    lastPlacement: {
+                      ...state.lastPlacement,
+                      ...(state.lastPlacement.floatBounds
+                        ? { floatBounds: { ...state.lastPlacement.floatBounds } }
+                        : {}),
+                    },
+                  }
+                : {}),
             }
           : defaultPanelState(id),
       );
@@ -1571,12 +1603,14 @@ export default class LayoutStore {
   }
 
   private _removePanelFromFloating(panelId: PanelId): void {
+    let changed = false;
     const next: FloatingPanelState[] = [];
     for (const float of this.floatingPanelList) {
       if (!float.panelIds.includes(panelId)) {
         next.push(float);
         continue;
       }
+      changed = true;
       const panelIds = float.panelIds.filter((id) => id !== panelId);
       if (panelIds.length === 0) {
         continue;
@@ -1587,7 +1621,7 @@ export default class LayoutStore {
         activePanelId: float.activePanelId === panelId ? panelIds[0] : float.activePanelId,
       });
     }
-    if (next.length !== this.floatingPanelList.length) {
+    if (changed) {
       this.floatingPanelList.replace(next);
     }
   }
@@ -1607,6 +1641,63 @@ export default class LayoutStore {
   // ---------------------------------------------------------------------------
   // Placement bookkeeping (open/close restore)
   // ---------------------------------------------------------------------------
+
+  /** The float placement of a panel currently living in a float, if any. */
+  private _describeFloatPlacement(panelId: PanelId): LastPlacement | undefined {
+    const float = this.floatingPanelList.find((record) => record.panelIds.includes(panelId));
+    if (!float) {
+      return undefined;
+    }
+    return {
+      containerId: float.id,
+      index: float.panelIds.indexOf(panelId),
+      mode: 'float',
+      floatBounds: { ...float.bounds },
+      ...(float.displayId !== undefined ? { displayId: float.displayId } : {}),
+    };
+  }
+
+  /**
+   * Reopens a panel whose last placement was floating: it rejoins its float
+   * (same id, recorded tab slot) when that float is still open, otherwise a
+   * float record is recreated at the saved desktop bounds.
+   */
+  private _openPanelAsFloat(panelId: PanelId, placement: LastPlacement): void {
+    const existing = this.floatingPanelList.find((float) => float.id === placement.containerId);
+    if (existing) {
+      if (existing.panelIds.includes(panelId)) {
+        this._replaceFloatingRecord(existing, { ...existing, activePanelId: panelId });
+      } else {
+        const panelIds = existing.panelIds.slice();
+        const index = Math.max(0, Math.min(placement.index, panelIds.length));
+        panelIds.splice(index, 0, panelId);
+        this._replaceFloatingRecord(existing, { ...existing, panelIds, activePanelId: panelId });
+      }
+    } else {
+      const bounds = clampFloatingBounds(
+        placement.floatBounds ?? {
+          x: 0,
+          y: 0,
+          width: DEFAULT_FLOAT_SIZE.width,
+          height: DEFAULT_FLOAT_SIZE.height,
+        },
+        [],
+      );
+      const id = this.floatingPanelList.some((float) => float.id === placement.containerId)
+        ? this._nextNodeId('float')
+        : placement.containerId;
+      this.floatingPanelList.push({
+        id,
+        panelIds: [panelId],
+        activePanelId: panelId,
+        bounds,
+        ...(placement.displayId !== undefined ? { displayId: placement.displayId } : {}),
+      });
+    }
+    this._setPanelOpen(panelId, true);
+    this._focusedPanelId = panelId;
+    this._applyGraph('openPanel', { panelId });
+  }
 
   private _describePlacement(panelId: PanelId, donorPanelId?: PanelId): LastPlacement | undefined {
     const owner = this._findOwningTabGroup(panelId);
@@ -1650,7 +1741,7 @@ export default class LayoutStore {
     placement: LastPlacement | undefined,
     visited: Set<PanelId> = new Set(),
   ): { restored: boolean; donorPanelId?: PanelId } | null {
-    if (!placement) {
+    if (!placement || placement.mode === 'float') {
       return null;
     }
     if (placement.mode === 'tab') {
@@ -1718,8 +1809,10 @@ export default class LayoutStore {
         donor.group.insertTab(panelId, donor.index + 1);
         return { restored: true, donorPanelId };
       }
-      const mode =
-        placement.mode === 'tab' || placement.mode === 'replace' ? 'split-right' : placement.mode;
+      const mode: DockDropMode =
+        placement.mode === 'tab' || placement.mode === 'replace' || placement.mode === 'float'
+          ? 'split-right'
+          : placement.mode;
       const leaf = this._createLeaf(panelId);
       if (this._splitBesidePanel(donorPanelId, leaf, mode, placement.share)) {
         return { restored: true, donorPanelId };

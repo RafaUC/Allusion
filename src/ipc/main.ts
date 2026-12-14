@@ -10,11 +10,13 @@ import {
   DOCK_FLOAT_READY,
   DOCK_FLOAT_SET_BOUNDS,
   DOCK_FLOAT_SET_OPACITY,
+  DOCK_FLOAT_SET_VISIBLE,
   DRAG_EXPORT,
   DockFloatBoundsMessage,
   DockFloatFocusMessage,
   DockFloatIdMessage,
   DockFloatOpacityMessage,
+  DockFloatVisibilityMessage,
   FULL_SCREEN_CHANGED,
   GET_PATH,
   GET_TAGS,
@@ -221,6 +223,9 @@ export class MainMessenger {
 
   static onDockFloatSetOpacity = (cb: (msg: DockFloatOpacityMessage) => void) =>
     ipcMain.on(DOCK_FLOAT_SET_OPACITY, (_, msg: DockFloatOpacityMessage) => cb(msg));
+
+  static onDockFloatSetVisible = (cb: (msg: DockFloatVisibilityMessage) => void) =>
+    ipcMain.on(DOCK_FLOAT_SET_VISIBLE, (_, msg: DockFloatVisibilityMessage) => cb(msg));
 
   static sendDockFloatClosed = (wc: WebContents, msg: DockFloatIdMessage) =>
     wc.send(DOCK_FLOAT_CLOSED, msg);

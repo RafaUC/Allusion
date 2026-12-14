@@ -17,12 +17,12 @@ import type { DockDropMode, DockNode, FloatingPanelBounds } from '../../widgets/
 
 /** Where a panel was last placed, used to restore it when reopened. */
 export type LastPlacement = {
-  /** Id of the container the panel lived in (tab group id or split id). */
+  /** Id of the container the panel lived in (tab group id, split id or float id). */
   containerId: string;
-  /** Index within the container (tab index or split child index). */
+  /** Index within the container (tab index, split child index or float tab index). */
   index: number;
-  /** How the panel was placed relative to the container/anchor. */
-  mode: DockDropMode | 'replace';
+  /** How the panel was placed relative to the container/anchor (`float` = in a float window). */
+  mode: DockDropMode | 'replace' | 'float';
   /**
    * Panel that lent the space this panel occupies. Closing the panel hands its
    * share back to this panel so repeated open/close cycles do not drift.
@@ -33,6 +33,10 @@ export type LastPlacement = {
    * Reopening takes that same share back from the donor.
    */
   share?: number;
+  /** Desktop bounds of the float window when `mode === 'float'`. */
+  floatBounds?: FloatingPanelBounds;
+  /** Display hint of the float window when `mode === 'float'`. */
+  displayId?: number;
 };
 
 /** Per-panel presence/restore state. Kept outside the tree so closed panels retain placement. */

@@ -293,7 +293,15 @@ function setupFloatWindow(childWindow: BrowserWindow, floatId: string): void {
     floatWindows.delete(floatId);
     sendFloatEvent(DOCK_FLOAT_CLOSED, { floatId });
   });
-  childWindow.on('focus', () => sendFloatEvent(DOCK_FLOAT_FOCUSED, { floatId, focused: true }));
+  childWindow.on('focus', () => {
+    // Owned child windows are not raised by activation on Windows, so a
+    // focused float would stay behind its sibling float. `moveTop` raises it
+    // among the owner's children without changing focus.
+    if (!childWindow.isDestroyed()) {
+      childWindow.moveTop();
+    }
+    sendFloatEvent(DOCK_FLOAT_FOCUSED, { floatId, focused: true });
+  });
   childWindow.on('blur', () => sendFloatEvent(DOCK_FLOAT_FOCUSED, { floatId, focused: false }));
   // `moved` is intentionally not forwarded: the drag coordinator streams
   // bounds itself, and an event per frame would add IPC work to every move.
@@ -1041,6 +1049,32 @@ MainMessenger.onGetZoomFactor(() => mainWindow?.webContents.zoomFactor ?? 1);
 
 // Floating dock panels --------------------------------------------------------
 
+// Rapid bound streams (drag moves) are conflated to the latest request per
+// float and applied once per event-loop turn. The newest position always wins,
+// and a burst of pointer moves cannot build a backlog of stale setBounds calls.
+const pendingFloatBounds = new Map<string, Rectangle>();
+const scheduledFloatBounds = new Set<string>();
+
+function scheduleFloatBounds(floatId: string, bounds: Rectangle): void {
+  pendingFloatBounds.set(floatId, bounds);
+  if (scheduledFloatBounds.has(floatId)) {
+    return;
+  }
+  scheduledFloatBounds.add(floatId);
+  setImmediate(() => {
+    scheduledFloatBounds.delete(floatId);
+    const next = pendingFloatBounds.get(floatId);
+    pendingFloatBounds.delete(floatId);
+    if (next === undefined) {
+      return;
+    }
+    const floatWindow = floatWindows.get(floatId);
+    if (floatWindow !== undefined && !floatWindow.isDestroyed()) {
+      floatWindow.setBounds(next);
+    }
+  });
+}
+
 // The renderer mounted the panel chrome inside the hidden float document;
 // apply the persisted bounds and show the window only now, so no unstyled or
 // empty float is ever visible.
@@ -1049,6 +1083,7 @@ MainMessenger.onDockFloatReady((msg) => {
   if (floatWindow === undefined || floatWindow.isDestroyed()) {
     return;
   }
+  pendingFloatBounds.delete(msg.floatId);
   floatWindow.setBounds(msg.bounds);
   // Provisional drag floats must not steal focus: the document that owns the
   // pointer capture started the drag, and `show()` would also blur it (which
@@ -1057,6 +1092,7 @@ MainMessenger.onDockFloatReady((msg) => {
     floatWindow.showInactive();
   } else {
     floatWindow.show();
+    floatWindow.moveTop();
     floatWindow.focus();
   }
 });
@@ -1064,13 +1100,11 @@ MainMessenger.onDockFloatReady((msg) => {
 // Move/resize requests come from the float's own chrome; the bounds
 // are DIP screen coordinates.
 MainMessenger.onDockFloatSetBounds(({ floatId, bounds }) => {
-  const floatWindow = floatWindows.get(floatId);
-  if (floatWindow !== undefined && !floatWindow.isDestroyed()) {
-    floatWindow.setBounds(bounds);
-  }
+  scheduleFloatBounds(floatId, bounds);
 });
 
 MainMessenger.onDockFloatClose(({ floatId }) => {
+  pendingFloatBounds.delete(floatId);
   const floatWindow = floatWindows.get(floatId);
   if (floatWindow !== undefined && !floatWindow.isDestroyed()) {
     floatWindow.close();
@@ -1083,6 +1117,22 @@ MainMessenger.onDockFloatSetOpacity(({ floatId, opacity }) => {
   const floatWindow = floatWindows.get(floatId);
   if (floatWindow !== undefined && !floatWindow.isDestroyed()) {
     floatWindow.setOpacity(Math.max(0.1, Math.min(1, opacity)));
+  }
+});
+
+// Provisional drag floats are hidden, not closed, while the pointer is over a
+// dock anchor: closing and reopening a child window per pointer crossing was
+// both slow and exposed the renderer to the Electron child-window teardown
+// race. Hiding keeps the child document alive and reshows it inactive.
+MainMessenger.onDockFloatSetVisible(({ floatId, visible }) => {
+  const floatWindow = floatWindows.get(floatId);
+  if (floatWindow === undefined || floatWindow.isDestroyed()) {
+    return;
+  }
+  if (visible) {
+    floatWindow.showInactive();
+  } else {
+    floatWindow.hide();
   }
 });
 

@@ -147,16 +147,56 @@ export class DockWindowManager {
     RendererMessenger.dockFloatSetBounds({ floatId, bounds });
   }
 
+  /** Hides or reshows a provisional float without closing its window. */
+  setProvisionalVisible(floatId: string, visible: boolean): void {
+    if (!this.provisional.has(floatId)) {
+      return;
+    }
+    RendererMessenger.dockFloatSetVisible({ floatId, visible });
+  }
+
+  /**
+   * Reuses a hidden provisional window for a new dock-origin drag. Closing and
+   * reopening child windows on every drag is slow and hits Electron's
+   * child-window teardown race (electron/electron#36858), so one window is kept
+   * alive and only hidden between drags.
+   */
+  reuseProvisional(
+    floatId: string,
+    panelIds: readonly string[],
+    activePanelId: string,
+    bounds: FloatingPanelBounds,
+  ): boolean {
+    const state = this.provisional.get(floatId);
+    if (!state) {
+      return false;
+    }
+    this.provisional.set(floatId, {
+      ...state,
+      panelIds: panelIds.slice(),
+      activePanelId,
+    });
+    this.notify();
+    RendererMessenger.dockFloatSetBounds({ floatId, bounds });
+    RendererMessenger.dockFloatSetVisible({ floatId, visible: true });
+    return true;
+  }
+
   /** Discards a provisional float that never became a layout record. */
   closeProvisional(floatId: string): void {
     if (!this.provisional.has(floatId)) {
       return;
     }
-    RendererMessenger.dockFloatClose({ floatId });
     this.provisional.delete(floatId);
     this.disposers.get(floatId)?.();
     this.disposers.delete(floatId);
+    // Unmount the portal first: closing the child destroys its document, and
+    // React must not commit into a destroyed document. The deferred close runs
+    // after this render's commit.
     this.notify();
+    setTimeout(() => {
+      RendererMessenger.dockFloatClose({ floatId });
+    }, 0);
   }
 
   /**
@@ -168,6 +208,9 @@ export class DockWindowManager {
     if (!state) {
       return false;
     }
+    // A provisional hidden while over a dock anchor must be visible once it is
+    // adopted (the drop can resolve to a float target without another move).
+    RendererMessenger.dockFloatSetVisible({ floatId, visible: true });
     this.provisional.delete(floatId);
     this.handles.set(floatId, {
       floatId,

@@ -114,6 +114,37 @@ describe('layout payload parsing', () => {
     });
   });
 
+  test('keeps a valid floating last placement and rejects it without bounds', () => {
+    const floatPlacement = {
+      containerId: 'float-1',
+      index: 0,
+      mode: 'float',
+      floatBounds: { x: 120, y: 80, width: 360, height: 480 },
+      displayId: 1,
+    };
+    const valid = parsePersistedLayout(
+      layout({
+        panelState: { tags: { open: false, lastPlacement: floatPlacement } },
+      }),
+    );
+    expect(valid.layout.panelState['tags']).toEqual({
+      open: false,
+      lastPlacement: floatPlacement,
+    });
+
+    const invalid = parsePersistedLayout(
+      layout({
+        panelState: {
+          tags: {
+            open: false,
+            lastPlacement: { containerId: 'float-1', index: 0, mode: 'float' },
+          },
+        },
+      }),
+    );
+    expect(invalid.layout.panelState['tags']).toEqual({ open: false });
+  });
+
   test('drops a last placement with an unknown mode but keeps the open flag', () => {
     const result = parsePersistedLayout(
       layout({

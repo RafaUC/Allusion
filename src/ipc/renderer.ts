@@ -14,6 +14,7 @@ import {
   DOCK_FLOAT_READY,
   DOCK_FLOAT_SET_BOUNDS,
   DOCK_FLOAT_SET_OPACITY,
+  DOCK_FLOAT_SET_VISIBLE,
   DRAG_EXPORT,
   DisplayWorkAreaMessage,
   DockFloatBoundsMessage,
@@ -22,6 +23,7 @@ import {
   DockFloatIdMessage,
   DockFloatMainBoundsMessage,
   DockFloatOpacityMessage,
+  DockFloatVisibilityMessage,
   FULL_SCREEN_CHANGED,
   GET_PATH,
   GET_TAGS,
@@ -262,4 +264,8 @@ export class RendererMessenger {
   /** Desktop cursor position in DIP screen coordinates (drag fallback). */
   static getDockFloatCursor = (): Promise<DockFloatCursorMessage> =>
     ipcRenderer.invoke(DOCK_FLOAT_GET_CURSOR);
+
+  /** Shows or hides a provisional drag float in place. */
+  static dockFloatSetVisible = (msg: DockFloatVisibilityMessage) =>
+    ipcRenderer.send(DOCK_FLOAT_SET_VISIBLE, msg);
 }
