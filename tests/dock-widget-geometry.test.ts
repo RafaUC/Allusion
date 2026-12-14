@@ -1,9 +1,16 @@
 import {
+  clampFloatingBounds,
   DEFAULT_FLOAT_SIZE,
-  getFloatingBounds,
+  floatingBoundsEqual,
+  getFloatingBoundsAt,
+  MIN_FLOAT_HEIGHT,
+  MIN_FLOAT_WIDTH,
   normalizePaneGrow,
   normalizeSizes,
+  resizeFloatingBounds,
   splitSpecForMode,
+  translateFloatingBounds,
+  type FloatingResizeEdge,
 } from '../widgets/dock/geometry';
 
 describe('unit', () => {
@@ -57,21 +64,119 @@ describe('unit', () => {
       expect(normalizePaneGrow([false, false], [0, 0])).toEqual([0, 0]);
     });
 
-    it('should center floating bounds on the drop point', () => {
-      expect(getFloatingBounds(500, 400, 1000, 800)).toEqual({
+    it('should center floating bounds on the desktop point', () => {
+      const primary = { x: 0, y: 0, width: 1920, height: 1080 };
+      expect(getFloatingBoundsAt(500, 400, [primary])).toEqual({
         x: 320,
         y: 160,
         ...DEFAULT_FLOAT_SIZE,
       });
     });
 
-    it('should clamp floating bounds to the viewport', () => {
-      expect(getFloatingBounds(0, 0, 1000, 800)).toEqual({ x: 0, y: 0, ...DEFAULT_FLOAT_SIZE });
-      expect(getFloatingBounds(1000, 800, 1000, 800)).toEqual({
-        x: 640,
-        y: 320,
+    it('should clamp floating bounds into the containing work area', () => {
+      const primary = { x: 0, y: 0, width: 1920, height: 1080 };
+      expect(getFloatingBoundsAt(0, 0, [primary])).toEqual({ x: 0, y: 0, ...DEFAULT_FLOAT_SIZE });
+      expect(getFloatingBoundsAt(1920, 1080, [primary])).toEqual({
+        x: 1920 - DEFAULT_FLOAT_SIZE.width,
+        y: 1080 - DEFAULT_FLOAT_SIZE.height,
         ...DEFAULT_FLOAT_SIZE,
       });
+    });
+
+    it('should support negative coordinates for displays left/above the primary', () => {
+      const left = { x: -1920, y: 0, width: 1920, height: 1080 };
+      expect(getFloatingBoundsAt(-1920, 0, [left]).x).toBe(-1920);
+      expect(getFloatingBoundsAt(-1920, 0, [left]).y).toBe(0);
+    });
+
+    it('should keep the float reachable when the work area is smaller than the minimum', () => {
+      const tiny = { x: 100, y: 100, width: 100, height: 80 };
+      expect(clampFloatingBounds({ x: 0, y: 0, width: 800, height: 600 }, [tiny])).toEqual({
+        x: 100,
+        y: 100,
+        width: 100,
+        height: 80,
+      });
+    });
+
+    it('should move a float to the nearest work area when its display is gone', () => {
+      const primary = { x: 0, y: 0, width: 1920, height: 1080 };
+      const right = { x: 1920, y: 0, width: 1920, height: 1080 };
+      // Saved partially below both displays (e.g. the bottom display was
+      // unplugged): the right display is the nearest, so the float clamps into
+      // it and keeps its size.
+      const bounds = clampFloatingBounds({ x: 2100, y: 1200, width: 500, height: 400 }, [
+        primary,
+        right,
+      ]);
+      expect(bounds).toEqual({ x: 2100, y: 680, width: 500, height: 400 });
+    });
+
+    it('should normalize size without moving the float when no work areas are known', () => {
+      expect(clampFloatingBounds({ x: 30.4, y: -5, width: 100, height: 50 }, [])).toEqual({
+        x: 30,
+        y: -5,
+        width: MIN_FLOAT_WIDTH,
+        height: MIN_FLOAT_HEIGHT,
+      });
+    });
+
+    it('should translate bounds by the pointer delta', () => {
+      expect(translateFloatingBounds({ x: 10, y: 20, width: 300, height: 200 }, 15, -5)).toEqual({
+        x: 25,
+        y: 15,
+        width: 300,
+        height: 200,
+      });
+    });
+
+    it('should resize from an edge while anchoring the opposite edge', () => {
+      const base = { x: 100, y: 100, width: 400, height: 300 };
+      expect(resizeFloatingBounds(base, 'se', 50, 40)).toEqual({
+        x: 100,
+        y: 100,
+        width: 450,
+        height: 340,
+      });
+      expect(resizeFloatingBounds(base, 'nw', -30, -20)).toEqual({
+        x: 70,
+        y: 80,
+        width: 430,
+        height: 320,
+      });
+    });
+
+    it('should stop at the minimum size instead of inverting the float', () => {
+      const base = { x: 100, y: 100, width: 260, height: 200 };
+      const west: FloatingResizeEdge = 'w';
+      expect(resizeFloatingBounds(base, west, 400, 0)).toEqual({
+        x: 100 + 260 - MIN_FLOAT_WIDTH,
+        y: 100,
+        width: MIN_FLOAT_WIDTH,
+        height: 200,
+      });
+      const north: FloatingResizeEdge = 'n';
+      expect(resizeFloatingBounds(base, north, 0, 400)).toEqual({
+        x: 100,
+        y: 100 + 200 - MIN_FLOAT_HEIGHT,
+        width: 260,
+        height: MIN_FLOAT_HEIGHT,
+      });
+    });
+
+    it('should compare bounds by integer value', () => {
+      expect(
+        floatingBoundsEqual(
+          { x: 1, y: 2, width: 3, height: 4 },
+          { x: 1, y: 2, width: 3, height: 4 },
+        ),
+      ).toBe(true);
+      expect(
+        floatingBoundsEqual(
+          { x: 1, y: 2, width: 3, height: 4 },
+          { x: 2, y: 2, width: 3, height: 4 },
+        ),
+      ).toBe(false);
     });
   });
 });

@@ -15,7 +15,7 @@ import {
 } from './anchors';
 import type { DockController, DockPanelCapabilities } from './DockController';
 import { resolveDropAction } from './dropActions';
-import { getElementRect, getFloatingBounds } from './geometry';
+import { getElementRect, getFloatingBoundsAt } from './geometry';
 import type { DockAnchorTarget, DockCollapseHandle, DockDragSession, DockNode } from './types';
 import { DockDragLayer } from './DockDragLayer';
 import { useDockAnchorCandidate } from './hooks/useObservedSync';
@@ -258,12 +258,10 @@ export const DockRoot = (props: DockRootProps) => {
                 return;
               }
               // No anchor/target under the cursor: float the dragged panel/group.
-              const bounds = getFloatingBounds(
-                event.clientX,
-                event.clientY,
-                window.innerWidth,
-                window.innerHeight,
-              );
+              // Pointer screen coordinates are DIP, so the drop point works on
+              // any display; work-area clamping happens when the float window
+              // is opened (Task 4.2), so no display knowledge is needed here.
+              const bounds = getFloatingBoundsAt(event.screenX, event.screenY, []);
               if (action.subject.kind === 'group') {
                 controller.undockTabGroup(action.subject.groupId, bounds);
               } else {

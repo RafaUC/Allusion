@@ -1,0 +1,217 @@
+import { BASE_PANEL_ID, type PanelId } from '../src/frontend/containers/AppLayout/panelIds';
+import type { FloatingPanelState } from '../src/api/layout';
+import type { DockNode } from '../src/frontend/containers/AppLayout/types';
+import { workAreaFromDisplay, sanitizeFloatingRecords } from '../src/frontend/layout/floating';
+import LayoutStore from '../src/frontend/stores/LayoutStore';
+import type RootStore from '../src/frontend/stores/RootStore';
+
+function createStore(): LayoutStore {
+  return new LayoutStore({} as RootStore);
+}
+
+const UNDOCK_BOUNDS = { x: 500, y: 300, width: 360, height: 480 };
+const WORK_AREAS = [
+  workAreaFromDisplay({ id: 1, workArea: { x: 0, y: 0, width: 1920, height: 1040 } }),
+  workAreaFromDisplay({ id: 2, workArea: { x: 1920, y: 0, width: 1920, height: 1080 } }),
+];
+
+/** Walks the serialized tree and returns the group id holding `panelId`. */
+function groupIdOf(store: LayoutStore, panelId: PanelId): string {
+  let found = '';
+  const walk = (node: DockNode): void => {
+    if (node.kind === 'tab-group') {
+      if (node.tabs.includes(panelId)) {
+        found = node.id;
+      }
+    } else {
+      node.children.forEach(walk);
+    }
+  };
+  walk(store.getPersistentPreferences().layoutSnapshots.normal.root);
+  return found;
+}
+
+describe('LayoutStore floating panels (desktop coordinates)', () => {
+  it('undocks a panel into a screen-coordinate record', () => {
+    const store = createStore();
+    store.openPanel('inspector');
+    store.undockPanel('inspector', UNDOCK_BOUNDS);
+
+    const floats = store.floatingPanels;
+    expect(floats).toHaveLength(1);
+    expect(floats[0].panelIds).toEqual(['inspector']);
+    expect(floats[0].bounds).toEqual(UNDOCK_BOUNDS);
+    expect('zIndex' in floats[0]).toBe(false);
+    expect('windowId' in floats[0]).toBe(false);
+    expect(store.isPanelOpen('inspector')).toBe(true);
+    // The panel left the tree but stays present as a float.
+    expect(store.getOpenPanelIds()).toContain('inspector');
+  });
+
+  it('refuses to float the base content panel', () => {
+    const store = createStore();
+    store.undockPanel(BASE_PANEL_ID, UNDOCK_BOUNDS);
+    expect(store.floatingPanels).toHaveLength(0);
+  });
+
+  it('normalizes undock bounds (integers, minimum size)', () => {
+    const store = createStore();
+    store.openPanel('inspector');
+    store.undockPanel('inspector', { x: 10.4, y: 20.2, width: 50, height: 40 });
+
+    const bounds = store.floatingPanels[0].bounds;
+    expect(bounds.x).toBe(10);
+    expect(bounds.y).toBe(20);
+    expect(bounds.width).toBeGreaterThanOrEqual(220);
+    expect(bounds.height).toBeGreaterThanOrEqual(160);
+  });
+
+  it('moves and resizes a float without leaving orphan records', () => {
+    const store = createStore();
+    store.openPanel('inspector');
+    store.undockPanel('inspector', UNDOCK_BOUNDS);
+    const floatId = store.floatingPanels[0].id;
+
+    store.moveFloatingPanel(floatId, { x: 900, y: 200, width: 360, height: 480 });
+    expect(store.floatingPanels[0].bounds).toEqual({
+      x: 900,
+      y: 200,
+      width: 360,
+      height: 480,
+    });
+
+    store.resizeFloatingPanel(floatId, { x: 900, y: 200, width: 500, height: 400 });
+    expect(store.floatingPanels[0].bounds).toEqual({ x: 900, y: 200, width: 500, height: 400 });
+
+    // The record stays one and the same float.
+    expect(store.floatingPanels).toHaveLength(1);
+  });
+
+  it('focus raises the float to the restore order and focuses its active panel', () => {
+    const store = createStore();
+    store.openPanel('inspector');
+    store.openPanel('file-info');
+    store.undockPanel('inspector', UNDOCK_BOUNDS);
+    store.undockPanel('file-info', UNDOCK_BOUNDS);
+    const [first, second] = store.floatingPanels;
+
+    store.focusFloatingPanel(first.id);
+    expect(store.floatingPanels.map((float) => float.id)).toEqual([second.id, first.id]);
+    expect(store.focusedPanelId).toBe('inspector');
+  });
+
+  it('activates and closes tabs inside a float', () => {
+    const store = createStore();
+    store.openPanel('inspector');
+    store.openPanel('file-info');
+    store.dockPanel('file-info', 'inspector', 'tab');
+    store.undockTabGroup(groupIdOf(store, 'inspector'), UNDOCK_BOUNDS);
+    const floatId = store.floatingPanels[0].id;
+    expect(store.floatingPanels[0].panelIds).toEqual(['inspector', 'file-info']);
+
+    store.activateFloatingTab(floatId, 'file-info');
+    expect(store.floatingPanels[0].activePanelId).toBe('file-info');
+    expect(store.focusedPanelId).toBe('file-info');
+
+    store.closeFloatingTab(floatId, 'file-info');
+    expect(store.floatingPanels[0].panelIds).toEqual(['inspector']);
+    expect(store.isPanelOpen('file-info')).toBe(false);
+
+    store.closeFloatingTab(floatId, 'inspector');
+    expect(store.floatingPanels).toHaveLength(0);
+    expect(store.isPanelOpen('inspector')).toBe(false);
+  });
+
+  it('docks a float back into the tree as one tab group and clears the record', () => {
+    const store = createStore();
+    store.openPanel('inspector');
+    store.openPanel('file-info');
+    store.dockPanel('file-info', 'inspector', 'tab');
+    store.undockTabGroup(groupIdOf(store, 'inspector'), UNDOCK_BOUNDS);
+    const floatId = store.floatingPanels[0].id;
+
+    store.dockFloatingGroup(floatId, BASE_PANEL_ID, 'split-right');
+    expect(store.floatingPanels).toHaveLength(0);
+    expect(store.isPanelOpen('inspector')).toBe(true);
+    expect(store.isPanelOpen('file-info')).toBe(true);
+
+    // Both panels returned into the tree as one group beside the content leaf.
+    const groups: DockNode[] = [];
+    const walk = (node: DockNode): void => {
+      if (node.kind === 'tab-group' && node.tabs.includes('inspector')) {
+        groups.push(node);
+      } else if (node.kind === 'split') {
+        node.children.forEach(walk);
+      }
+    };
+    walk(store.getPersistentPreferences().layoutSnapshots.normal.root);
+    expect(groups).toHaveLength(1);
+    const group = groups[0];
+    if (group.kind !== 'tab-group') {
+      throw new Error('expected the float to dock as one tab group');
+    }
+    expect(group.tabs).toEqual(['inspector', 'file-info']);
+    // Focus follows the float's active tab, which stayed active through the
+    // undock/dock round trip.
+    expect(store.focusedPanelId).toBe('file-info');
+  });
+
+  it('removes a float when its window closes outside the store', () => {
+    const store = createStore();
+    store.openPanel('inspector');
+    store.undockPanel('inspector', UNDOCK_BOUNDS);
+    const floatId = store.floatingPanels[0].id;
+
+    store.removeFloatingPanel(floatId);
+    expect(store.floatingPanels).toHaveLength(0);
+    expect(store.isPanelOpen('inspector')).toBe(false);
+  });
+
+  it('re-clamps floats into the current work areas', () => {
+    const store = createStore();
+    store.openPanel('inspector');
+    store.undockPanel('inspector', { x: 5000, y: 300, width: 360, height: 480 });
+    store.clampFloatingPanels(WORK_AREAS);
+    expect(store.floatingPanels[0].bounds.x).toBe(3480);
+  });
+
+  it('round-trips screen bounds through persistence', () => {
+    const store = createStore();
+    store.openPanel('inspector');
+    store.undockPanel('inspector', UNDOCK_BOUNDS);
+
+    const persisted = store.getPersistentPreferences().layoutSnapshots.normal.floatingPanels;
+    expect(persisted).toHaveLength(1);
+    expect(persisted[0].bounds).toEqual(UNDOCK_BOUNDS);
+    expect(persisted[0].displayId).toBeUndefined();
+
+    const reloaded = createStore();
+    reloaded.setLayout(store.getPersistentPreferences().layoutSnapshots.normal);
+    expect(reloaded.floatingPanels[0].bounds).toEqual(UNDOCK_BOUNDS);
+  });
+});
+
+describe('floating record sanitization (app policy)', () => {
+  it('clamps persisted bounds into the work areas and repairs displayId', () => {
+    const record: FloatingPanelState = {
+      id: 'float-1',
+      panelIds: ['inspector'],
+      activePanelId: 'inspector',
+      bounds: { x: 5000, y: 300, width: 360, height: 480 },
+      displayId: 99,
+    };
+    const sanitized = sanitizeFloatingRecords([record], WORK_AREAS);
+    expect(sanitized[0].bounds).toEqual({ x: 3480, y: 300, width: 360, height: 480 });
+    expect(sanitized[0].displayId).toBe(2);
+  });
+
+  it('leaves records untouched when no work areas are known yet', () => {
+    const record: FloatingPanelState = {
+      id: 'float-1',
+      panelIds: ['inspector'],
+      activePanelId: 'inspector',
+      bounds: { x: 5000, y: 300, width: 360, height: 480 },
+    };
+    expect(sanitizeFloatingRecords([record], [])).toEqual([record]);
+  });
+});

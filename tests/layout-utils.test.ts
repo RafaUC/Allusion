@@ -58,7 +58,7 @@ describe('layout payload parsing', () => {
       panelIds: ['tags'],
       activePanelId: 'tags',
       bounds: { x: 0, y: 0, width: 320, height: 240 },
-      zIndex: 1,
+      displayId: 1,
     };
     const result = parsePersistedLayout(
       layout({ floatingPanels: [valid, { id: 'float-2', panelIds: ['unknown'] }] }),
