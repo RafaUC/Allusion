@@ -85,16 +85,6 @@ body {
   border-bottom: 0.0625rem solid var(--border-color);
 }
 
-#outliner {
-  position: relative;
-  border-right: 0.0625rem solid var(--border-color);
-  background: var(--background-color-alt);
-
-  &[aria-expanded='false'] {
-    overflow: hidden;
-  }
-}
-
 #content-view {
   position: absolute;
   top: var(--toolbar-height);

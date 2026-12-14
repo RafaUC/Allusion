@@ -160,8 +160,8 @@
   // A positioned frame so the group's highlight overlay (`::after`) can cover
   // the tab bar and the content as one unit.
   position: relative;
-  // Panel surface follows the outliner: a lighter body under a darker header
-  // strip (`#outliner` + `#outliner-content header` in outliner.scss).
+  // Panel surface: a lighter body under a darker header strip, matching the
+  // tree panels.
   background: var(--background-color-alt);
   // Same panel border style as the rest of the app (`[data-docked='true']`
   // floating panels and panel headers use a 1px --border-color outline).
@@ -203,7 +203,7 @@
     border-top: 0;
 
 
-    // Header strip uses the same base surface as the outliner panel headers.
+    // Header strip uses the same base surface as the tree panel headers.
     background: var(--background-color);
     cursor: grab;
     user-select: none;
@@ -322,7 +322,7 @@
     }
 
     .dock-tab__label {
-      // A single-tab leaf reads as a panel header: match the outliner section title.
+      // A single-tab leaf reads as a panel header: match the tree panel section title.
       font-size: 0.8125rem;
       font-weight: bold;
     }

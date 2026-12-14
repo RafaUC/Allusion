@@ -266,21 +266,21 @@ const PAGE_DATA: () => IPageData[] = () => [
               upon you restarting the application.
             </p>
             <p>
-              To add a new location, open the outliner and hover with your mouse over the location's
-              header. You will see a small plus icon to the right. Once you click the icon, go ahead
-              and browse the folder that contains images. Confirm your selection and select your
-              location preferences in the following popup. You have the option to exclude subfolders
-              during this process. Excluding subfolders later is also possible but keep in mind that
-              Allusion does not store tag data for excluded folders. Any existing tag data will be
-              removed when you choose to exclude a subfolder. Once you confirm, your images will
-              show up in the content area.
+              To add a new location, open the Locations panel and hover with your mouse over the
+              location's header. You will see a small plus icon to the right. Once you click the
+              icon, go ahead and browse the folder that contains images. Confirm your selection and
+              select your location preferences in the following popup. You have the option to
+              exclude subfolders during this process. Excluding subfolders later is also possible
+              but keep in mind that Allusion does not store tag data for excluded folders. Any
+              existing tag data will be removed when you choose to exclude a subfolder. Once you
+              confirm, your images will show up in the content area.
             </p>
             <p>
-              To remove a location, open the outliner and right click on a location. A context menu
-              will open with the option to remove your location. You have to confirm this action.
-              Please be aware that removing a location will delete all tagging information that may
-              have been attached to images of that location. The images themselves on your
-              filesystem however, will of course remain.
+              To remove a location, open the Locations panel and right-click on a location. A
+              context menu will open with the option to remove your location. You have to confirm
+              this action. Please be aware that removing a location will delete all tagging
+              information that may have been attached to images of that location. The images
+              themselves on your filesystem however, will of course remain.
             </p>
           </>
         ),
@@ -346,8 +346,8 @@ const PAGE_DATA: () => IPageData[] = () => [
             <p>
               Although it is possible to create tags on the fly, it is recommended to set up useful
               tags in advance to take full advantage of the organized tag structures that can be
-              created in the outliner. The outliner has a tag related section below your locations.
-              In this section you are able to create, edit and organize your tags.
+              created in the Tags panel. The Tags panel is separate from your locations. In it you
+              are able to create, edit and organize your tags.
             </p>
             <p>
               To create a new tag, simply press the plus icon next to the header. You have to hover
@@ -355,7 +355,7 @@ const PAGE_DATA: () => IPageData[] = () => [
               tag and then select "New Tag" to create a sub-tag directly.
             </p>
             <p>
-              To organize your tags, simply drag the list items across the outliner. You can drop
+              To organize your tags, simply drag the list items across the Tags panel. You can drop
               items onto one another to create a hierarchy. In this way you can turn a list of many
               tags into a structured shape, so that it is easy for you to find the specific tags you
               were looking for. Alternatively, you can search for a tag by clicking the magnifier
@@ -426,8 +426,8 @@ const PAGE_DATA: () => IPageData[] = () => [
             <p>There are several ways to tag your images and manage your collection efficiently:</p>
             <ul>
               <li>
-                <strong>Drag and Drop:</strong> Drag a tag from the outliner directly onto an image
-                or a selection of multiple images.
+                <strong>Drag and Drop:</strong> Drag a tag from the Tags panel directly onto an
+                image or a selection of multiple images.
               </li>
               <li>
                 <strong>The Tag Editor:</strong> Select one or more images, press <code>3</code> to
@@ -606,7 +606,7 @@ const PAGE_DATA: () => IPageData[] = () => [
   },
   {
     title: 'Extra Properties',
-    icon: IconSet.OUTLINER4,
+    icon: IconSet.META_INFO,
     sections: [
       {
         title: 'Extra Properties',

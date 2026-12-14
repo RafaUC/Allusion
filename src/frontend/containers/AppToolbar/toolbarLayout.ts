@@ -34,9 +34,8 @@ export type ToolbarSeparatorId = `separator-${string}`;
 export type ToolbarOrderItemId = ToolbarItemId | ToolbarSeparatorId;
 
 /**
- * Initial arrangement: panel controls and the selection/counter left of the
- * searchbar; content controls and the former outliner action bar controls
- * right of it.
+ * Initial arrangement: content filters and panel controls left of the
+ * searchbar; selection, removal, sorting and view controls right of it.
  */
 export const DEFAULT_TOOLBAR_ORDER: readonly ToolbarOrderItemId[] = [
   'separator-1',
