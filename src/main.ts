@@ -4,6 +4,7 @@ import {
   BrowserWindow,
   BrowserWindowConstructorOptions,
   dialog,
+  ipcMain,
   Menu,
   nativeImage,
   nativeTheme,
@@ -38,6 +39,18 @@ import {
   getRendererFilePath,
   isAllowedAppProtocolMethod,
 } from './protocol';
+import { MIN_FLOAT_WIDTH, MIN_FLOAT_HEIGHT } from '../widgets/dock/geometry';
+import {
+  DOCK_FLOAT_CLOSED,
+  DOCK_FLOAT_FOCUSED,
+  DOCK_FLOAT_FRAME_PREFIX,
+  DOCK_FLOAT_GET_DISPLAYS,
+  DOCK_FLOAT_MOVED,
+  type DockFloatBoundsMessage,
+  type DockFloatFocusMessage,
+  type DockFloatIdMessage,
+  type DisplayWorkAreaMessage,
+} from './ipc/messages';
 
 const RENDERER_DIR = path.join(__dirname, '..', 'renderer');
 
@@ -243,6 +256,56 @@ function initialize() {
   }
 }
 
+// Live float windows by float id. The layout records are owned by the
+// renderer's LayoutStore; this map only holds the OS window handles.
+const floatWindows = new Map<string, BrowserWindow>();
+
+type FloatEventMessage = DockFloatBoundsMessage | DockFloatFocusMessage | DockFloatIdMessage;
+
+/**
+ * Sends a float lifecycle event to the main renderer. During `app.quit()` the
+ * child's `closed` handler can fire after the main window's webContents was
+ * destroyed, so both guards are required (demo finding, details Appendix A.8).
+ */
+function sendFloatEvent(channel: string, msg: FloatEventMessage): void {
+  if (mainWindow !== null && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
+    mainWindow.webContents.send(channel, msg);
+  }
+}
+
+/**
+ * Wires a freshly created float child window: no menu bar, no navigation, and
+ * focus/blur/moved/closed forwarded to the renderer. The window stays hidden
+ * until the renderer mounted the panel chrome and sent DOCK_FLOAT_READY.
+ */
+function setupFloatWindow(childWindow: BrowserWindow, floatId: string): void {
+  floatWindows.set(floatId, childWindow);
+  childWindow.setMenu(null);
+  childWindow.setMenuBarVisibility(false);
+
+  // Float documents render app chrome only; navigation stays denied.
+  childWindow.webContents.on('will-navigate', (event) => event.preventDefault());
+
+  childWindow.on('closed', () => {
+    floatWindows.delete(floatId);
+    sendFloatEvent(DOCK_FLOAT_CLOSED, { floatId });
+  });
+  childWindow.on('focus', () => sendFloatEvent(DOCK_FLOAT_FOCUSED, { floatId, focused: true }));
+  childWindow.on('blur', () => sendFloatEvent(DOCK_FLOAT_FOCUSED, { floatId, focused: false }));
+  childWindow.on('moved', () => {
+    if (!childWindow.isDestroyed()) {
+      sendFloatEvent(DOCK_FLOAT_MOVED, { floatId, bounds: childWindow.getBounds() });
+    }
+  });
+
+  // Floats close with a main-window reload, like the settings child windows.
+  mainWindow?.webContents.once('will-navigate', () => {
+    if (!childWindow.isDestroyed()) {
+      childWindow.close();
+    }
+  });
+}
+
 function createWindow() {
   // Remember window size and position
   const previousWindowState = getPreviousWindowState();
@@ -295,6 +358,37 @@ function createWindow() {
       about: 'About',
     };
 
+    // Floating dock panels: borderless, parented, hidden until the renderer
+    // mounted the panel chrome (DOCK_FLOAT_READY). Only strict frame names are
+    // allowed; the URL must stay blank/app-origin.
+    if (frameName.startsWith(DOCK_FLOAT_FRAME_PREFIX)) {
+      const floatId = frameName.slice(DOCK_FLOAT_FRAME_PREFIX.length);
+      if (!/^[A-Za-z0-9_-]+$/.test(floatId)) {
+        return { action: 'deny' };
+      }
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          // No OS title bar, menu bar or native window buttons: the app panel
+          // header is the float's only chrome. Resize is custom (Task 4.3).
+          frame: false,
+          parent: mainWindow,
+          show: false,
+          skipTaskbar: true,
+          minimizable: false,
+          maximizable: false,
+          fullscreenable: false,
+          resizable: false,
+          icon: AppIcon,
+          // Should be same as body background: only for the moment before CSS
+          // is cloned into the float document.
+          backgroundColor: '#1c1e23',
+          minWidth: MIN_FLOAT_WIDTH,
+          minHeight: MIN_FLOAT_HEIGHT,
+        },
+      };
+    }
+
     if (!(frameName in WINDOW_TITLES)) {
       return { action: 'deny' };
     }
@@ -320,8 +414,13 @@ function createWindow() {
     };
   });
 
-  mainWindow.webContents.on('did-create-window', (childWindow) => {
+  mainWindow.webContents.on('did-create-window', (childWindow, details) => {
     if (mainWindow === null || mainWindow.isDestroyed()) {
+      return;
+    }
+
+    if (details.frameName.startsWith(DOCK_FLOAT_FRAME_PREFIX)) {
+      setupFloatWindow(childWindow, details.frameName.slice(DOCK_FLOAT_FRAME_PREFIX.length));
       return;
     }
 
@@ -936,6 +1035,42 @@ MainMessenger.onIsFullScreen(() => mainWindow?.isFullScreen() ?? false);
 MainMessenger.onSetFullScreen((isFullScreen) => mainWindow?.setFullScreen(isFullScreen));
 
 MainMessenger.onGetZoomFactor(() => mainWindow?.webContents.zoomFactor ?? 1);
+
+// Floating dock panels --------------------------------------------------------
+
+// The renderer mounted the panel chrome inside the hidden float document;
+// apply the persisted bounds and show the window only now, so no unstyled or
+// empty float is ever visible.
+MainMessenger.onDockFloatReady(({ floatId, bounds }) => {
+  const floatWindow = floatWindows.get(floatId);
+  if (floatWindow === undefined || floatWindow.isDestroyed()) {
+    return;
+  }
+  floatWindow.setBounds(bounds);
+  floatWindow.show();
+  floatWindow.focus();
+});
+
+// Move/resize requests come from the float's own chrome (Task 4.3); the bounds
+// are DIP screen coordinates.
+MainMessenger.onDockFloatSetBounds(({ floatId, bounds }) => {
+  const floatWindow = floatWindows.get(floatId);
+  if (floatWindow !== undefined && !floatWindow.isDestroyed()) {
+    floatWindow.setBounds(bounds);
+  }
+});
+
+MainMessenger.onDockFloatClose(({ floatId }) => {
+  const floatWindow = floatWindows.get(floatId);
+  if (floatWindow !== undefined && !floatWindow.isDestroyed()) {
+    floatWindow.close();
+  }
+});
+
+// Display work areas for clamping float bounds (DIP screen coordinates).
+ipcMain.handle(DOCK_FLOAT_GET_DISPLAYS, (): DisplayWorkAreaMessage[] =>
+  screen.getAllDisplays().map((display) => ({ id: display.id, ...display.workArea })),
+);
 
 MainMessenger.onSetZoomFactor((factor) => {
   if (mainWindow !== null) {

@@ -122,3 +122,44 @@ export const CHECK_FOR_UPDATES = 'CHECK_FOR_UPDATES';
 export const TOGGLE_CHECK_UPDATES_ON_STARTUP = 'TOGGLE_CHECK_UPDATES_ON_STARTUP';
 export const IS_CHECK_UPDATES_ON_STARTUP_ENABLED = 'IS_CHECK_UPDATES_ON_STARTUP_ENABLED';
 export const CONSOLE_MESSAGE = 'CONSOLE_MESSAGE';
+
+////////////////// Dock float windows //////////////////
+/** Frame-name prefix required for float windows; anything else is denied. */
+export const DOCK_FLOAT_FRAME_PREFIX = 'dock-float-';
+
+export type DockFloatBoundsMessage = {
+  floatId: string;
+  bounds: { x: number; y: number; width: number; height: number };
+};
+
+export type DockFloatFocusMessage = {
+  floatId: string;
+  focused: boolean;
+};
+
+export type DockFloatIdMessage = {
+  floatId: string;
+};
+
+export type DisplayWorkAreaMessage = {
+  id: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+/** Renderer announces a float document is mounted; the main process shows it. */
+export const DOCK_FLOAT_READY = 'DOCK_FLOAT_READY';
+/** Main process applied bounds to the hidden float. */
+export const DOCK_FLOAT_SET_BOUNDS = 'DOCK_FLOAT_SET_BOUNDS';
+/** Renderer asks the main process to close a float window. */
+export const DOCK_FLOAT_CLOSE = 'DOCK_FLOAT_CLOSE';
+/** Main process reports the float window closed (OS close, quit, reload). */
+export const DOCK_FLOAT_CLOSED = 'DOCK_FLOAT_CLOSED';
+/** Main process reports focus changes for a float window. */
+export const DOCK_FLOAT_FOCUSED = 'DOCK_FLOAT_FOCUSED';
+/** Main process reports the float window moved to new screen bounds. */
+export const DOCK_FLOAT_MOVED = 'DOCK_FLOAT_MOVED';
+/** Renderer asks for every display work area (DIP screen coordinates). */
+export const DOCK_FLOAT_GET_DISPLAYS = 'DOCK_FLOAT_GET_DISPLAYS';

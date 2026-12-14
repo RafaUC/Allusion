@@ -861,3 +861,44 @@
     }
   }
 }
+
+// Floating panel windows -----------------------------------------------------
+// A float is a borderless child window owned by the main renderer (Task 4.2).
+// The panel chrome reuses the dock tab-group classes so a float is visually
+// identical to a docked panel; only the document shell and the window-level
+// header/actions need their own rules. The header drag that moves and re-docks
+// the window arrives with Task 4.3.
+.dock-float-doc {
+  margin: 0;
+  overflow: hidden;
+  background: var(--background-color);
+}
+
+.dock-float-window {
+  // `.dock-tab-group` owns the panel surface; the float only overrides what a
+  // top-level window needs.
+  &:focus-within {
+    outline-color: var(--accent-color);
+  }
+}
+
+.dock-float-window__header {
+  // The close affordance sits in its own rail, mirroring the docked actions.
+  .dock-float-window__actions {
+    display: inline-flex;
+    align-items: stretch;
+    flex: 0 0 auto;
+    padding: 0 0.25rem;
+    background: var(--background-color);
+
+    .dock-tab__close {
+      width: 1.25rem;
+      min-width: 1.25rem;
+    }
+  }
+}
+
+.dock-float-window__body {
+  // Same content surface as a docked leaf; panels keep every tab mounted.
+  background: var(--background-color-alt);
+}
