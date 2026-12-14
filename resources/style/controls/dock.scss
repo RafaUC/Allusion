@@ -863,11 +863,11 @@
 }
 
 // Floating panel windows -----------------------------------------------------
-// A float is a borderless child window owned by the main renderer (Task 4.2).
+// A float is a borderless child window owned by the main renderer.
 // The panel chrome reuses the dock tab-group classes so a float is visually
 // identical to a docked panel; only the document shell and the window-level
-// header/actions need their own rules. The header drag that moves and re-docks
-// the window arrives with Task 4.3.
+// header/actions need their own rules. The header drag moves and re-docks the
+// window; the grips resize it.
 .dock-float-doc {
   margin: 0;
   overflow: hidden;
@@ -875,10 +875,88 @@
 }
 
 .dock-float-window {
-  // `.dock-tab-group` owns the panel surface; the float only overrides what a
-  // top-level window needs.
+  // `.dock-tab-group` owns the panel surface and its positioned frame; the float
+  // only overrides what a top-level window needs.
+  // Another dragged float is over this header: the merge target hint.
+  &--drop-target {
+    outline: 2px solid var(--accent-color);
+    outline-offset: -2px;
+  }
+
   &:focus-within {
     outline-color: var(--accent-color);
+  }
+}
+
+// Eight custom resize grips: the OS window is not resizable. The negative
+// offsets keep the hit area over the window edge, matching native frames.
+.dock-float-window__resize {
+  position: absolute;
+  z-index: 2;
+  touch-action: none;
+
+  &--n,
+  &--s {
+    right: 8px;
+    left: 8px;
+    height: 6px;
+    cursor: ns-resize;
+  }
+
+  &--n {
+    top: -3px;
+  }
+
+  &--s {
+    bottom: -3px;
+  }
+
+  &--e,
+  &--w {
+    top: 8px;
+    bottom: 8px;
+    width: 6px;
+    cursor: ew-resize;
+  }
+
+  &--e {
+    right: -3px;
+  }
+
+  &--w {
+    left: -3px;
+  }
+
+  &--ne,
+  &--nw,
+  &--se,
+  &--sw {
+    width: 12px;
+    height: 12px;
+  }
+
+  &--ne {
+    top: -3px;
+    right: -3px;
+    cursor: nesw-resize;
+  }
+
+  &--nw {
+    top: -3px;
+    left: -3px;
+    cursor: nwse-resize;
+  }
+
+  &--se {
+    right: -3px;
+    bottom: -3px;
+    cursor: nwse-resize;
+  }
+
+  &--sw {
+    bottom: -3px;
+    left: -3px;
+    cursor: nesw-resize;
   }
 }
 
@@ -901,4 +979,16 @@
 .dock-float-window__body {
   // Same content surface as a docked leaf; panels keep every tab mounted.
   background: var(--background-color-alt);
+}
+
+// A window opened mid-drag, before its layout record exists. It shows only the
+// tab labels; the real panels stay mounted in their dock/float home until the
+// drop commits and the window is adopted.
+.dock-float-window--provisional {
+  height: 100%;
+  overflow: hidden;
+
+  .dock-float-window__header {
+    cursor: grabbing;
+  }
 }

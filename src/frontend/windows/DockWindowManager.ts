@@ -10,13 +10,14 @@
  * or store; the panel chrome is rendered from the main React tree through a
  * portal (see `DockFloatWindows`).
  */
-import { observable } from 'mobx';
+import { observable, runInAction } from 'mobx';
 
 import type { FloatingPanelState } from '../../api/layout';
 import { DOCK_FLOAT_FRAME_PREFIX } from '../../ipc/messages';
 import { RendererMessenger } from '../../ipc/renderer';
 import type LayoutStore from '../stores/LayoutStore';
-import { sanitizeFloatingRecords } from '../layout/floating';
+import { copyFloatingRecord, sanitizeFloatingRecords } from '../layout/floating';
+import type { FloatingPanelBounds } from '../../../widgets/dock/types';
 import { createStyleSync } from './styleBridge';
 
 /** Everything the portal needs to render into one float document. */
@@ -28,10 +29,31 @@ export interface DockFloatHandle {
   root: HTMLElement;
 }
 
+/**
+ * A float window opened by the drag coordinator while a dock tab is dragged
+ * outside the main window. It is not a layout record yet: the panels
+ * stay docked until the drop commits, so Escape/return can discard it without
+ * touching the layout. On a committed drop the coordinator calls
+ * `adoptProvisional` and creates the record with this same id, so the window
+ * (and its style sync) is reused instead of reopened.
+ */
+export interface DockProvisionalFloat extends DockFloatHandle {
+  panelIds: readonly string[];
+  activePanelId: string;
+}
+
 export class DockWindowManager {
-  private readonly handles = observable.map<string, DockFloatHandle>();
+  /**
+   * Plain maps, not observables: they are read and written from effects, IPC
+   * callbacks and pointer handlers. `version` is the only observable and is
+   * bumped on every change so the portal renderer re-reads them.
+   */
+  private readonly handles = new Map<string, DockFloatHandle>();
+  private readonly provisional = new Map<string, DockProvisionalFloat>();
+  private readonly version = observable.box(0, { deep: false });
   private readonly disposers = new Map<string, () => void>();
   private readonly opening = new Set<string>();
+  private provisionalSeed = 0;
   private ipcBound = false;
 
   constructor(private readonly layoutStore: LayoutStore) {
@@ -40,15 +62,21 @@ export class DockWindowManager {
 
   /** Snapshot of the open float windows, for portal rendering. */
   get floatHandles(): DockFloatHandle[] {
+    this.version.get();
     return Array.from(this.handles.values());
+  }
+
+  /** Windows opened mid-drag; rendered with placeholder chrome only. */
+  get provisionalFloats(): DockProvisionalFloat[] {
+    this.version.get();
+    return Array.from(this.provisional.values());
   }
 
   /**
    * Reconciles the store's float records with the open windows. Idempotent and
-   * cheap; called after every layout render.
+   * cheap; called with a plain snapshot from the layout observer.
    */
-  sync(): void {
-    const records = this.layoutStore.floatingPanels;
+  sync(records: readonly FloatingPanelState[]): void {
     for (const record of records) {
       if (!this.handles.has(record.id) && !this.opening.has(record.id)) {
         void this.openFloat(record);
@@ -68,13 +96,107 @@ export class DockWindowManager {
     }
   }
 
+  /**
+   * Opens the provisional window for a dock-origin drag that left the main
+   * window. Returns its id, or null when the OS denied the popup.
+   */
+  openProvisional(
+    panelIds: readonly string[],
+    activePanelId: string,
+    bounds: FloatingPanelBounds,
+  ): string | null {
+    if (panelIds.length === 0) {
+      return null;
+    }
+    this.provisionalSeed += 1;
+    const floatId = `drag-${this.provisionalSeed}`;
+    const child = window.open(
+      '',
+      `${DOCK_FLOAT_FRAME_PREFIX}${floatId}`,
+      `popup=1,width=${bounds.width},height=${bounds.height}`,
+    );
+    if (child === null) {
+      return null;
+    }
+    const doc = child.document;
+    doc.title = 'Allusion';
+    doc.body.className = 'dock-float-doc';
+    const root = doc.createElement('div');
+    root.id = 'dock-float-root';
+    doc.body.appendChild(root);
+    this.disposers.set(floatId, createStyleSync(window.document, doc));
+    this.provisional.set(floatId, {
+      floatId,
+      document: doc,
+      root,
+      panelIds: panelIds.slice(),
+      activePanelId,
+    });
+    this.notify();
+    // Provisional floats never take focus: the pointer capture must stay in
+    // the document that started the drag.
+    RendererMessenger.dockFloatReady({ floatId, bounds, focus: false });
+    return floatId;
+  }
+
+  /** Moves a provisional float; bounds are DIP screen coordinates. */
+  moveProvisional(floatId: string, bounds: FloatingPanelBounds): void {
+    if (!this.provisional.has(floatId)) {
+      return;
+    }
+    RendererMessenger.dockFloatSetBounds({ floatId, bounds });
+  }
+
+  /** Discards a provisional float that never became a layout record. */
+  closeProvisional(floatId: string): void {
+    if (!this.provisional.has(floatId)) {
+      return;
+    }
+    RendererMessenger.dockFloatClose({ floatId });
+    this.provisional.delete(floatId);
+    this.disposers.get(floatId)?.();
+    this.disposers.delete(floatId);
+    this.notify();
+  }
+
+  /**
+   * Turns a provisional window into the layout record's window. Must run before
+   * the record becomes visible to `sync` so no second window is opened.
+   */
+  adoptProvisional(floatId: string): boolean {
+    const state = this.provisional.get(floatId);
+    if (!state) {
+      return false;
+    }
+    this.provisional.delete(floatId);
+    this.handles.set(floatId, {
+      floatId,
+      document: state.document,
+      root: state.root,
+    });
+    this.notify();
+    return true;
+  }
+
+  /** Best-effort dim/restore of a dragged float (no-op on Linux). */
+  setFloatOpacity(floatId: string, opacity: number): void {
+    if (this.handles.has(floatId) || this.provisional.has(floatId)) {
+      RendererMessenger.dockFloatSetOpacity({ floatId, opacity });
+    }
+  }
+
   private async openFloat(record: FloatingPanelState): Promise<void> {
     const floatId = record.id;
     this.opening.add(floatId);
     try {
       const workAreas = await RendererMessenger.getDisplayWorkAreas();
       // The record may have changed or disappeared while displays resolved.
-      const current = this.layoutStore.floatingPanels.find((f) => f.id === floatId);
+      // Read the live record inside an action and copy it out, so the rest of
+      // this method works on plain data outside a reactive context.
+      const current = runInAction(() => {
+        const live = this.layoutStore.floatingPanels.find((f) => f.id === floatId);
+        return live === undefined ? undefined : copyFloatingRecord(live);
+      });
       if (!current || this.handles.has(floatId)) {
         return;
       }
@@ -111,6 +233,8 @@ export class DockWindowManager {
       doc.body.appendChild(root);
       this.disposers.set(floatId, createStyleSync(window.document, doc));
       this.handles.set(floatId, { floatId, document: doc, root });
+      // Plain map: bump the version so the portal observer mounts the chrome.
+      this.notify();
 
       RendererMessenger.dockFloatReady({ floatId, bounds: sanitized.bounds });
     } finally {
@@ -147,15 +271,26 @@ export class DockWindowManager {
         this.layoutStore.focusFloatingPanel(floatId);
       }
     });
-    RendererMessenger.onDockFloatMoved(({ floatId, bounds }) => {
-      this.layoutStore.moveFloatingPanel(floatId, bounds);
-    });
+    // Window `moved` events are not mirrored into the store: floats are
+    // frameless, so the drag coordinator moves them exclusively through
+    // `setBounds` during a drag and commits the final bounds once on release.
+    // Writing the store from every intermediate `moved` event would re-render
+    // the layout per frame and fight the drag geometry.
   }
 
   private disposeHandle(floatId: string): void {
     this.disposers.get(floatId)?.();
     this.disposers.delete(floatId);
     this.handles.delete(floatId);
+    this.provisional.delete(floatId);
+    this.notify();
+  }
+
+  /** Signals observers that the handle/provisional maps changed. */
+  private notify(): void {
+    runInAction(() => {
+      this.version.set(this.version.get() + 1);
+    });
   }
 }
 

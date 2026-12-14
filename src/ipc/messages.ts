@@ -130,6 +130,29 @@ export const DOCK_FLOAT_FRAME_PREFIX = 'dock-float-';
 export type DockFloatBoundsMessage = {
   floatId: string;
   bounds: { x: number; y: number; width: number; height: number };
+  /**
+   * Whether the shown float should take focus. Provisional drag floats (Task
+   * 4.3) are shown without stealing the keyboard from the document that owns
+   * the pointer capture.
+   */
+  focus?: boolean;
+};
+
+export type DockFloatOpacityMessage = {
+  floatId: string;
+  opacity: number;
+};
+
+/** Main-window content origin/size plus zoom, for screen -> client mapping. */
+export type DockFloatMainBoundsMessage = {
+  bounds: { x: number; y: number; width: number; height: number };
+  zoom: number;
+};
+
+/** Desktop cursor position in DIP screen coordinates (drag fallback). */
+export type DockFloatCursorMessage = {
+  x: number;
+  y: number;
 };
 
 export type DockFloatFocusMessage = {
@@ -159,7 +182,11 @@ export const DOCK_FLOAT_CLOSE = 'DOCK_FLOAT_CLOSE';
 export const DOCK_FLOAT_CLOSED = 'DOCK_FLOAT_CLOSED';
 /** Main process reports focus changes for a float window. */
 export const DOCK_FLOAT_FOCUSED = 'DOCK_FLOAT_FOCUSED';
-/** Main process reports the float window moved to new screen bounds. */
-export const DOCK_FLOAT_MOVED = 'DOCK_FLOAT_MOVED';
 /** Renderer asks for every display work area (DIP screen coordinates). */
 export const DOCK_FLOAT_GET_DISPLAYS = 'DOCK_FLOAT_GET_DISPLAYS';
+/** Renderer asks the dragged float to dim while the dock preview shows. */
+export const DOCK_FLOAT_SET_OPACITY = 'DOCK_FLOAT_SET_OPACITY';
+/** Renderer asks for the main window content bounds and zoom factor. */
+export const DOCK_FLOAT_GET_MAIN_BOUNDS = 'DOCK_FLOAT_GET_MAIN_BOUNDS';
+/** Renderer polls the desktop cursor when a drag document stops reporting. */
+export const DOCK_FLOAT_GET_CURSOR = 'DOCK_FLOAT_GET_CURSOR';

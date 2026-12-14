@@ -191,6 +191,137 @@ describe('LayoutStore floating panels (desktop coordinates)', () => {
   });
 });
 
+/** Returns the float holding `panelId`, or fails the test. */
+function floatOf(store: LayoutStore, panelId: PanelId): FloatingPanelState {
+  const float = store.floatingPanels.find((record) => record.panelIds.includes(panelId));
+  if (!float) {
+    throw new Error(`expected a float holding ${panelId}`);
+  }
+  return float;
+}
+
+/**
+ * Two floating tab groups: `inspector` + `file-info` and `locations` + `tags`,
+ * the shapes a float tab transfer/merge/split starts from.
+ */
+function createTwoFloats(): {
+  store: LayoutStore;
+  inspectorFloatId: string;
+  locationsFloatId: string;
+} {
+  const store = createStore();
+  for (const panelId of ['inspector', 'file-info', 'locations', 'tags'] as const) {
+    store.openPanel(panelId);
+  }
+  store.dockPanel('file-info', 'inspector', 'tab');
+  store.dockPanel('tags', 'locations', 'tab');
+  store.undockTabGroup(groupIdOf(store, 'inspector'), UNDOCK_BOUNDS);
+  store.undockTabGroup(groupIdOf(store, 'locations'), UNDOCK_BOUNDS);
+  return {
+    store,
+    inspectorFloatId: floatOf(store, 'inspector').id,
+    locationsFloatId: floatOf(store, 'locations').id,
+  };
+}
+
+describe('LayoutStore float tab transfer, merge and split', () => {
+  it('moves one tab between floats at the resolved slot', () => {
+    const { store, inspectorFloatId, locationsFloatId } = createTwoFloats();
+
+    store.transferFloatingTab(inspectorFloatId, 'inspector', locationsFloatId, 1);
+
+    const source = store.floatingPanels.find((record) => record.id === inspectorFloatId);
+    expect(source?.panelIds).toEqual(['file-info']);
+    expect(source?.activePanelId).toBe('file-info');
+    const target = store.floatingPanels.find((record) => record.id === locationsFloatId);
+    expect(target?.panelIds).toEqual(['locations', 'inspector', 'tags']);
+    expect(target?.activePanelId).toBe('inspector');
+    expect(store.focusedPanelId).toBe('inspector');
+    // Both panels stay open: the move is not a close.
+    expect(store.isPanelOpen('inspector')).toBe(true);
+  });
+
+  it('closes the source float when its last tab moves away', () => {
+    const { store, inspectorFloatId, locationsFloatId } = createTwoFloats();
+
+    store.transferFloatingTab(inspectorFloatId, 'inspector', locationsFloatId);
+    store.transferFloatingTab(inspectorFloatId, 'file-info', locationsFloatId);
+
+    expect(store.floatingPanels).toHaveLength(1);
+    expect(store.floatingPanels[0].id).toBe(locationsFloatId);
+    expect(store.floatingPanels[0].panelIds).toEqual([
+      'locations',
+      'tags',
+      'inspector',
+      'file-info',
+    ]);
+  });
+
+  it('merges every tab of one float into the other', () => {
+    const { store, inspectorFloatId, locationsFloatId } = createTwoFloats();
+
+    store.mergeFloatingPanels(inspectorFloatId, locationsFloatId);
+
+    expect(store.floatingPanels).toHaveLength(1);
+    expect(store.floatingPanels[0].id).toBe(locationsFloatId);
+    expect(store.floatingPanels[0].panelIds).toEqual([
+      'locations',
+      'tags',
+      'inspector',
+      'file-info',
+    ]);
+    expect(store.floatingPanels[0].activePanelId).toBe('inspector');
+    expect(store.focusedPanelId).toBe('inspector');
+  });
+
+  it('splits one tab out of a multi-tab float at the drop bounds', () => {
+    const { store, inspectorFloatId } = createTwoFloats();
+    store.activateFloatingTab(inspectorFloatId, 'file-info');
+
+    store.splitFloatingTab(inspectorFloatId, 'file-info', {
+      x: 1200,
+      y: 500,
+      width: 300,
+      height: 260,
+    });
+
+    expect(floatOf(store, 'inspector').panelIds).toEqual(['inspector']);
+    expect(floatOf(store, 'inspector').activePanelId).toBe('inspector');
+    const split = floatOf(store, 'file-info');
+    expect(split.panelIds).toEqual(['file-info']);
+    expect(split.bounds).toEqual({ x: 1200, y: 500, width: 300, height: 260 });
+    expect(store.focusedPanelId).toBe('file-info');
+  });
+
+  it('leaves a single-tab float alone when its tab is dropped on the desktop', () => {
+    const store = createStore();
+    store.openPanel('inspector');
+    store.undockPanel('inspector', UNDOCK_BOUNDS);
+    const floatId = floatOf(store, 'inspector').id;
+
+    store.splitFloatingTab(floatId, 'inspector', { x: 1200, y: 500, width: 300, height: 260 });
+
+    expect(store.floatingPanels).toHaveLength(1);
+    expect(store.floatingPanels[0].id).toBe(floatId);
+    expect(store.floatingPanels[0].bounds).toEqual(UNDOCK_BOUNDS);
+  });
+
+  it('adopts a provisional float id supplied by the drag coordinator', () => {
+    const store = createStore();
+    store.openPanel('inspector');
+    store.undockPanel('inspector', UNDOCK_BOUNDS, 'drag-1');
+    expect(store.floatingPanels[0].id).toBe('drag-1');
+
+    const groupStore = createStore();
+    groupStore.openPanel('inspector');
+    groupStore.openPanel('file-info');
+    groupStore.dockPanel('file-info', 'inspector', 'tab');
+    groupStore.undockTabGroup(groupIdOf(groupStore, 'inspector'), UNDOCK_BOUNDS, 'drag-2');
+    expect(groupStore.floatingPanels[0].id).toBe('drag-2');
+    expect(groupStore.floatingPanels[0].panelIds).toEqual(['inspector', 'file-info']);
+  });
+});
+
 describe('floating record sanitization (app policy)', () => {
   it('clamps persisted bounds into the work areas and repairs displayId', () => {
     const record: FloatingPanelState = {

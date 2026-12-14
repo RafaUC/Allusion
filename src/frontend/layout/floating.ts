@@ -60,6 +60,21 @@ export function sanitizeFloatingRecords(
 }
 
 /**
+ * Plain deep copy of a float record. Non-reactive consumers (window manager,
+ * drag coordinator) keep these snapshots so they never read observables from
+ * pointer handlers or effects, which MobX reports as reads outside a reaction.
+ */
+export function copyFloatingRecord(record: FloatingPanelState): FloatingPanelState {
+  return {
+    id: record.id,
+    panelIds: record.panelIds.slice(),
+    activePanelId: record.activePanelId,
+    bounds: { ...record.bounds },
+    displayId: record.displayId,
+  };
+}
+
+/**
  * Initial bounds for a float opened at a desktop point, using the source
  * panel's current pixel size when the caller has one. Screen coordinates are
  * DIP, so this works on any display.

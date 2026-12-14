@@ -220,6 +220,12 @@ details[open] > summary::before {
   .message {
     font-family: monospace;
     max-width: 120ch;
+    // Crash reports must be readable and copyable: the app disables selection
+    // globally, and the mapped stack keeps one frame per line.
+    user-select: text;
+    -webkit-user-select: text;
+    cursor: text;
+    white-space: pre-wrap;
   }
 }
 

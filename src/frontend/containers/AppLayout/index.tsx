@@ -1,7 +1,7 @@
 import { observer } from 'mobx-react-lite';
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo } from 'react';
 
-import { DockRoot, type DockPanelRenderProps } from 'widgets/dock';
+import { DockDragLayer, DockRoot, type DockPanelRenderProps } from 'widgets/dock';
 import {
   getCollapseHandles as getCollapseHandlesGeneric,
   type DockCollapsePolicy,
@@ -10,6 +10,7 @@ import { getSplitCornerSlots } from 'widgets/dock/splitSlots';
 
 import { useStore } from '../../contexts/StoreContext';
 import { useComputed } from '../../hooks/mobx';
+import { getFloatDragCoordinator, type FloatDragCoordinator } from '../../layout/floatDrag';
 import { DockFloatWindows } from '../../windows/DockFloatWindows';
 import { createDockController, DOCK_PANEL_CAPABILITIES } from './DockController';
 import { renderDockNode } from './DockNodeView';
@@ -18,6 +19,19 @@ import { PANEL_REGISTRY } from './panelRegistry';
 import type { DockCollapseHandle, DockNode } from './types';
 
 const COLLAPSE_POLICY: DockCollapsePolicy<PanelId> = { isBase: isBasePanel };
+
+/**
+ * Drag overlay driven by the float coordinator. It is its own observer so the
+ * preview position updates re-render only this leaf, not the whole layout (the
+ * pointer moves once per animation frame).
+ */
+const FloatDragLayer = observer(({ coordinator }: { coordinator: FloatDragCoordinator }) => {
+  const { hoveredAnchor, dragPosition, dragLabel } = coordinator.preview;
+  if (dragLabel === null || dragPosition === null) {
+    return null;
+  }
+  return <DockDragLayer anchor={hoveredAnchor} dragPos={dragPosition} label={dragLabel} />;
+});
 
 /** App panel policy specialization of the widget's generic collapse pass. */
 function getCollapseHandles(root: DockNode): Map<string, DockCollapseHandle> {
@@ -53,6 +67,17 @@ const AppLayout = observer(() => {
     getSplitCornerSlots(layoutStore.root, collapseHandles.get()),
   );
   const slots = splitSlots.get();
+  const coordinator = useMemo(() => getFloatDragCoordinator(layoutStore), [layoutStore]);
+
+  // Screen geometry is cached in the coordinator; refresh it at mount and when
+  // the main window is resized. Every gesture also refreshes it in case the
+  // window moved since the last start.
+  useEffect(() => {
+    coordinator.refreshEnvironment();
+    const handleResize = () => coordinator.refreshEnvironment();
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, [coordinator]);
 
   return (
     <>
@@ -66,8 +91,11 @@ const AppLayout = observer(() => {
         splitSlotByNode={slots.slotBySplit}
         renderNode={renderDockNode}
         renderPanel={renderPanel}
+        anchorBridge={coordinator.anchorBridge}
+        provisionalBridge={coordinator.provisionalBridge}
       />
-      <DockFloatWindows renderPanel={renderPanel} />
+      <DockFloatWindows renderPanel={renderPanel} coordinator={coordinator} />
+      <FloatDragLayer coordinator={coordinator} />
     </>
   );
 });

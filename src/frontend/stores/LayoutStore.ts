@@ -283,13 +283,22 @@ export default class LayoutStore {
     this._applyGraph('dockPanel', { panelId, targetPanelId, mode });
   }
 
-  @action.bound undockPanel(panelId: PanelId, bounds: FloatingPanelState['bounds']): void {
+  /**
+   * Moves one docked panel into a float. `floatId` is supplied when the drag
+   * coordinator already opened a provisional float window for it;
+   * the record then adopts that window instead of opening a second one.
+   */
+  @action.bound undockPanel(
+    panelId: PanelId,
+    bounds: FloatingPanelState['bounds'],
+    floatId?: string,
+  ): void {
     if (panelId === BASE_PANEL_ID || !canPanelFloat(panelId)) {
       return;
     }
     this._detachPanel(panelId);
     this.floatingPanelList.push({
-      id: this._nextNodeId('float'),
+      id: floatId ?? this._nextNodeId('float'),
       panelIds: [panelId],
       activePanelId: panelId,
       // Screen-DIP bounds arrive from the drag coordinator, already clamped to
@@ -459,7 +468,12 @@ export default class LayoutStore {
     this._applyGraph('dockTabGroupToLayoutEdge', { groupId, mode });
   }
 
-  @action.bound undockTabGroup(groupId: string, bounds: FloatingPanelState['bounds']): void {
+  /** Floats a whole tab group; `floatId` adopts a provisional window as above. */
+  @action.bound undockTabGroup(
+    groupId: string,
+    bounds: FloatingPanelState['bounds'],
+    floatId?: string,
+  ): void {
     const group = this._findTabGroupById(groupId);
     if (!group) {
       return;
@@ -475,7 +489,7 @@ export default class LayoutStore {
     }
     const activePanelId = panelIds.includes(group.activeTabId) ? group.activeTabId : panelIds[0];
     this.floatingPanelList.push({
-      id: this._nextNodeId('float'),
+      id: floatId ?? this._nextNodeId('float'),
       panelIds,
       activePanelId,
       bounds: clampFloatingBounds(bounds, []),
@@ -501,6 +515,114 @@ export default class LayoutStore {
       return;
     }
     this._replaceFloatingRecord(float, { ...float, bounds: clampFloatingBounds(bounds, []) });
+  }
+
+  /**
+   * Moves one tab of a float into another float. The
+   * source closes when its last tab moves, mirroring `closeFloatingTab`.
+   */
+  @action.bound transferFloatingTab(
+    sourceFloatId: string,
+    panelId: PanelId,
+    targetFloatId: string,
+    index?: number,
+  ): void {
+    if (sourceFloatId === targetFloatId || panelId === BASE_PANEL_ID) {
+      return;
+    }
+    const source = this.floatingPanelList.find((record) => record.id === sourceFloatId);
+    const target = this.floatingPanelList.find((record) => record.id === targetFloatId);
+    if (!source || !target || !source.panelIds.includes(panelId)) {
+      return;
+    }
+    const remaining = source.panelIds.filter((id) => id !== panelId);
+    const targetTabs = target.panelIds.filter((id) => id !== panelId);
+    const insertAt = Math.max(0, Math.min(index ?? targetTabs.length, targetTabs.length));
+    targetTabs.splice(insertAt, 0, panelId);
+    this._replaceFloatingRecord(target, {
+      ...target,
+      panelIds: targetTabs,
+      activePanelId: panelId,
+    });
+    if (remaining.length === 0) {
+      this.floatingPanelList.remove(source);
+    } else {
+      this._replaceFloatingRecord(source, {
+        ...source,
+        panelIds: remaining,
+        activePanelId: source.activePanelId === panelId ? remaining[0] : source.activePanelId,
+      });
+    }
+    this._setPanelOpen(panelId, true);
+    this._focusedPanelId = panelId;
+    this._applyGraph('transferFloatingTab', { sourceFloatId, panelId, targetFloatId, index });
+  }
+
+  /** Merges every tab of one float into another and closes the source float. */
+  @action.bound mergeFloatingPanels(
+    sourceFloatId: string,
+    targetFloatId: string,
+    index?: number,
+  ): void {
+    if (sourceFloatId === targetFloatId) {
+      return;
+    }
+    const source = this.floatingPanelList.find((record) => record.id === sourceFloatId);
+    const target = this.floatingPanelList.find((record) => record.id === targetFloatId);
+    if (!source || !target) {
+      return;
+    }
+    const movingTabs = source.panelIds.filter(
+      (id) => id !== BASE_PANEL_ID && !target.panelIds.includes(id),
+    );
+    if (movingTabs.length === 0) {
+      return;
+    }
+    this.floatingPanelList.remove(source);
+    const targetTabs = target.panelIds.slice();
+    const insertAt = Math.max(0, Math.min(index ?? targetTabs.length, targetTabs.length));
+    targetTabs.splice(insertAt, 0, ...movingTabs);
+    this._replaceFloatingRecord(target, {
+      ...target,
+      panelIds: targetTabs,
+      activePanelId: movingTabs[0],
+    });
+    for (const id of movingTabs) {
+      this._setPanelOpen(id, true);
+    }
+    this._focusedPanelId = movingTabs[0];
+    this._applyGraph('mergeFloatingPanels', { sourceFloatId, targetFloatId, index });
+  }
+
+  /**
+   * Splits one tab out of a multi-tab float into a new float at `bounds`
+   * (dropping a float tab on the desktop). A single-tab float is left alone:
+   * there is nothing to split and the window already sits there.
+   */
+  @action.bound splitFloatingTab(
+    sourceFloatId: string,
+    panelId: PanelId,
+    bounds: FloatingPanelState['bounds'],
+  ): void {
+    const source = this.floatingPanelList.find((record) => record.id === sourceFloatId);
+    if (!source || !source.panelIds.includes(panelId) || source.panelIds.length < 2) {
+      return;
+    }
+    const remaining = source.panelIds.filter((id) => id !== panelId);
+    this._replaceFloatingRecord(source, {
+      ...source,
+      panelIds: remaining,
+      activePanelId: source.activePanelId === panelId ? remaining[0] : source.activePanelId,
+    });
+    this.floatingPanelList.push({
+      id: this._nextNodeId('float'),
+      panelIds: [panelId],
+      activePanelId: panelId,
+      bounds: clampFloatingBounds(bounds, []),
+    });
+    this._setPanelOpen(panelId, true);
+    this._focusedPanelId = panelId;
+    this._applyGraph('splitFloatingTab', { sourceFloatId, panelId, bounds });
   }
 
   /**
