@@ -8,15 +8,20 @@ import {
   DOCK_FLOAT_CLOSE,
   DOCK_FLOAT_CLOSED,
   DOCK_FLOAT_FOCUSED,
+  DOCK_FLOAT_GET_CURSOR,
   DOCK_FLOAT_GET_DISPLAYS,
-  DOCK_FLOAT_MOVED,
+  DOCK_FLOAT_GET_MAIN_BOUNDS,
   DOCK_FLOAT_READY,
   DOCK_FLOAT_SET_BOUNDS,
+  DOCK_FLOAT_SET_OPACITY,
   DRAG_EXPORT,
   DisplayWorkAreaMessage,
   DockFloatBoundsMessage,
+  DockFloatCursorMessage,
   DockFloatFocusMessage,
   DockFloatIdMessage,
+  DockFloatMainBoundsMessage,
+  DockFloatOpacityMessage,
   FULL_SCREEN_CHANGED,
   GET_PATH,
   GET_TAGS,
@@ -242,10 +247,19 @@ export class RendererMessenger {
   static onDockFloatFocused = (cb: (msg: DockFloatFocusMessage) => void) =>
     ipcRenderer.on(DOCK_FLOAT_FOCUSED, (_, msg: DockFloatFocusMessage) => cb(msg));
 
-  static onDockFloatMoved = (cb: (msg: DockFloatBoundsMessage) => void) =>
-    ipcRenderer.on(DOCK_FLOAT_MOVED, (_, msg: DockFloatBoundsMessage) => cb(msg));
-
   /** Every display work area in DIP screen coordinates. */
   static getDisplayWorkAreas = (): Promise<DisplayWorkAreaMessage[]> =>
     ipcRenderer.invoke(DOCK_FLOAT_GET_DISPLAYS);
+
+  /** Best-effort dim of a dragged float so the dock preview stays readable. */
+  static dockFloatSetOpacity = (msg: DockFloatOpacityMessage) =>
+    ipcRenderer.send(DOCK_FLOAT_SET_OPACITY, msg);
+
+  /** Main-window content bounds and zoom, for screen -> main client mapping. */
+  static getDockFloatMainBounds = (): Promise<DockFloatMainBoundsMessage> =>
+    ipcRenderer.invoke(DOCK_FLOAT_GET_MAIN_BOUNDS);
+
+  /** Desktop cursor position in DIP screen coordinates (drag fallback). */
+  static getDockFloatCursor = (): Promise<DockFloatCursorMessage> =>
+    ipcRenderer.invoke(DOCK_FLOAT_GET_CURSOR);
 }

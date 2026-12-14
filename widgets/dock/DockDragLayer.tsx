@@ -25,8 +25,9 @@ function getPreviewRect(anchor: AnchorHit): {
   const isLayoutEdge = anchor.containerId === LAYOUT_ROOT_CONTAINER_ID;
   const spec = splitSpecForMode(anchor.mode);
   if (!spec) {
-    // Tab (and unknown) modes highlight the whole container.
-    return rect;
+    // Tab (and unknown) modes highlight the whole container. Copy the rect so
+    // React never freezes an object owned by another reactive layer.
+    return { ...rect };
   }
   if (spec.axis === 'horizontal') {
     const width = isLayoutEdge ? LAYOUT_EDGE_PREVIEW_PX : rect.width * 0.5;

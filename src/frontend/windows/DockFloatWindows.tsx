@@ -1,15 +1,19 @@
 import { observer } from 'mobx-react-lite';
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 
 import { DockFloatWindow, type DockPanelRenderProps } from 'widgets/dock';
 
 import { PANEL_CAPABILITIES, isPanelId, PANEL_METADATA } from '../containers/AppLayout/panelIds';
 import { useStore } from '../contexts/StoreContext';
+import type { FloatDragCoordinator } from '../layout/floatDrag';
+import { copyFloatingRecord } from '../layout/floating';
 import { getDockWindowManager } from './DockWindowManager';
 
 interface DockFloatWindowsProps {
   renderPanel: (props: DockPanelRenderProps) => React.ReactNode;
+  /** Shared gesture that moves, resizes and re-docks floats. */
+  coordinator: FloatDragCoordinator;
 }
 
 /**
@@ -21,26 +25,41 @@ interface DockFloatWindowsProps {
  * Closing is explicit: the header close button removes the float, the OS close
  * and quit go through the store, and docking a float removes its record and
  * closes the window through the same reconciliation.
+ *
+ * Provisional windows opened while a dock tab is dragged outside get a
+ * lightweight placeholder chrome: their panels are still docked until the drop
+ * commits, so mounting the real panel here would duplicate it. The same portal
+ * key is reused after adoption, so the real chrome mounts once.
  */
-export const DockFloatWindows = observer(({ renderPanel }: DockFloatWindowsProps) => {
+export const DockFloatWindows = observer(({ renderPanel, coordinator }: DockFloatWindowsProps) => {
   const { layoutStore } = useStore();
   const manager = getDockWindowManager(layoutStore);
-
-  // Reconcile after every render of this observer: records gained/lost or
-  // handles closed externally. Idempotent and cheap.
+  // Observing the records (not only the window handles) makes this component
+  // re-render when a panel is undocked. Plain copies keep the reconcile effect
+  // and the portals out of the reactive store.
+  const records = layoutStore.floatingPanels.map(copyFloatingRecord);
+  // Reconcile only when the set of float ids changes: bounds-only updates do
+  // not open or close windows, and a per-render sync would run on every drag
+  // preview update.
+  const recordIds = records.map((record) => record.id).join('\u0000');
+  const recordsRef = useRef(records);
+  recordsRef.current = records;
   useEffect(() => {
-    manager.sync();
-  });
+    manager.sync(recordsRef.current);
+  }, [manager, recordIds]);
 
-  return manager.floatHandles.map((handle) => {
-    const float = layoutStore.floatingPanels.find((record) => record.id === handle.floatId);
+  const targetFloatId = coordinator.preview.targetFloatId;
+
+  const floatPortals = manager.floatHandles.map((handle) => {
+    const float = records.find((record) => record.id === handle.floatId);
     if (!float) {
       return null;
     }
+    const floatId = float.id;
     return createPortal(
       <DockFloatWindow
         float={{
-          id: float.id,
+          id: floatId,
           panelIds: float.panelIds.slice(),
           activePanelId: float.activePanelId,
         }}
@@ -57,21 +76,64 @@ export const DockFloatWindows = observer(({ renderPanel }: DockFloatWindowsProps
         controller={{
           activateTab: (panelId) => {
             if (isPanelId(panelId)) {
-              layoutStore.activateFloatingTab(float.id, panelId);
+              layoutStore.activateFloatingTab(floatId, panelId);
             }
           },
           closeTab: (panelId) => {
             if (isPanelId(panelId)) {
-              layoutStore.closeFloatingTab(float.id, panelId);
+              layoutStore.closeFloatingTab(floatId, panelId);
             }
           },
-          closeFloat: () => layoutStore.removeFloatingPanel(float.id),
+          closeFloat: () => layoutStore.removeFloatingPanel(floatId),
         }}
+        onHeaderDragStart={(event) => coordinator.startHeaderDrag(floatId, event)}
+        onTabDragStart={(panelId, event) => coordinator.startTabDrag(floatId, panelId, event)}
+        onResizeDragStart={(edge, event) => coordinator.startResizeDrag(floatId, edge, event)}
+        isDropTarget={targetFloatId === floatId}
       />,
       handle.root,
       handle.floatId,
     );
   });
+
+  const provisionalPortals = manager.provisionalFloats.map((provisional) =>
+    createPortal(
+      <div
+        key={provisional.floatId}
+        className="dock-float-window dock-float-window--provisional"
+        data-dock-float={provisional.floatId}
+      >
+        <div className="dock-float-window__header dock-tabs">
+          <div className="dock-tabs__viewport">
+            {provisional.panelIds.map((panelId) => (
+              <div
+                key={panelId}
+                className={
+                  panelId === provisional.activePanelId ? 'dock-tab dock-tab--active' : 'dock-tab'
+                }
+                data-dock-tab-id={panelId}
+              >
+                <span className="dock-tab__button">
+                  <span className="dock-tab__label">
+                    {isPanelId(panelId) ? PANEL_METADATA[panelId].title : panelId}
+                  </span>
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>,
+      provisional.root,
+      provisional.floatId,
+    ),
+  );
+
+  return (
+    <>
+      {floatPortals}
+      {provisionalPortals}
+    </>
+  );
 });
 
 DockFloatWindows.displayName = 'DockFloatWindows';

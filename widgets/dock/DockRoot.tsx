@@ -14,7 +14,7 @@ import {
   type AnchorHit,
 } from './anchors';
 import type { DockController, DockPanelCapabilities } from './DockController';
-import { resolveDropAction } from './dropActions';
+import { resolveDropAction, type DockDragSubject } from './dropActions';
 import { getElementRect, getFloatingBoundsAt } from './geometry';
 import type { DockAnchorTarget, DockCollapseHandle, DockDragSession, DockNode } from './types';
 import { DockDragLayer } from './DockDragLayer';
@@ -26,6 +26,46 @@ import { cx } from 'widgets/utility';
 export interface DockPanelRenderProps {
   panelId: string;
   isActive: boolean;
+}
+
+/**
+ * Anchor registry shared with another drag source (the app's float drag
+ * coordinator). Dock tabs and the layout root register their rects
+ * through it, and float-origin drags resolve the same anchors, so no second
+ * hit-testing implementation exists.
+ */
+export interface DockAnchorBridge {
+  registerCandidate(key: string, candidate: AnchorCandidate | null): void;
+  resolveAnchor(clientX: number, clientY: number, panelId: string): AnchorHit | null;
+  /**
+   * Float-origin drags publish the anchor they resolved so the dock renders
+   * the same insertion cue an in-window drag would.
+   */
+  subscribeHoveredAnchor(listener: (anchor: AnchorHit | null) => void): () => void;
+}
+
+/**
+ * Optional cross-window undock behavior. When a dock drag leaves the
+ * main window, the consumer opens a provisional float window that follows the
+ * pointer. Releasing it outside keeps the float; releasing over an anchor
+ * discards it and applies the normal dock action; Escape discards it.
+ */
+export interface DockProvisionalDragBridge {
+  isOutsideMainWindow(screenX: number, screenY: number): boolean;
+  beginProvisionalFloat(
+    subject: DockDragSubject,
+    activePanelId: string,
+    screenX: number,
+    screenY: number,
+  ): string | null;
+  moveProvisionalFloat(floatId: string, screenX: number, screenY: number): void;
+  commitProvisionalFloat(
+    floatId: string,
+    subject: DockDragSubject,
+    screenX: number,
+    screenY: number,
+  ): void;
+  cancelProvisionalFloat(floatId: string): void;
 }
 
 export interface DockRootProps {
@@ -50,6 +90,10 @@ export interface DockRootProps {
   renderNode: (node: DockNode) => React.ReactNode;
   renderPanel: (props: DockPanelRenderProps) => React.ReactNode;
   className?: string;
+  /** Shared anchor registry; a local registry is used when absent. */
+  anchorBridge?: DockAnchorBridge;
+  /** Cross-window undock support; inside-only drags when absent. */
+  provisionalBridge?: DockProvisionalDragBridge;
 }
 
 interface DockRootContextValue {
@@ -93,6 +137,10 @@ interface DockDragGestureState extends PointerGestureState {
   groupId?: string;
   /** Panels moved together when `groupId` is set. */
   groupPanelIds?: string[];
+  /** Provisional float opened after the drag left the main window. */
+  provisionalId?: string;
+  /** The OS refused the provisional window; do not retry every move. */
+  provisionalFailed?: boolean;
 }
 
 const DockRootContext = createContext<DockRootContextValue | null>(null);
@@ -133,6 +181,8 @@ export const DockRoot = (props: DockRootProps) => {
     renderNode,
     renderPanel,
     className,
+    anchorBridge,
+    provisionalBridge,
   } = props;
   const rootRef = useRef<HTMLDivElement>(null);
   const candidatesRef = useRef<Map<string, AnchorCandidate>>(new Map());
@@ -140,13 +190,21 @@ export const DockRoot = (props: DockRootProps) => {
   const [hoveredAnchor, setHoveredAnchor] = useState<AnchorHit | null>(null);
   const [dragPosition, setDragPosition] = useState<{ x: number; y: number } | null>(null);
 
-  const registerCandidate = useCallback((key: string, candidate: AnchorCandidate | null) => {
-    if (candidate === null) {
-      candidatesRef.current.delete(key);
-    } else {
-      candidatesRef.current.set(key, candidate);
-    }
-  }, []);
+  const registerCandidate = useCallback(
+    (key: string, candidate: AnchorCandidate | null) => {
+      if (anchorBridge) {
+        // Shared registry: float-origin drags resolve the same candidates.
+        anchorBridge.registerCandidate(key, candidate);
+        return;
+      }
+      if (candidate === null) {
+        candidatesRef.current.delete(key);
+      } else {
+        candidatesRef.current.set(key, candidate);
+      }
+    },
+    [anchorBridge],
+  );
 
   // Register the dock root as the layout-edge anchor target. Only the outer
   // band of this rect is active (see resolveDropAnchor).
@@ -172,6 +230,9 @@ export const DockRoot = (props: DockRootProps) => {
 
   const resolveCurrentAnchor = useCallback(
     (clientX: number, clientY: number, panelId: string): AnchorHit | null => {
+      if (anchorBridge) {
+        return anchorBridge.resolveAnchor(clientX, clientY, panelId);
+      }
       return resolveDropAnchor(
         clientX,
         clientY,
@@ -180,8 +241,42 @@ export const DockRoot = (props: DockRootProps) => {
         capabilities,
       );
     },
-    [capabilities],
+    [anchorBridge, capabilities],
   );
+
+  const provisionalSubject = useCallback(
+    (state: DockDragGestureState): DockDragSubject =>
+      state.groupId
+        ? {
+            kind: 'group',
+            groupId: state.groupId,
+            panelIds: state.groupPanelIds ?? [state.panelId],
+          }
+        : { kind: 'panel', panelId: state.panelId },
+    [],
+  );
+
+  // A drag that starts in a float window resolves anchors through this same
+  // registry and publishes them here, so tab strips and the layout edge show
+  // the same cue as an in-window drag. Only anchor changes re-render, exactly
+  // like the dock gesture below.
+  useEffect(() => {
+    if (!anchorBridge) {
+      return undefined;
+    }
+    return anchorBridge.subscribeHoveredAnchor((anchor) => {
+      const anchorKey = anchor
+        ? `${anchor.containerId}|${anchor.mode}|${anchor.panelId ?? ''}|${anchor.groupId ?? ''}|${
+            anchor.tabIndex ?? ''
+          }`
+        : '';
+      if (anchorKey === anchorKeyRef.current) {
+        return;
+      }
+      anchorKeyRef.current = anchorKey;
+      setHoveredAnchor(anchor);
+    });
+  }, [anchorBridge]);
 
   /** Teardown shared by every gesture end (commit, cancel, lost capture). */
   const clearTransientDragState = useCallback(() => {
@@ -213,6 +308,36 @@ export const DockRoot = (props: DockRootProps) => {
     ),
     onMove: useCallback(
       (state: DockDragGestureState, event: PointerEvent) => {
+        // Once the drag leaves the main window, a provisional float follows the
+        // cursor; returning to the dock discards it on release. This runs even
+        // when the resolved anchor does not change so the float keeps moving.
+        if (provisionalBridge) {
+          if (
+            state.provisionalId === undefined &&
+            !state.provisionalFailed &&
+            provisionalBridge.isOutsideMainWindow(event.screenX, event.screenY)
+          ) {
+            const id = provisionalBridge.beginProvisionalFloat(
+              provisionalSubject(state),
+              state.panelId,
+              event.screenX,
+              event.screenY,
+            );
+            if (id !== null) {
+              state.provisionalId = id;
+            } else {
+              state.provisionalFailed = true;
+            }
+          }
+          if (state.provisionalId !== undefined) {
+            provisionalBridge.moveProvisionalFloat(
+              state.provisionalId,
+              event.screenX,
+              event.screenY,
+            );
+          }
+        }
+
         setDragPosition({ x: event.clientX, y: event.clientY });
         const hit = resolveCurrentAnchor(event.clientX, event.clientY, state.panelId);
         const anchorKey = hit
@@ -240,15 +365,36 @@ export const DockRoot = (props: DockRootProps) => {
           : null;
         controller.setHoveredAnchor(anchor);
       },
-      [controller, resolveCurrentAnchor],
+      [controller, provisionalBridge, provisionalSubject, resolveCurrentAnchor],
     ),
     onEnd: useCallback(
       (state: DockDragGestureState, event: PointerEvent | null, committed: boolean) => {
         try {
           if (!committed || !event) {
+            // Escape / cancel: discard a provisional float without touching the
+            // layout, because the panels were never detached.
+            if (state.provisionalId !== undefined) {
+              provisionalBridge?.cancelProvisionalFloat(state.provisionalId);
+            }
             return;
           }
           const hit = resolveCurrentAnchor(event.clientX, event.clientY, state.panelId);
+          if (state.provisionalId !== undefined) {
+            if (hit) {
+              // Dropped back on a dock anchor: the provisional window was never
+              // a record, so discard it and apply the ordinary dock action.
+              provisionalBridge?.cancelProvisionalFloat(state.provisionalId);
+            } else {
+              // Released outside: the provisional window becomes the float.
+              provisionalBridge?.commitProvisionalFloat(
+                state.provisionalId,
+                provisionalSubject(state),
+                event.screenX,
+                event.screenY,
+              );
+              return;
+            }
+          }
           const action = resolveDropAction(hit, state);
           switch (action.type) {
             case 'float': {
@@ -260,7 +406,7 @@ export const DockRoot = (props: DockRootProps) => {
               // No anchor/target under the cursor: float the dragged panel/group.
               // Pointer screen coordinates are DIP, so the drop point works on
               // any display; work-area clamping happens when the float window
-              // is opened (Task 4.2), so no display knowledge is needed here.
+              // is opened, so no display knowledge is needed here.
               const bounds = getFloatingBoundsAt(event.screenX, event.screenY, []);
               if (action.subject.kind === 'group') {
                 controller.undockTabGroup(action.subject.groupId, bounds);
@@ -302,7 +448,13 @@ export const DockRoot = (props: DockRootProps) => {
           clearTransientDragState();
         }
       },
-      [clearTransientDragState, controller, resolveCurrentAnchor],
+      [
+        clearTransientDragState,
+        controller,
+        provisionalBridge,
+        provisionalSubject,
+        resolveCurrentAnchor,
+      ],
     ),
   });
 

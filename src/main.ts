@@ -44,11 +44,14 @@ import {
   DOCK_FLOAT_CLOSED,
   DOCK_FLOAT_FOCUSED,
   DOCK_FLOAT_FRAME_PREFIX,
+  DOCK_FLOAT_GET_CURSOR,
   DOCK_FLOAT_GET_DISPLAYS,
-  DOCK_FLOAT_MOVED,
+  DOCK_FLOAT_GET_MAIN_BOUNDS,
   type DockFloatBoundsMessage,
+  type DockFloatCursorMessage,
   type DockFloatFocusMessage,
   type DockFloatIdMessage,
+  type DockFloatMainBoundsMessage,
   type DisplayWorkAreaMessage,
 } from './ipc/messages';
 
@@ -275,7 +278,7 @@ function sendFloatEvent(channel: string, msg: FloatEventMessage): void {
 
 /**
  * Wires a freshly created float child window: no menu bar, no navigation, and
- * focus/blur/moved/closed forwarded to the renderer. The window stays hidden
+ * focus/blur/closed forwarded to the renderer. The window stays hidden
  * until the renderer mounted the panel chrome and sent DOCK_FLOAT_READY.
  */
 function setupFloatWindow(childWindow: BrowserWindow, floatId: string): void {
@@ -292,11 +295,8 @@ function setupFloatWindow(childWindow: BrowserWindow, floatId: string): void {
   });
   childWindow.on('focus', () => sendFloatEvent(DOCK_FLOAT_FOCUSED, { floatId, focused: true }));
   childWindow.on('blur', () => sendFloatEvent(DOCK_FLOAT_FOCUSED, { floatId, focused: false }));
-  childWindow.on('moved', () => {
-    if (!childWindow.isDestroyed()) {
-      sendFloatEvent(DOCK_FLOAT_MOVED, { floatId, bounds: childWindow.getBounds() });
-    }
-  });
+  // `moved` is intentionally not forwarded: the drag coordinator streams
+  // bounds itself, and an event per frame would add IPC work to every move.
 
   // Floats close with a main-window reload, like the settings child windows.
   mainWindow?.webContents.once('will-navigate', () => {
@@ -370,8 +370,11 @@ function createWindow() {
         action: 'allow',
         overrideBrowserWindowOptions: {
           // No OS title bar, menu bar or native window buttons: the app panel
-          // header is the float's only chrome. Resize is custom (Task 4.3).
+          // header is the float's only chrome. Resize is custom.
           frame: false,
+          // Square corners: a float is a panel, not a dialog, and Windows 11
+          // rounds frameless windows by default.
+          roundedCorners: false,
           parent: mainWindow,
           show: false,
           skipTaskbar: true,
@@ -1041,17 +1044,24 @@ MainMessenger.onGetZoomFactor(() => mainWindow?.webContents.zoomFactor ?? 1);
 // The renderer mounted the panel chrome inside the hidden float document;
 // apply the persisted bounds and show the window only now, so no unstyled or
 // empty float is ever visible.
-MainMessenger.onDockFloatReady(({ floatId, bounds }) => {
-  const floatWindow = floatWindows.get(floatId);
+MainMessenger.onDockFloatReady((msg) => {
+  const floatWindow = floatWindows.get(msg.floatId);
   if (floatWindow === undefined || floatWindow.isDestroyed()) {
     return;
   }
-  floatWindow.setBounds(bounds);
-  floatWindow.show();
-  floatWindow.focus();
+  floatWindow.setBounds(msg.bounds);
+  // Provisional drag floats must not steal focus: the document that owns the
+  // pointer capture started the drag, and `show()` would also blur it (which
+  // cancels the gesture). `showInactive` shows without activating.
+  if (msg.focus === false) {
+    floatWindow.showInactive();
+  } else {
+    floatWindow.show();
+    floatWindow.focus();
+  }
 });
 
-// Move/resize requests come from the float's own chrome (Task 4.3); the bounds
+// Move/resize requests come from the float's own chrome; the bounds
 // are DIP screen coordinates.
 MainMessenger.onDockFloatSetBounds(({ floatId, bounds }) => {
   const floatWindow = floatWindows.get(floatId);
@@ -1067,10 +1077,37 @@ MainMessenger.onDockFloatClose(({ floatId }) => {
   }
 });
 
+// Best-effort dim while the cursor is over the dock preview. `setOpacity` is a
+// no-op on Linux; the preview remains visible around the float there.
+MainMessenger.onDockFloatSetOpacity(({ floatId, opacity }) => {
+  const floatWindow = floatWindows.get(floatId);
+  if (floatWindow !== undefined && !floatWindow.isDestroyed()) {
+    floatWindow.setOpacity(Math.max(0.1, Math.min(1, opacity)));
+  }
+});
+
 // Display work areas for clamping float bounds (DIP screen coordinates).
 ipcMain.handle(DOCK_FLOAT_GET_DISPLAYS, (): DisplayWorkAreaMessage[] =>
   screen.getAllDisplays().map((display) => ({ id: display.id, ...display.workArea })),
 );
+
+// The drag coordinator maps desktop screen coordinates into the main window's
+// client space. Zoom is applied so anchor rects (CSS px) and the cursor agree.
+ipcMain.handle(
+  DOCK_FLOAT_GET_MAIN_BOUNDS,
+  (): DockFloatMainBoundsMessage => ({
+    bounds:
+      mainWindow !== null && !mainWindow.isDestroyed()
+        ? mainWindow.getContentBounds()
+        : { x: 0, y: 0, width: 0, height: 0 },
+    zoom: mainWindow !== null && !mainWindow.isDestroyed() ? mainWindow.webContents.zoomFactor : 1,
+  }),
+);
+
+// Fallback cursor sampling: the drag document normally keeps pointer capture
+// across window boundaries, but if it stops reporting this keeps the float
+// following the pointer until pointerup arrives.
+ipcMain.handle(DOCK_FLOAT_GET_CURSOR, (): DockFloatCursorMessage => screen.getCursorScreenPoint());
 
 MainMessenger.onSetZoomFactor((factor) => {
   if (mainWindow !== null) {
