@@ -61,6 +61,7 @@ import {
   getLeafNodeId,
   MAIN_SPLIT_ID,
 } from '../containers/AppLayout/defaultLayout';
+import { findElementInActiveDocuments } from '../windows/documentBridge';
 
 export const LAYOUT_STORAGE_KEY = 'layout';
 const LOG_SCOPE = '[LayoutStore]';
@@ -1061,15 +1062,16 @@ export default class LayoutStore {
    * focused when it opens, even if the input has since lost DOM focus.
    */
   @action.bound focusOrCloseFileTagsEditor(): void {
+    // The tag editor may be docked in the main window or hosted by a float.
     const input =
-      typeof document === 'undefined'
-        ? null
-        : document.getElementById('tag-editor')?.querySelector('input');
-    if (
-      this.isPanelOpen('file-tags-editor') &&
+      findElementInActiveDocuments<HTMLElement>('#tag-editor')?.querySelector('input') ?? null;
+    const ownerDocument = input?.ownerDocument;
+    const isInputFocused =
       input !== null &&
-      document.activeElement === input
-    ) {
+      ownerDocument !== undefined &&
+      ownerDocument.activeElement === input &&
+      (typeof ownerDocument.hasFocus !== 'function' || ownerDocument.hasFocus());
+    if (this.isPanelOpen('file-tags-editor') && isInputFocused) {
       this.closeFileTagsEditor();
     } else {
       this.openFileTagsEditor();

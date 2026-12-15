@@ -19,6 +19,7 @@ import { useStore } from '../../contexts/StoreContext';
 import { ClientFile } from '../../entities/File';
 import { Row } from './ListItem';
 import { GalleryProps, isTextFieldEvent } from './utils';
+import { subscribeWindowKeyDown } from '../../windows/documentBridge';
 
 const SCROLL_PAGE_THRESHOLD = 50;
 
@@ -142,8 +143,7 @@ const ListGallery = observer(({ contentRect, select, lastSelectionIndex }: Galle
       select(fileStore.fileList[index], e.ctrlKey || e.metaKey, e.shiftKey);
     });
 
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return subscribeWindowKeyDown(onKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fileStore, select]);
 

@@ -275,6 +275,14 @@ export const DockTabs = React.memo(
 
     React.useEffect(scrollSelectedTabIntoView, [scrollSelectedTabIntoView, tabs]);
 
+    // The trailing grab area changes the scroll range once it mounts; re-read
+    // the overflow/scroll-button state after it appears.
+    React.useLayoutEffect(() => {
+      if (isOverflowing) {
+        syncScrollState();
+      }
+    }, [isOverflowing, syncScrollState]);
+
     const tabIndexInStrip = hoveredAnchor?.groupId === groupId ? hoveredAnchor.tabIndex : undefined;
     const isDropTarget = tabIndexInStrip !== undefined;
 
@@ -339,6 +347,9 @@ export const DockTabs = React.memo(
               onDragStart={handleDragStart}
             />
           ))}
+          {isOverflowing && (
+            <div className="dock-tabs__grace" data-dock-tab-grace aria-hidden="true" />
+          )}
           {insertionLeft !== null && (
             <div
               className="dock-tabs__insertion"

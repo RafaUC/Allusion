@@ -32,9 +32,17 @@ export function useTabStripScroll(viewportRef: RefObject<HTMLDivElement>): TabSt
     if (!viewport) {
       return;
     }
-    const maxScrollLeft = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+    const grace = viewport.querySelector<HTMLElement>('[data-dock-tab-grace]');
+    const graceWidth = grace?.getBoundingClientRect().width ?? 0;
+    // The trailing grab area extends the scroll range, but must not by itself
+    // make a strip whose tabs fit look like it overflows.
+    const contentMaxScrollLeft = Math.max(
+      0,
+      viewport.scrollWidth - graceWidth - viewport.clientWidth,
+    );
     // Sub-pixel widths make exact comparisons unreliable at fractional scale.
-    const overflowing = maxScrollLeft > 1;
+    const overflowing = contentMaxScrollLeft > 1;
+    const maxScrollLeft = overflowing ? contentMaxScrollLeft + graceWidth : 0;
     setIsOverflowing(overflowing);
     setCanScrollLeft(overflowing && viewport.scrollLeft > 1);
     setCanScrollRight(overflowing && viewport.scrollLeft < maxScrollLeft - 1);

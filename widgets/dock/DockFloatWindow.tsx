@@ -162,6 +162,7 @@ export const DockFloatWindow = ({
               </div>
             );
           })}
+          <div className="dock-tabs__grace" data-dock-tab-grace aria-hidden="true" />
         </div>
         <div
           className="dock-float-window__actions"

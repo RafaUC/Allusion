@@ -15,6 +15,7 @@ import { CommandDispatcher } from '../Commands';
 import ZoomPan, { CONTAINER_DEFAULT_STYLE, SlideTransform } from '../SlideMode/ZoomPan';
 import { ContentRect } from '../utils';
 import { getContentWidth } from '../geometry';
+import { subscribeWindowKeyDown } from '../../../windows/documentBridge';
 import { Vec2, createDimension, createTransform } from './utils';
 
 interface SlideModeProps {
@@ -123,17 +124,15 @@ const SlideView = observer(({ width, height }: SlideViewProps) => {
         incrImgIndex();
         event.stopPropagation();
       } else if (event.key === 'Escape' || event.key === 'Backspace') {
-        if (event.target instanceof HTMLInputElement) {
+        // Cross-realm safe: the event may come from a floating panel document.
+        if ((event.target as HTMLElement | null)?.tagName === 'INPUT') {
           return;
         }
         uiStore.disableSlideMode();
         event.stopPropagation();
       }
     };
-    window.addEventListener('keydown', handleUserKeyPress);
-    return () => {
-      window.removeEventListener('keydown', handleUserKeyPress);
-    };
+    return subscribeWindowKeyDown(handleUserKeyPress);
   }, [decrImgIndex, incrImgIndex, uiStore]);
 
   // Preload next and previous image for better UX
