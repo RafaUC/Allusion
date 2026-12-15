@@ -25,6 +25,7 @@ import AppIcon from '../resources/logo/png/full-color/allusion-logomark-fc-512x5
 import TrayIconMac from '../resources/logo/png/black/allusionTemplate@2x.png?asset'; // filename convention: https://www.electronjs.org/docs/api/native-image#template-image
 import ClipServer, { IImportItem } from './clipper/server';
 import { createBugReport, githubUrl } from '../common/config';
+import { DIALOG_MAIN_OWNER, parseDialogFrameName } from '../common/dialogWindow';
 import { IS_DEV, IS_MAC } from '../common/process';
 import { TagDTO, ROOT_TAG_ID } from './api/tag';
 import { MainMessenger } from './ipc/main';
@@ -47,6 +48,12 @@ import {
   DOCK_FLOAT_GET_CURSOR,
   DOCK_FLOAT_GET_DISPLAYS,
   DOCK_FLOAT_GET_MAIN_BOUNDS,
+  DIALOG_WINDOW_GET_OWNER_LAYOUT,
+  type DialogWindowClosedMessage,
+  type DialogWindowIdMessage,
+  type DialogWindowOwnerLayoutMessage,
+  type DialogWindowOwnerMessage,
+  type DialogWindowSizeMessage,
   type DockFloatBoundsMessage,
   type DockFloatCursorMessage,
   type DockFloatFocusMessage,
@@ -314,6 +321,372 @@ function setupFloatWindow(childWindow: BrowserWindow, floatId: string): void {
   });
 }
 
+// Dialog windows --------------------------------------------------------------
+// Every owner (the main window or a float) has one borderless child window that
+// hosts all of its dialogs, parented to that owner. Native modality keeps the
+// window above its owner; the rest of the app is blocked while one is open.
+// Closing a dialog only hides the window, so the next dialog it opens reuses
+// the loaded document and styles.
+
+interface DialogWindowRecord {
+  window: BrowserWindow;
+  ownerToken: string;
+  /** The window is visible: a dialog is open. */
+  visible: boolean;
+  /** Shows the window if the renderer never reports a measured size. */
+  readyFallback?: ReturnType<typeof setTimeout>;
+}
+
+/**
+ * Hiding a modal window is only reliable on Windows; other platforms keep the
+ * create/destroy lifecycle and pay for a new window on every open.
+ */
+const POOL_DIALOG_WINDOWS = process.platform === 'win32';
+
+/**
+ * Open dialog windows, keyed by owner. Insertion order is the open order (a
+ * window is re-inserted when it opens), so the newest dialog is the last entry.
+ */
+const dialogWindows = new Map<string, DialogWindowRecord>();
+/** Windows this process disabled for app-wide modality, restored on last close. */
+const manuallyDisabledWindows = new Set<BrowserWindow>();
+/** Older dialog windows this process disabled; only the top one accepts input. */
+const disabledDialogOwners = new Set<string>();
+/** True while the main window tears its dialogs down: skip focus/modality churn. */
+let closingAllDialogs = false;
+
+/** Resolves the owner of a dialog window, degrading to the main window. */
+function resolveDialogOwnerWindow(ownerToken: string): BrowserWindow | null {
+  if (mainWindow === null || mainWindow.isDestroyed()) {
+    return null;
+  }
+  if (ownerToken !== DIALOG_MAIN_OWNER) {
+    const floatWindow = floatWindows.get(ownerToken);
+    if (floatWindow !== undefined && !floatWindow.isDestroyed()) {
+      return floatWindow;
+    }
+  }
+  return mainWindow;
+}
+
+function sendDialogEvent(msg: DialogWindowClosedMessage): void {
+  if (mainWindow !== null && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
+    MainMessenger.sendDialogWindowClosed(mainWindow.webContents, msg);
+  }
+}
+
+/**
+ * Enables/disables input for a window when the platform supports it. macOS has
+ * no per-window enabled state; its native modality already blocks the owner.
+ */
+function setWindowInputEnabled(window: BrowserWindow, enabled: boolean): void {
+  if (IS_MAC || window.isDestroyed()) {
+    return;
+  }
+  try {
+    window.setEnabled(enabled);
+  } catch (error) {
+    console.warn('Could not change a window input state', error);
+  }
+}
+
+/**
+ * Applies the app zoom to a dialog window. A reused window outlives zoom
+ * changes, so every open re-checks it.
+ */
+function applyDialogZoom(dialogWindow: BrowserWindow): void {
+  if (dialogWindow.isDestroyed() || mainWindow === null || mainWindow.isDestroyed()) {
+    return;
+  }
+  try {
+    const zoom = mainWindow.webContents.zoomFactor;
+    if (dialogWindow.webContents.zoomFactor !== zoom) {
+      dialogWindow.webContents.setZoomFactor(zoom);
+    }
+  } catch (error) {
+    console.warn('Could not apply the app zoom to a dialog window', error);
+  }
+}
+
+/**
+ * App-wide modality: while any dialog is open, only the topmost dialog window
+ * accepts input. Owner windows are left to Electron's native modal disable;
+ * every other window is disabled explicitly and restored when the last dialog
+ * closes.
+ */
+function refreshDialogModality(): void {
+  const open = Array.from(dialogWindows.values()).filter(
+    (record) => record.visible && !record.window.isDestroyed(),
+  );
+  const top = open.at(-1);
+
+  for (const record of open) {
+    if (record === top) {
+      if (disabledDialogOwners.delete(record.ownerToken)) {
+        setWindowInputEnabled(record.window, true);
+      }
+    } else if (!disabledDialogOwners.has(record.ownerToken)) {
+      setWindowInputEnabled(record.window, false);
+      disabledDialogOwners.add(record.ownerToken);
+    }
+  }
+  for (const ownerToken of Array.from(disabledDialogOwners)) {
+    if (!dialogWindows.has(ownerToken)) {
+      disabledDialogOwners.delete(ownerToken);
+    }
+  }
+
+  if (open.length === 0) {
+    for (const window of Array.from(manuallyDisabledWindows)) {
+      setWindowInputEnabled(window, true);
+      manuallyDisabledWindows.delete(window);
+    }
+    return;
+  }
+
+  const ownerTokens = new Set(open.map((record) => record.ownerToken));
+  const windows: { window: BrowserWindow; token: string }[] = [];
+  if (mainWindow !== null && !mainWindow.isDestroyed()) {
+    windows.push({ window: mainWindow, token: DIALOG_MAIN_OWNER });
+  }
+  for (const [floatId, window] of floatWindows) {
+    if (!window.isDestroyed()) {
+      windows.push({ window, token: floatId });
+    }
+  }
+  for (const { window, token } of windows) {
+    if (ownerTokens.has(token)) {
+      // The owner is blocked by its modal child; do not re-enable a window we
+      // disabled earlier while one of its dialogs is still open.
+      continue;
+    }
+    if (!manuallyDisabledWindows.has(window)) {
+      setWindowInputEnabled(window, false);
+      manuallyDisabledWindows.add(window);
+    }
+  }
+}
+
+/** Focuses the remaining top dialog, or the owner when the last one closed. */
+function focusAfterDialogClosed(ownerToken: string): void {
+  const top = Array.from(dialogWindows.values())
+    .filter((record) => record.visible && !record.window.isDestroyed())
+    .at(-1);
+  if (top !== undefined) {
+    top.window.moveTop();
+    top.window.focus();
+    return;
+  }
+  const owner = resolveDialogOwnerWindow(ownerToken);
+  if (owner !== null) {
+    owner.focus();
+  }
+}
+
+/** Centers the measured dialog content over its owner, clamped to the display. */
+function dialogWindowBounds(
+  record: DialogWindowRecord,
+  widthCss: number,
+  heightCss: number,
+): Rectangle {
+  const owner = resolveDialogOwnerWindow(record.ownerToken) ?? mainWindow;
+  const ownerBounds = owner?.getContentBounds() ?? { x: 0, y: 0, width: 0, height: 0 };
+  const workArea = screen.getDisplayMatching(ownerBounds).workArea;
+  const zoom = record.window.webContents.zoomFactor || 1;
+  const margin = 16;
+  const maxWidth = Math.max(1, Math.min(ownerBounds.width, workArea.width) - margin * 2);
+  const maxHeight = Math.max(1, Math.min(ownerBounds.height, workArea.height) - margin * 2);
+  const width = Math.min(Math.max(1, Math.round(widthCss * zoom)), maxWidth);
+  const height = Math.min(Math.max(1, Math.round(heightCss * zoom)), maxHeight);
+  const x = Math.min(
+    Math.max(Math.round(ownerBounds.x + (ownerBounds.width - width) / 2), workArea.x),
+    workArea.x + workArea.width - width,
+  );
+  const y = Math.min(
+    Math.max(Math.round(ownerBounds.y + (ownerBounds.height - height) / 2), workArea.y),
+    workArea.y + workArea.height - height,
+  );
+  return { x, y, width, height };
+}
+
+/** Records the window as the newest open one, so it becomes the modal top. */
+function markDialogWindowOpen(record: DialogWindowRecord): void {
+  dialogWindows.delete(record.ownerToken);
+  dialogWindows.set(record.ownerToken, record);
+}
+
+/** Shows a measured dialog window over its owner and focuses it. */
+function showDialogWindow(record: DialogWindowRecord): void {
+  if (record.readyFallback !== undefined) {
+    clearTimeout(record.readyFallback);
+    record.readyFallback = undefined;
+  }
+  record.visible = true;
+  markDialogWindowOpen(record);
+  record.window.show();
+  record.window.moveTop();
+  record.window.focus();
+  refreshDialogModality();
+}
+
+function applyDialogWindowSize({ ownerToken, width, height }: DialogWindowSizeMessage): void {
+  const record = dialogWindows.get(ownerToken);
+  if (record === undefined || record.window.isDestroyed()) {
+    return;
+  }
+  record.window.setBounds(dialogWindowBounds(record, width, height));
+  if (!record.visible) {
+    showDialogWindow(record);
+  }
+}
+
+function setupDialogWindow(childWindow: BrowserWindow, ownerToken: string): void {
+  // A stale record can outlive its window by one tick while `closed` is
+  // delivered: drop it instead of leaving an unused hidden window behind.
+  const previous = dialogWindows.get(ownerToken);
+  if (previous !== undefined && previous.window !== childWindow && !previous.window.isDestroyed()) {
+    if (previous.readyFallback !== undefined) {
+      clearTimeout(previous.readyFallback);
+    }
+    // Detach the old record before destroying its window so its `closed`
+    // handler does not report an OS close to the renderer.
+    dialogWindows.delete(ownerToken);
+    disabledDialogOwners.delete(ownerToken);
+    if (previous.window.isVisible()) {
+      previous.window.hide();
+    }
+    previous.window.destroy();
+  }
+
+  const record: DialogWindowRecord = {
+    window: childWindow,
+    ownerToken,
+    visible: false,
+  };
+  dialogWindows.set(ownerToken, record);
+  childWindow.setMenu(null);
+  childWindow.setMenuBarVisibility(false);
+  childWindow.webContents.on('will-navigate', (event) => event.preventDefault());
+  // Match the app zoom: dialog content is measured in CSS pixels and converted
+  // to DIP screen coordinates by the main process.
+  applyDialogZoom(childWindow);
+  // Lay the hidden dialog out at the owner's size before the first measurement:
+  // a dialog that sizes itself from its available width must see the full owner
+  // area, not the initial popup size.
+  const owner = resolveDialogOwnerWindow(ownerToken);
+  if (owner !== null) {
+    const ownerBounds = owner.getContentBounds();
+    if (ownerBounds.width > 0 && ownerBounds.height > 0) {
+      childWindow.setBounds(ownerBounds);
+    }
+  }
+
+  // A dialog that never reports a measured size would stay hidden while its
+  // modal parent is blocked, locking the app; show it anyway as a last resort.
+  record.readyFallback = setTimeout(() => {
+    if (dialogWindows.get(ownerToken) !== record || record.visible) {
+      return;
+    }
+    console.warn(`Dialog window "${ownerToken}" never reported a measured size`);
+    if (!childWindow.isDestroyed()) {
+      childWindow.setBounds(dialogWindowBounds(record, 640, 480));
+      showDialogWindow(record);
+    }
+  }, 3000);
+
+  childWindow.on('closed', () => {
+    if (record.readyFallback !== undefined) {
+      clearTimeout(record.readyFallback);
+      record.readyFallback = undefined;
+    }
+    if (dialogWindows.get(ownerToken) !== record) {
+      // A newer window for this owner already replaced this record.
+      return;
+    }
+    dialogWindows.delete(ownerToken);
+    disabledDialogOwners.delete(ownerToken);
+    if (!closingAllDialogs) {
+      refreshDialogModality();
+      focusAfterDialogClosed(ownerToken);
+      sendDialogEvent({ ownerToken });
+    }
+  });
+}
+
+/**
+ * Closes a dialog: hides the reused window and hands input back to the app.
+ * Hiding releases the owner because Electron counts modal children on
+ * show/hide, not on close.
+ */
+function releaseDialogWindow(record: DialogWindowRecord): void {
+  const { ownerToken } = record;
+  if (record.readyFallback !== undefined) {
+    clearTimeout(record.readyFallback);
+    record.readyFallback = undefined;
+  }
+  if (record.window.isVisible()) {
+    record.window.hide();
+  }
+  record.visible = false;
+  if (disabledDialogOwners.delete(ownerToken)) {
+    setWindowInputEnabled(record.window, true);
+  }
+  if (closingAllDialogs) {
+    return;
+  }
+  refreshDialogModality();
+  focusAfterDialogClosed(ownerToken);
+  sendDialogEvent({ ownerToken });
+}
+
+/** Handles a renderer close request: hide the reused window or destroy it. */
+function closeDialogWindow({ ownerToken }: DialogWindowIdMessage): void {
+  const record = dialogWindows.get(ownerToken);
+  if (record === undefined || record.window.isDestroyed()) {
+    return;
+  }
+  if (!POOL_DIALOG_WINDOWS) {
+    if (record.window.isVisible()) {
+      record.window.hide();
+    }
+    record.window.close();
+    return;
+  }
+  releaseDialogWindow(record);
+}
+
+/** Closes every dialog window during main-window teardown. */
+function closeAllDialogWindows(): void {
+  closingAllDialogs = true;
+  try {
+    for (const record of Array.from(dialogWindows.values())) {
+      if (record.readyFallback !== undefined) {
+        clearTimeout(record.readyFallback);
+        record.readyFallback = undefined;
+      }
+      if (record.window.isDestroyed()) {
+        continue;
+      }
+      if (record.window.isVisible()) {
+        record.window.hide();
+      }
+      record.window.destroy();
+    }
+    dialogWindows.clear();
+  } finally {
+    // A `closed` handler can be delivered asynchronously; keep the teardown
+    // quiet until those handlers have run too.
+    setTimeout(() => {
+      closingAllDialogs = false;
+    }, 0);
+  }
+  disabledDialogOwners.clear();
+  for (const window of Array.from(manuallyDisabledWindows)) {
+    setWindowInputEnabled(window, true);
+  }
+  manuallyDisabledWindows.clear();
+}
+
 function createWindow() {
   // Remember window size and position
   const previousWindowState = getPreviousWindowState();
@@ -365,6 +738,35 @@ function createWindow() {
       'help-center': 'Help Center',
       about: 'About',
     };
+
+    // Dialog windows: borderless, modal to the window that opened them, hidden
+    // until the React dialog is measured (DIALOG_WINDOW_READY).
+    const dialogOwnerToken = parseDialogFrameName(frameName);
+    if (dialogOwnerToken !== null) {
+      const owner = resolveDialogOwnerWindow(dialogOwnerToken);
+      if (owner === null) {
+        return { action: 'deny' };
+      }
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          frame: false,
+          roundedCorners: false,
+          parent: owner,
+          modal: true,
+          show: false,
+          skipTaskbar: true,
+          minimizable: false,
+          maximizable: false,
+          fullscreenable: false,
+          resizable: false,
+          icon: AppIcon,
+          backgroundColor: '#1c1e23',
+          width: 720,
+          height: 520,
+        },
+      };
+    }
 
     // Floating dock panels: borderless, parented, hidden until the renderer
     // mounted the panel chrome (DOCK_FLOAT_READY). Only strict frame names are
@@ -435,6 +837,11 @@ function createWindow() {
       return;
     }
 
+    const dialogOwnerToken = parseDialogFrameName(details.frameName);
+    if (dialogOwnerToken !== null) {
+      setupDialogWindow(childWindow, dialogOwnerToken);
+      return;
+    }
     childWindow.center(); // "center" in additionalOptions doesn't work :/
     childWindow.setMenu(null); // no toolbar needed
 
@@ -584,8 +991,13 @@ function createWindow() {
 
   const window = mainWindow;
 
+  // Dialog windows are children of this renderer, so a reload must close them
+  // before the new document replaces the store state that created them.
+  window.webContents.on('will-navigate', () => closeAllDialogWindows());
+
   // Emitted when the window is closed.
   window.on('closed', () => {
+    closeAllDialogWindows();
     // Dereference the window object, usually you would store windows
     // in an array if your app supports multi windows, this is the time
     // when you should delete the corresponding element. Only clear the global
@@ -1159,6 +1571,36 @@ ipcMain.handle(
 // following the pointer until pointerup arrives.
 ipcMain.handle(DOCK_FLOAT_GET_CURSOR, (): DockFloatCursorMessage => screen.getCursorScreenPoint());
 
+// Dialog windows --------------------------------------------------------------
+
+MainMessenger.onDialogWindowReady((msg) => applyDialogWindowSize(msg));
+
+MainMessenger.onDialogWindowResize((msg) => applyDialogWindowSize(msg));
+
+MainMessenger.onDialogWindowClose((msg) => closeDialogWindow(msg));
+
+// The dialog host sizes itself from the opener bounds before measuring; display
+// work areas keep the window inside the owner's monitor.
+ipcMain.handle(
+  DIALOG_WINDOW_GET_OWNER_LAYOUT,
+  (event, msg: DialogWindowOwnerMessage): DialogWindowOwnerLayoutMessage => {
+    const sender = BrowserWindow.fromWebContents(event.sender);
+    if (sender !== null) {
+      // A pooled window survives app zoom changes: match them before measuring.
+      applyDialogZoom(sender);
+    }
+    const owner = resolveDialogOwnerWindow(msg.ownerToken);
+    const ownerBounds = owner?.getContentBounds() ?? { x: 0, y: 0, width: 0, height: 0 };
+    const workArea = screen.getDisplayMatching(ownerBounds).workArea;
+    return {
+      ownerBounds,
+      workArea,
+      zoom:
+        mainWindow !== null && !mainWindow.isDestroyed() ? mainWindow.webContents.zoomFactor : 1,
+    };
+  },
+);
+
 MainMessenger.onSetZoomFactor((factor) => {
   if (mainWindow !== null) {
     const zoom = Math.max(MIN_ZOOM_FACTOR, Math.min(factor, MAX_ZOOM_FACTOR));
@@ -1311,6 +1753,9 @@ function recreateMainWindow() {
   isRecreatingWindow = true;
   const oldWindow = mainWindow;
   if (oldWindow !== null && !oldWindow.isDestroyed()) {
+    // Dialog windows are children of the old renderer; close them before the
+    // owner is destroyed so no orphan window or store reference survives.
+    closeAllDialogWindows();
     // Detach the global first so the old window's 'closed' handler does not
     // dereference the replacement window.
     mainWindow = null;

@@ -3,6 +3,7 @@ import React from 'react';
 
 import { IconSet } from 'widgets';
 import { ToolbarButton } from 'widgets/toolbar';
+import { useDialogOwner } from '../../contexts/DialogOwnerContext';
 import { useStore } from '../../contexts/StoreContext';
 import { PanelToggleButton } from './ToolbarButtons';
 import { PANEL_TOGGLE_TOOLBAR_ITEMS, type PanelToggleToolbarItemId } from './toolbarLayout';
@@ -45,6 +46,7 @@ export const FileSelectionCommand = observer(() => {
 
 export const RemoveFilesPopover = observer(() => {
   const { uiStore, fileStore } = useStore();
+  const ownerToken = useDialogOwner();
   if (!fileStore.showsMissingContent) {
     return null;
   }
@@ -52,7 +54,7 @@ export const RemoveFilesPopover = observer(() => {
     <ToolbarButton
       icon={IconSet.DELETE}
       disabled={uiStore.fileSelection.size === 0}
-      onClick={uiStore.openToolbarFileRemover}
+      onClick={() => uiStore.openToolbarFileRemover(ownerToken)}
       text="Delete"
       tooltip="Delete selected missing images from library"
     />

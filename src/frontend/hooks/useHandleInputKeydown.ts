@@ -1,6 +1,7 @@
 import { useCallback, useRef } from 'react';
 import { comboMatches, getKeyCombo, parseKeyCombo } from '../hotkeyParser';
 import { useStore } from '../contexts/StoreContext';
+import { useDialogOwner } from '../contexts/DialogOwnerContext';
 import { action } from 'mobx';
 import FocusManager from '../FocusManager';
 
@@ -9,6 +10,9 @@ import FocusManager from '../FocusManager';
 // shortcuts while allowing navigation when the Alt key is pressed.
 export function useGalleryInputKeydownHandler() {
   const { uiStore } = useStore();
+  const ownerToken = useDialogOwner();
+  const ownerRef = useRef(ownerToken);
+  ownerRef.current = ownerToken;
 
   const procesGalleryInputShortcuts = useRef(
     action((e: React.KeyboardEvent): boolean => {
@@ -19,7 +23,7 @@ export function useGalleryInputKeydownHandler() {
       const { hotkeyMap } = uiStore;
 
       if (matches(hotkeyMap.advancedSearch)) {
-        uiStore.toggleAdvancedSearch();
+        uiStore.toggleAdvancedSearch(ownerRef.current);
       } else {
         // If no shortcut matches, return false.
         return false;

@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { DockFloatWindow, type DockPanelRenderProps } from 'widgets/dock';
 
 import { PANEL_CAPABILITIES, isPanelId, PANEL_METADATA } from '../containers/AppLayout/panelIds';
+import { DialogOwnerContext } from '../contexts/DialogOwnerContext';
 import { PanelDocumentContext } from '../contexts/PanelDocumentContext';
 import { useStore } from '../contexts/StoreContext';
 import type { FloatDragCoordinator } from '../layout/floatDrag';
@@ -59,40 +60,42 @@ export const DockFloatWindows = observer(({ renderPanel, coordinator }: DockFloa
     const floatId = float.id;
     return createPortal(
       <PanelDocumentContext.Provider value={handle.document}>
-        <DockFloatWindow
-          float={{
-            id: floatId,
-            panelIds: float.panelIds.slice(),
-            activePanelId: float.activePanelId,
-          }}
-          panelLabels={Object.fromEntries(
-            float.panelIds
-              .filter(isPanelId)
-              .map((panelId) => [panelId, PANEL_METADATA[panelId].title]),
-          )}
-          capabilities={{
-            canClose: (panelId) =>
-              isPanelId(panelId) ? PANEL_CAPABILITIES[panelId].canClose : false,
-          }}
-          renderPanel={renderPanel}
-          controller={{
-            activateTab: (panelId) => {
-              if (isPanelId(panelId)) {
-                layoutStore.activateFloatingTab(floatId, panelId);
-              }
-            },
-            closeTab: (panelId) => {
-              if (isPanelId(panelId)) {
-                layoutStore.closeFloatingTab(floatId, panelId);
-              }
-            },
-            closeFloat: () => layoutStore.removeFloatingPanel(floatId),
-          }}
-          onHeaderDragStart={(event) => coordinator.startHeaderDrag(floatId, event)}
-          onTabDragStart={(panelId, event) => coordinator.startTabDrag(floatId, panelId, event)}
-          onResizeDragStart={(edge, event) => coordinator.startResizeDrag(floatId, edge, event)}
-          isDropTarget={targetFloatId === floatId}
-        />
+        <DialogOwnerContext.Provider value={floatId}>
+          <DockFloatWindow
+            float={{
+              id: floatId,
+              panelIds: float.panelIds.slice(),
+              activePanelId: float.activePanelId,
+            }}
+            panelLabels={Object.fromEntries(
+              float.panelIds
+                .filter(isPanelId)
+                .map((panelId) => [panelId, PANEL_METADATA[panelId].title]),
+            )}
+            capabilities={{
+              canClose: (panelId) =>
+                isPanelId(panelId) ? PANEL_CAPABILITIES[panelId].canClose : false,
+            }}
+            renderPanel={renderPanel}
+            controller={{
+              activateTab: (panelId) => {
+                if (isPanelId(panelId)) {
+                  layoutStore.activateFloatingTab(floatId, panelId);
+                }
+              },
+              closeTab: (panelId) => {
+                if (isPanelId(panelId)) {
+                  layoutStore.closeFloatingTab(floatId, panelId);
+                }
+              },
+              closeFloat: () => layoutStore.removeFloatingPanel(floatId),
+            }}
+            onHeaderDragStart={(event) => coordinator.startHeaderDrag(floatId, event)}
+            onTabDragStart={(panelId, event) => coordinator.startTabDrag(floatId, panelId, event)}
+            onResizeDragStart={(edge, event) => coordinator.startResizeDrag(floatId, edge, event)}
+            isDropTarget={targetFloatId === floatId}
+          />
+        </DialogOwnerContext.Provider>
       </PanelDocumentContext.Provider>,
       handle.root,
       handle.floatId,

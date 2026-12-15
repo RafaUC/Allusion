@@ -8,9 +8,9 @@ dialog {
   padding: 1rem 1rem 0.5rem;
   top: 0;
   bottom: 0;
-  min-width: min(50ch, 80vw);
+  min-width: min(50ch, var(--dialog-max-width, 80vw));
   max-width: 120ch;
-  max-height: 80vh;
+  max-height: var(--dialog-max-height, 80vh);
 
   overflow: visible; // allows fly-outs to be visible outside of this dialog
 
@@ -94,7 +94,7 @@ dialog[role='alertdialog'] {
     display: grid;
     grid-template-areas: 'dialog-icon dialog-title' 'dialog-icon alert-message' 'dialog-actions dialog-actions';
     grid-template-columns: min-content 1fr;
-    max-height: 80vh;
+    max-height: var(--dialog-max-height, 80vh);
     gap: 0.5rem;
   }
 

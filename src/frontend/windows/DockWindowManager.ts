@@ -66,6 +66,11 @@ export class DockWindowManager {
     return Array.from(this.handles.values());
   }
 
+  /** Owning document of an open float, for dialogs opened from its panels. */
+  getFloatDocument(floatId: string): Document | undefined {
+    return this.handles.get(floatId)?.document ?? this.provisional.get(floatId)?.document;
+  }
+
   /** Windows opened mid-drag; rendered with placeholder chrome only. */
   get provisionalFloats(): DockProvisionalFloat[] {
     this.version.get();
