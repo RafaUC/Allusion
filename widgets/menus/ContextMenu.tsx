@@ -1,9 +1,27 @@
 import React, { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { usePopover } from '../popovers/usePopover';
 import { Menu, MenuProps } from './menus';
 import { INTERACTION_IGNORE_ATTRIBUTE_NAME } from 'src/frontend/hooks/useScopeInteraction';
 
-export const ContextMenuLayer = ({ children }: { children: React.ReactNode }) => {
+/**
+ * Hosts the DOM context menu of one window. Every window (main, float, dialog)
+ * renders its own instance so menus use the owning document and overlay root;
+ * a dialog host passes its open top-layer `<dialog>` element as
+ * `portalContainer` so the menu paints above the modal dialog.
+ *
+ * These are rich DOM menus. Native Electron `Menu.popup` is the text-only,
+ * command-only escape hatch for a command menu that must cover a float or
+ * leave the window; it cannot render React or markdown.
+ */
+export const ContextMenuLayer = ({
+  children,
+  portalContainer,
+}: {
+  children: React.ReactNode;
+  /** `undefined`: render in place; `null`: wait; element: portal into it. */
+  portalContainer?: HTMLElement | null;
+}) => {
   const [state, setState] = useState({ isOpen: false, x: 0, y: 0, menu: <Menu>{[]}</Menu> });
   const { show, hide } = useRef({
     show: (x: number, y: number, menu: React.ReactElement<MenuProps>) => {
@@ -14,12 +32,22 @@ export const ContextMenuLayer = ({ children }: { children: React.ReactNode }) =>
     },
   }).current;
 
+  const menu = (
+    <ContextMenu isOpen={state.isOpen} x={state.x} y={state.y} close={hide}>
+      {state.menu}
+    </ContextMenu>
+  );
+  let renderedMenu: React.ReactNode = menu;
+  if (portalContainer === null) {
+    renderedMenu = null;
+  } else if (portalContainer !== undefined) {
+    renderedMenu = createPortal(menu, portalContainer);
+  }
+
   return (
     <ContextMenuProvider value={show}>
       {children}
-      <ContextMenu isOpen={state.isOpen} x={state.x} y={state.y} close={hide}>
-        {state.menu}
-      </ContextMenu>
+      {renderedMenu}
     </ContextMenuProvider>
   );
 };

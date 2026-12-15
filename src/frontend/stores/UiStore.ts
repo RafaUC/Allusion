@@ -285,17 +285,8 @@ class UiStore {
     | { files: ClientFile[]; extraProperty: ClientExtraProperty; value: ExtraPropertyValue }
     | undefined = undefined;
 
-  /**
-   * Owner window token per open dialog (`main` or a float id). Dialog actions
-   * accept the owner from the calling panel; dialogs opened from the main
-   * window use the default.
-   */
-  readonly dialogOwners = observable.map<DialogKey, string>({}, { deep: false });
-
-  /** Owner token for a dialog; the main window when no float opened it. */
-  dialogOwner(dialogKey: DialogKey): string {
-    return this.dialogOwners.get(dialogKey) ?? DIALOG_MAIN_OWNER;
-  }
+  // Promoted markdown content (Tier 3 detail surface owned by the anchor window)
+  @observable markdownDetail: { title: string; content: string } | undefined = undefined;
 
   //-------------------------------------------------------------------------------------
   //-------------------------------------------------------------------------------------
@@ -719,7 +710,7 @@ class UiStore {
     }
 
     if (warnIfTooManyFiles && this.fileSelection.size > maxNumberOfExternalFilesBeforeWarning) {
-      this.dialogOwners.set('many-open-external', ownerToken);
+      this.registerMainDialogOwner('many-open-external', ownerToken);
       this.isManyExternalFilesOpen = true;
       return;
     }
@@ -742,6 +733,24 @@ class UiStore {
   // ---------------------------------------------------------------------------
   // Open/close actions for the dialogs, editors and alerts mounted by
   // `MainWindowDialogs`. Grouped by domain to mirror the host sections.
+
+  /**
+   * Registered open dialog keys, in open order. Every dialog, alert and dialog
+   * form is hosted by the main window's dialog host, even when requested from
+   * a floating panel: floats are small and dialogs are designed to be spacious.
+   */
+  readonly dialogOwners = observable.map<DialogKey, string>({}, { deep: false });
+
+  /** Keeps open order and always resolves dialogs to the main-window host. */
+  private registerMainDialogOwner(dialogKey: DialogKey, _ownerToken: string): void {
+    void _ownerToken;
+    this.dialogOwners.set(dialogKey, DIALOG_MAIN_OWNER);
+  }
+
+  /** Owner token for a dialog; always the main window. */
+  dialogOwner(dialogKey: DialogKey): string {
+    return this.dialogOwners.get(dialogKey) ?? DIALOG_MAIN_OWNER;
+  }
 
   // Settings / help / about / search
   @action.bound toggleSettings(): void {
@@ -772,7 +781,7 @@ class UiStore {
     if (this.isAdvancedSearchOpen) {
       this.closeAdvancedSearch();
     } else {
-      this.dialogOwners.set('advanced-search', ownerToken);
+      this.registerMainDialogOwner('advanced-search', ownerToken);
       this.isAdvancedSearchOpen = true;
     }
   }
@@ -787,7 +796,7 @@ class UiStore {
     if (!this.rootStore.fileStore.showsMissingContent) {
       this.rootStore.fileStore.fetchMissingFiles();
     }
-    this.dialogOwners.set('file-removal', ownerToken);
+    this.registerMainDialogOwner('file-removal', ownerToken);
     this.isToolbarFileRemoverOpen = true;
   }
 
@@ -797,7 +806,7 @@ class UiStore {
   }
 
   @action.bound openMoveFilesToTrash(ownerToken: string = DIALOG_MAIN_OWNER): void {
-    this.dialogOwners.set('move-files-to-trash', ownerToken);
+    this.registerMainDialogOwner('move-files-to-trash', ownerToken);
     this.isMoveFilesToTrashOpen = true;
   }
 
@@ -816,7 +825,7 @@ class UiStore {
     tag: ClientTag,
     ownerToken: string = DIALOG_MAIN_OWNER,
   ): void {
-    this.dialogOwners.set('tag-properties-editor', ownerToken);
+    this.registerMainDialogOwner('tag-properties-editor', ownerToken);
     this.tagToEdit = tag;
   }
 
@@ -840,7 +849,7 @@ class UiStore {
   }
 
   @action.bound openTagMergePanel(tag: ClientTag, ownerToken: string = DIALOG_MAIN_OWNER): void {
-    this.dialogOwners.set('tag-merge', ownerToken);
+    this.registerMainDialogOwner('tag-merge', ownerToken);
     this.tagToMerge = tag;
   }
 
@@ -850,7 +859,7 @@ class UiStore {
   }
 
   @action.bound openTagMovePanel(tag: ClientTag, ownerToken: string = DIALOG_MAIN_OWNER): void {
-    this.dialogOwners.set('tags-move-to', ownerToken);
+    this.registerMainDialogOwner('tags-move-to', ownerToken);
     this.tagToMove = tag;
   }
 
@@ -860,7 +869,7 @@ class UiStore {
   }
 
   @action.bound openTagRemoval(tag: ClientTag, ownerToken: string = DIALOG_MAIN_OWNER): void {
-    this.dialogOwners.set('tag-removal', ownerToken);
+    this.registerMainDialogOwner('tag-removal', ownerToken);
     this.tagToDelete = tag;
   }
 
@@ -878,7 +887,7 @@ class UiStore {
   }
 
   @action.bound openTagPaletteEditor(ownerToken: string = DIALOG_MAIN_OWNER): void {
-    this.dialogOwners.set('tag-palette-editor', ownerToken);
+    this.registerMainDialogOwner('tag-palette-editor', ownerToken);
     this.isTagPaletteEditorOpen = true;
   }
 
@@ -889,7 +898,7 @@ class UiStore {
 
   // Locations
   @action.bound openLocationRecovery(locationId: ID, ownerToken: string = DIALOG_MAIN_OWNER): void {
-    this.dialogOwners.set('location-recovery', ownerToken);
+    this.registerMainDialogOwner('location-recovery', ownerToken);
     this.isLocationRecoveryOpen = locationId;
   }
 
@@ -902,7 +911,7 @@ class UiStore {
     location: ClientLocation,
     ownerToken: string = DIALOG_MAIN_OWNER,
   ): void {
-    this.dialogOwners.set('location-creation', ownerToken);
+    this.registerMainDialogOwner('location-creation', ownerToken);
     this.locationToCreate = location;
   }
 
@@ -915,7 +924,7 @@ class UiStore {
     location: ClientLocation,
     ownerToken: string = DIALOG_MAIN_OWNER,
   ): void {
-    this.dialogOwners.set('location-removal', ownerToken);
+    this.registerMainDialogOwner('location-removal', ownerToken);
     this.locationToDelete = location;
   }
 
@@ -928,7 +937,7 @@ class UiStore {
     subLocation: ClientSubLocation,
     ownerToken: string = DIALOG_MAIN_OWNER,
   ): void {
-    this.dialogOwners.set('sub-location-exclusion', ownerToken);
+    this.registerMainDialogOwner('sub-location-exclusion', ownerToken);
     this.subLocationToExclude = subLocation;
   }
 
@@ -941,7 +950,7 @@ class UiStore {
     location: ClientLocation | ClientSubLocation,
     ownerToken: string = DIALOG_MAIN_OWNER,
   ): void {
-    this.dialogOwners.set('location-properties-editor', ownerToken);
+    this.registerMainDialogOwner('location-properties-editor', ownerToken);
     this.locationToEdit = location;
   }
 
@@ -955,7 +964,7 @@ class UiStore {
     searchItem: ClientFileSearchItem,
     ownerToken: string = DIALOG_MAIN_OWNER,
   ): void {
-    this.dialogOwners.set('saved-search-editor', ownerToken);
+    this.registerMainDialogOwner('saved-search-editor', ownerToken);
     this.savedSearchToEdit = searchItem;
   }
 
@@ -968,7 +977,7 @@ class UiStore {
     searchItem: ClientFileSearchItem,
     ownerToken: string = DIALOG_MAIN_OWNER,
   ): void {
-    this.dialogOwners.set('saved-search-removal', ownerToken);
+    this.registerMainDialogOwner('saved-search-removal', ownerToken);
     this.savedSearchToDelete = searchItem;
   }
 
@@ -982,7 +991,7 @@ class UiStore {
     extraProperty: ClientExtraProperty,
     ownerToken: string = DIALOG_MAIN_OWNER,
   ): void {
-    this.dialogOwners.set('extra-property-removal', ownerToken);
+    this.registerMainDialogOwner('extra-property-removal', ownerToken);
     this.extraPropertyToDelete = extraProperty;
   }
 
@@ -996,7 +1005,7 @@ class UiStore {
     extraProperty: ClientExtraProperty,
     ownerToken: string = DIALOG_MAIN_OWNER,
   ): void {
-    this.dialogOwners.set('extra-property-unassign', ownerToken);
+    this.registerMainDialogOwner('extra-property-unassign', ownerToken);
     this.extraPropertyToUnassign = { files, extraProperty };
   }
 
@@ -1011,13 +1020,28 @@ class UiStore {
     value: ExtraPropertyValue,
     ownerToken: string = DIALOG_MAIN_OWNER,
   ): void {
-    this.dialogOwners.set('extra-property-overwrite', ownerToken);
+    this.registerMainDialogOwner('extra-property-overwrite', ownerToken);
     this.extraPropertyToOverwrite = { files, extraProperty, value };
   }
 
   @action.bound closeExtraPropertyOverwrite(): void {
     this.extraPropertyToOverwrite = undefined;
     this.dialogOwners.delete('extra-property-overwrite');
+  }
+
+  // Promoted markdown detail surface (explicit user intent from a tooltip card)
+  @action.bound openMarkdownDetail(
+    content: string,
+    title: string = 'Details',
+    ownerToken: string = DIALOG_MAIN_OWNER,
+  ): void {
+    this.registerMainDialogOwner('markdown-detail', ownerToken);
+    this.markdownDetail = { title, content };
+  }
+
+  @action.bound closeMarkdownDetail(): void {
+    this.markdownDetail = undefined;
+    this.dialogOwners.delete('markdown-detail');
   }
 
   @action.bound setFocusTagEditor(value: boolean): void {

@@ -16,6 +16,7 @@ import type { FloatingPanelState } from '../../api/layout';
 import { DOCK_FLOAT_FRAME_PREFIX } from '../../ipc/messages';
 import { RendererMessenger } from '../../ipc/renderer';
 import type LayoutStore from '../stores/LayoutStore';
+import { applyLayerTokens } from '../layout/layers';
 import { copyFloatingRecord, sanitizeFloatingRecords } from '../layout/floating';
 import type { FloatingPanelBounds } from '../../../widgets/dock/types';
 import { createStyleSync } from './styleBridge';
@@ -126,6 +127,7 @@ export class DockWindowManager {
     const doc = child.document;
     doc.title = 'Allusion';
     doc.body.className = 'dock-float-doc';
+    applyLayerTokens(doc);
     const root = doc.createElement('div');
     root.id = 'dock-float-root';
     doc.body.appendChild(root);
@@ -276,6 +278,7 @@ export class DockWindowManager {
       const doc = child.document;
       doc.title = 'Allusion';
       doc.body.className = 'dock-float-doc';
+      applyLayerTokens(doc);
       const root = doc.createElement('div');
       root.id = 'dock-float-root';
       doc.body.appendChild(root);

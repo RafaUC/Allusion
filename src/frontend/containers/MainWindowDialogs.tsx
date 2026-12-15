@@ -1,8 +1,10 @@
 import { observer } from 'mobx-react-lite';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { ContextMenuLayer } from 'widgets/menus';
 
 import { type DialogKey } from 'common/dialogWindow';
+import { MarkdownDetailDialog } from '../components/MarkdownDetailDialog';
 import {
   ExtraPropertyOverwrite,
   ExtraPropertyRemoval,
@@ -290,6 +292,16 @@ function buildDialogDescriptors(uiStore: UiStore): HostedDialog[] {
     });
   }
 
+  // Promoted markdown detail (tooltip "Open full view")
+  if (uiStore.markdownDetail) {
+    dialogs.push({
+      key: 'markdown-detail',
+      ownerToken: owner('markdown-detail'),
+      onClose: uiStore.closeMarkdownDetail,
+      element: <MarkdownDetailDialog />,
+    });
+  }
+
   // Newest dialog last (store order of open actions): when an owner hosts
   // nested dialogs, the last one is the top dialog to measure and close.
   const openOrder = new Map(
@@ -313,6 +325,11 @@ interface DialogWindowHostProps {
  */
 const DialogWindowHost = ({ descriptors, handle }: DialogWindowHostProps) => {
   const [layout, setLayout] = useState<DialogWindowOwnerLayoutMessage>();
+  // A dialog window's native <dialog> lives in the top layer, so body-level
+  // overlays paint behind it. Portal the tooltip/context-menu/toast roots into
+  // the topmost open dialog element instead; the observer keeps tracking dialog
+  // open/close and nested dialog stacking.
+  const [dialogSurface, setDialogSurface] = useState<HTMLElement | null>(null);
   // Dialogs are modal, so one is open at a time; if a second one appears it is
   // mounted after the first and the window is sized to it.
   const topDescriptor = descriptors[descriptors.length - 1];
@@ -349,6 +366,31 @@ const DialogWindowHost = ({ descriptors, handle }: DialogWindowHostProps) => {
       cancelled = true;
     };
   }, [handle.ownerToken]);
+
+  useEffect(() => {
+    const root = handle.root;
+    const findSurface = (): HTMLElement | null => {
+      const dialogs = root.querySelectorAll('dialog[open]');
+      if (dialogs.length === 0) {
+        return null;
+      }
+      return dialogs[dialogs.length - 1] as HTMLElement;
+    };
+    const update = () => {
+      const next = findSurface();
+      setDialogSurface((previous) => (previous === next ? previous : next));
+    };
+    update();
+    const ownerWindow = handle.document.defaultView ?? window;
+    const observer = new ownerWindow.MutationObserver(update);
+    observer.observe(root, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['open'],
+    });
+    return () => observer.disconnect();
+  }, [handle.root, handle.document]);
 
   // Bound the dialog before the first measurement so the window never has to
   // shrink from the initial popup size. CSS variables keep viewport units out
@@ -459,12 +501,14 @@ const DialogWindowHost = ({ descriptors, handle }: DialogWindowHostProps) => {
   return (
     <PanelDocumentContext.Provider value={handle.document}>
       <DialogOwnerContext.Provider value={handle.ownerToken}>
-        {descriptors.map((descriptor) => (
-          <div className="dock-dialog-host" key={descriptor.key}>
-            {descriptor.element}
-          </div>
-        ))}
-        <Overlay document={handle.document} />
+        <ContextMenuLayer portalContainer={dialogSurface}>
+          {descriptors.map((descriptor) => (
+            <div className="dock-dialog-host" key={descriptor.key}>
+              {descriptor.element}
+            </div>
+          ))}
+        </ContextMenuLayer>
+        <Overlay document={handle.document} container={dialogSurface} />
       </DialogOwnerContext.Provider>
     </PanelDocumentContext.Provider>
   );

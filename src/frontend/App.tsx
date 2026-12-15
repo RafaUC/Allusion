@@ -5,7 +5,6 @@ import { useStore } from './contexts/StoreContext';
 
 import ErrorBoundary from './containers/ErrorBoundary';
 import HelpCenter from './containers/HelpCenter';
-import { Toaster as CustomToaster } from './components/Toaster';
 
 import MainWindowDialogs from './containers/MainWindowDialogs';
 import Settings from './containers/Settings';
@@ -55,8 +54,6 @@ const App = observer(() => {
             <About />
 
             <MainWindowDialogs />
-
-            <CustomToaster />
           </ErrorBoundary>
         </div>
       </DropContextProvider>

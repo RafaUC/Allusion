@@ -332,7 +332,7 @@ async function runPreviewApp(dbPath: string, root: Root): Promise<void> {
   root.render(
     <StoreProvider value={rootStore}>
       <PreviewApp />
-      <Overlay />
+      <Overlay showToaster={false} />
     </StoreProvider>,
   );
 

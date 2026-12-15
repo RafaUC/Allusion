@@ -36,6 +36,7 @@ export const DIALOG_KEYS = [
   'file-removal',
   'move-files-to-trash',
   'many-open-external',
+  'markdown-detail',
 ] as const;
 
 export type DialogKey = (typeof DIALOG_KEYS)[number];

@@ -12,6 +12,7 @@ import { observable, runInAction } from 'mobx';
 import { DIALOG_MAIN_OWNER, encodeDialogFrameName, type DialogKey } from 'common/dialogWindow';
 import { RendererMessenger } from '../../ipc/renderer';
 import type LayoutStore from '../stores/LayoutStore';
+import { applyLayerTokens } from '../layout/layers';
 import { getDockWindowManager } from './DockWindowManager';
 import { createStyleSync } from './styleBridge';
 
@@ -107,6 +108,7 @@ export class DialogWindowManager {
       const doc = child.document;
       doc.title = 'Allusion';
       doc.body.className = 'dock-dialog-doc';
+      applyLayerTokens(doc);
       // A reused frame keeps its document: drop the previous dialog host, but
       // keep the cloned styles, which are the expensive part of opening it.
       doc.body.replaceChildren();

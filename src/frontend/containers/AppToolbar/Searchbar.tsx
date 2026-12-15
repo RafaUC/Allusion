@@ -443,7 +443,7 @@ const QuickExtraPropertySearchOption = (props: QuickEPOption) => {
                 onBlur={handleBlur}
                 data-popover
                 data-open={showExtraSelector}
-                style={{ ...popoverStyle, zIndex: 1000 }}
+                style={popoverStyle}
               >
                 <ExtraPropertySelector onSelect={handleExtraPropertySelect} />
               </div>

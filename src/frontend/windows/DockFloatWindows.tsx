@@ -3,6 +3,7 @@ import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 
 import { DockFloatWindow, type DockPanelRenderProps } from 'widgets/dock';
+import { ContextMenuLayer } from 'widgets/menus';
 
 import { PANEL_CAPABILITIES, isPanelId, PANEL_METADATA } from '../containers/AppLayout/panelIds';
 import { DialogOwnerContext } from '../contexts/DialogOwnerContext';
@@ -10,6 +11,7 @@ import { PanelDocumentContext } from '../contexts/PanelDocumentContext';
 import { useStore } from '../contexts/StoreContext';
 import type { FloatDragCoordinator } from '../layout/floatDrag';
 import { copyFloatingRecord } from '../layout/floating';
+import Overlay from '../Overlay';
 import { getDockWindowManager } from './DockWindowManager';
 
 interface DockFloatWindowsProps {
@@ -61,40 +63,45 @@ export const DockFloatWindows = observer(({ renderPanel, coordinator }: DockFloa
     return createPortal(
       <PanelDocumentContext.Provider value={handle.document}>
         <DialogOwnerContext.Provider value={floatId}>
-          <DockFloatWindow
-            float={{
-              id: floatId,
-              panelIds: float.panelIds.slice(),
-              activePanelId: float.activePanelId,
-            }}
-            panelLabels={Object.fromEntries(
-              float.panelIds
-                .filter(isPanelId)
-                .map((panelId) => [panelId, PANEL_METADATA[panelId].title]),
-            )}
-            capabilities={{
-              canClose: (panelId) =>
-                isPanelId(panelId) ? PANEL_CAPABILITIES[panelId].canClose : false,
-            }}
-            renderPanel={renderPanel}
-            controller={{
-              activateTab: (panelId) => {
-                if (isPanelId(panelId)) {
-                  layoutStore.activateFloatingTab(floatId, panelId);
-                }
-              },
-              closeTab: (panelId) => {
-                if (isPanelId(panelId)) {
-                  layoutStore.closeFloatingTab(floatId, panelId);
-                }
-              },
-              closeFloat: () => layoutStore.removeFloatingPanel(floatId),
-            }}
-            onHeaderDragStart={(event) => coordinator.startHeaderDrag(floatId, event)}
-            onTabDragStart={(panelId, event) => coordinator.startTabDrag(floatId, panelId, event)}
-            onResizeDragStart={(edge, event) => coordinator.startResizeDrag(floatId, edge, event)}
-            isDropTarget={targetFloatId === floatId}
-          />
+          {/* The float owns its own context-menu host and overlay root, so a
+              menu/popover/tooltip opened inside it renders in its document. */}
+          <ContextMenuLayer>
+            <DockFloatWindow
+              float={{
+                id: floatId,
+                panelIds: float.panelIds.slice(),
+                activePanelId: float.activePanelId,
+              }}
+              panelLabels={Object.fromEntries(
+                float.panelIds
+                  .filter(isPanelId)
+                  .map((panelId) => [panelId, PANEL_METADATA[panelId].title]),
+              )}
+              capabilities={{
+                canClose: (panelId) =>
+                  isPanelId(panelId) ? PANEL_CAPABILITIES[panelId].canClose : false,
+              }}
+              renderPanel={renderPanel}
+              controller={{
+                activateTab: (panelId) => {
+                  if (isPanelId(panelId)) {
+                    layoutStore.activateFloatingTab(floatId, panelId);
+                  }
+                },
+                closeTab: (panelId) => {
+                  if (isPanelId(panelId)) {
+                    layoutStore.closeFloatingTab(floatId, panelId);
+                  }
+                },
+                closeFloat: () => layoutStore.removeFloatingPanel(floatId),
+              }}
+              onHeaderDragStart={(event) => coordinator.startHeaderDrag(floatId, event)}
+              onTabDragStart={(panelId, event) => coordinator.startTabDrag(floatId, panelId, event)}
+              onResizeDragStart={(edge, event) => coordinator.startResizeDrag(floatId, edge, event)}
+              isDropTarget={targetFloatId === floatId}
+            />
+          </ContextMenuLayer>
+          <Overlay document={handle.document} />
         </DialogOwnerContext.Provider>
       </PanelDocumentContext.Provider>,
       handle.root,
