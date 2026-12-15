@@ -61,8 +61,28 @@ describe('layout payload parsing', () => {
       displayId: 1,
     };
     const result = parsePersistedLayout(
-      layout({ floatingPanels: [valid, { id: 'float-2', panelIds: ['unknown'] }] }),
+      layout({
+        floatingPanels: [
+          valid,
+          { id: 'float-2', panelIds: ['unknown'] },
+          { ...valid, id: '', panelIds: ['locations'] },
+          { ...valid, id: 'float-3', panelIds: [] },
+        ],
+      }),
     );
+
+    expect(result.layout.floatingPanels).toEqual([valid]);
+  });
+
+  test('drops duplicate floating panel records by id', () => {
+    const valid = {
+      id: 'float-1',
+      panelIds: ['tags'],
+      activePanelId: 'tags',
+      bounds: { x: 0, y: 0, width: 320, height: 240 },
+    };
+    const duplicate = { ...valid, panelIds: ['inspector'], activePanelId: 'inspector' };
+    const result = parsePersistedLayout(layout({ floatingPanels: [valid, duplicate] }));
 
     expect(result.layout.floatingPanels).toEqual([valid]);
   });

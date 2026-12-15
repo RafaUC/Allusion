@@ -132,37 +132,71 @@ export class DockWindowManager {
     if (panelIds.length === 0) {
       return null;
     }
-    this.provisionalSeed += 1;
-    const floatId = `drag-${this.provisionalSeed}`;
-    const child = window.open(
-      '',
-      `${DOCK_FLOAT_FRAME_PREFIX}${floatId}`,
-      `popup=1,width=${bounds.width},height=${bounds.height}`,
-    );
+    let floatId: string;
+    do {
+      this.provisionalSeed += 1;
+      floatId = `drag-${this.provisionalSeed}`;
+    } while (this.isFloatIdTaken(floatId));
+    let child: Window | null = null;
+    try {
+      child = window.open(
+        '',
+        `${DOCK_FLOAT_FRAME_PREFIX}${floatId}`,
+        `popup=1,width=${bounds.width},height=${bounds.height}`,
+      );
+    } catch (error) {
+      console.warn('[DockWindowManager] Could not open a provisional float window', error);
+      return null;
+    }
     if (child === null) {
       return null;
     }
-    const doc = child.document;
-    doc.title = 'Allusion';
-    doc.body.className = 'dock-float-doc';
-    applyLayerTokens(doc);
-    const root = doc.createElement('div');
-    root.id = 'dock-float-root';
-    doc.body.appendChild(root);
-    this.attachDocument(floatId, doc);
-    this.provisional.set(floatId, {
-      floatId,
-      document: doc,
-      root,
-      panelIds: panelIds.slice(),
-      activePanelId,
-    });
-    this.notify();
-    // Provisional floats never take focus: the pointer capture must stay in
-    // the document that started the drag.
-    this.appliedBounds.set(floatId, { ...bounds });
-    RendererMessenger.dockFloatReady({ floatId, bounds, focus: false });
-    return floatId;
+    try {
+      const doc = child.document;
+      doc.title = 'Allusion';
+      doc.body.className = 'dock-float-doc';
+      applyLayerTokens(doc);
+      const root = doc.createElement('div');
+      root.id = 'dock-float-root';
+      doc.body.appendChild(root);
+      this.attachDocument(floatId, doc);
+      this.provisional.set(floatId, {
+        floatId,
+        document: doc,
+        root,
+        panelIds: panelIds.slice(),
+        activePanelId,
+      });
+      this.notify();
+      // Provisional floats never take focus: the pointer capture must stay in
+      // the document that started the drag.
+      this.appliedBounds.set(floatId, { ...bounds });
+      RendererMessenger.dockFloatReady({ floatId, bounds, focus: false });
+      return floatId;
+    } catch (error) {
+      console.warn(`[DockWindowManager] Could not initialise provisional float ${floatId}`, error);
+      if (this.disposers.has(floatId)) {
+        this.disposeHandle(floatId);
+      }
+      try {
+        child.close();
+      } catch {
+        // The browser may already have discarded the refused window.
+      }
+      return null;
+    }
+  }
+
+  /** True when a provisional drag id would collide with a live record or window. */
+  private isFloatIdTaken(floatId: string): boolean {
+    if (this.handles.has(floatId) || this.provisional.has(floatId)) {
+      return true;
+    }
+    // Pointer handlers call this outside a reaction: read the observable list
+    // inside an action so MobX does not warn about an untracked read.
+    return runInAction(() =>
+      this.layoutStore.floatingPanels.some((record) => record.id === floatId),
+    );
   }
 
   /** Moves a provisional float; bounds are DIP screen coordinates. */
@@ -260,6 +294,7 @@ export class DockWindowManager {
   private async openFloat(record: FloatingPanelState): Promise<void> {
     const floatId = record.id;
     this.opening.add(floatId);
+    let child: Window | null = null;
     try {
       const workAreas = await RendererMessenger.getDisplayWorkAreas();
       // The record may have changed or disappeared while displays resolved.
@@ -273,19 +308,14 @@ export class DockWindowManager {
         return;
       }
       const [sanitized] = sanitizeFloatingRecords([current], workAreas);
-      if (
-        sanitized.bounds.x !== current.bounds.x ||
-        sanitized.bounds.y !== current.bounds.y ||
-        sanitized.bounds.width !== current.bounds.width ||
-        sanitized.bounds.height !== current.bounds.height
-      ) {
+      if (!floatingBoundsEqual(sanitized.bounds, current.bounds)) {
         this.layoutStore.moveFloatingPanel(floatId, sanitized.bounds);
       }
       if (sanitized.displayId !== current.displayId) {
         this.layoutStore.setFloatingPanelDisplay(floatId, sanitized.displayId);
       }
 
-      const child = window.open(
+      child = window.open(
         '',
         `${DOCK_FLOAT_FRAME_PREFIX}${floatId}`,
         `popup=1,width=${sanitized.bounds.width},height=${sanitized.bounds.height}`,
@@ -293,7 +323,8 @@ export class DockWindowManager {
       if (child === null) {
         // Startup restore without a user gesture can be blocked; degrade to
         // docked panels instead of failing (details Appendix A.2 caveat 7).
-        this.degradeToDocked(current);
+        this.degradeToDocked(record);
+        child = null;
         return;
       }
 
@@ -311,6 +342,22 @@ export class DockWindowManager {
 
       this.appliedBounds.set(floatId, { ...sanitized.bounds });
       RendererMessenger.dockFloatReady({ floatId, bounds: sanitized.bounds });
+    } catch (error) {
+      console.warn(
+        `[DockWindowManager] Could not open the float window for ${floatId}; restoring the panels as docked.`,
+        error,
+      );
+      if (this.handles.has(floatId) || this.disposers.has(floatId)) {
+        this.disposeHandle(floatId);
+      }
+      if (child !== null) {
+        try {
+          child.close();
+        } catch {
+          // The child may already be gone; the docked fallback still applies.
+        }
+      }
+      this.degradeToDocked(record);
     } finally {
       this.opening.delete(floatId);
     }
@@ -321,10 +368,7 @@ export class DockWindowManager {
     console.warn(
       `[DockWindowManager] Could not open the float window for ${record.id}; restoring the panels as docked.`,
     );
-    this.layoutStore.removeFloatingPanel(record.id);
-    for (const panelId of record.panelIds) {
-      this.layoutStore.openPanel(panelId);
-    }
+    this.layoutStore.restoreFloatAsDocked(record.id);
   }
 
   private bindIpc(): void {
@@ -386,12 +430,14 @@ export class DockWindowManager {
   }
 }
 
-let manager: DockWindowManager | undefined;
+const managers = new WeakMap<LayoutStore, DockWindowManager>();
 
 /** Process-wide manager; the main window is the only caller. */
 export function getDockWindowManager(layoutStore: LayoutStore): DockWindowManager {
+  let manager = managers.get(layoutStore);
   if (manager === undefined) {
     manager = new DockWindowManager(layoutStore);
+    managers.set(layoutStore, manager);
   }
   return manager;
 }

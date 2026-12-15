@@ -10,12 +10,10 @@
  * tests run the policy with fabricated work areas.
  */
 import type { FloatingPanelState } from '../../api/layout';
-import type { FloatingPanelBounds } from '../../../widgets/dock/types';
 import {
   clampFloatingBounds,
   collapseFloatingBounds,
-  FLOAT_COLLAPSED_HEIGHT,
-  getFloatingBoundsAt,
+  floatingBoundsEqual,
   nearestWorkArea,
   type FloatArea,
 } from '../../../widgets/dock/geometry';
@@ -50,14 +48,13 @@ export function sanitizeFloatingRecords(
       ? collapseFloatingBounds(record.bounds, workAreas)
       : clampFloatingBounds(record.bounds, workAreas);
     const area = nearestWorkArea(bounds, workAreas);
-    const displayId = area ? workAreas.find((candidate) => candidate === area)?.id : undefined;
-    if (
-      displayId === record.displayId &&
-      bounds.x === record.bounds.x &&
-      bounds.y === record.bounds.y &&
-      bounds.width === record.bounds.width &&
-      bounds.height === record.bounds.height
-    ) {
+    // With no work areas known yet, keep the saved display hint instead of
+    // clearing it before the display set resolves.
+    const displayId =
+      area === undefined
+        ? record.displayId
+        : workAreas.find((candidate) => candidate === area)?.id ?? record.displayId;
+    if (displayId === record.displayId && floatingBoundsEqual(bounds, record.bounds)) {
       return record;
     }
     return { ...record, bounds, displayId };
@@ -107,23 +104,4 @@ export function findFloatAtScreenPoint(
     }
   }
   return null;
-}
-
-/** True when float bounds describe a collapsed header bar. */
-export function isCollapsedFloatBounds(bounds: FloatingPanelBounds): boolean {
-  return Math.round(bounds.height) <= FLOAT_COLLAPSED_HEIGHT;
-}
-
-/**
- * Initial bounds for a float opened at a desktop point, using the source
- * panel's current pixel size when the caller has one. Screen coordinates are
- * DIP, so this works on any display.
- */
-export function floatBoundsFromScreenPoint(
-  screenX: number,
-  screenY: number,
-  workAreas: readonly WorkArea[],
-  size?: { width: number; height: number },
-): FloatingPanelBounds {
-  return getFloatingBoundsAt(screenX, screenY, workAreas, size);
 }
