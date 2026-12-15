@@ -197,6 +197,8 @@ export const DOCK_FLOAT_GET_MAIN_BOUNDS = 'DOCK_FLOAT_GET_MAIN_BOUNDS';
 export const DOCK_FLOAT_GET_CURSOR = 'DOCK_FLOAT_GET_CURSOR';
 /** Renderer hides or reshows a provisional drag float without closing it. */
 export const DOCK_FLOAT_SET_VISIBLE = 'DOCK_FLOAT_SET_VISIBLE';
+/** Renderer asks to toggle DevTools of one float window (dev-mode button). */
+export const DOCK_FLOAT_TOGGLE_DEVTOOLS = 'DOCK_FLOAT_TOGGLE_DEVTOOLS';
 
 ////////////////// Dialog windows //////////////////
 /** Renderer asks for the opener content bounds and display work area. */

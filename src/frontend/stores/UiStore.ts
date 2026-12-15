@@ -97,6 +97,7 @@ export interface IHotkeyMap {
   // Other
   openPreviewWindow: string;
   openExternal: string;
+  toggleDevTools: string;
 }
 
 // https://blueprintjs.com/docs/#core/components/hotkeys.dialog
@@ -127,6 +128,7 @@ export const defaultHotkeyMap: IHotkeyMap = {
   refreshLocationsAndDetectFileChanges: 'l',
   openPreviewWindow: 'space',
   openExternal: 'mod + enter',
+  toggleDevTools: 'f12',
 };
 
 /**
@@ -1623,14 +1625,25 @@ class UiStore {
   }
 
   @action.bound processGlobalShortCuts(e: KeyboardEvent): void {
-    if ((e.target as HTMLElement | null)?.matches('input')) {
-      return;
-    }
     const combo = getKeyCombo(e);
     const matches = (c: string): boolean => {
       return comboMatches(combo, parseKeyCombo(c));
     };
     const { hotkeyMap } = this;
+    // DevTools toggle works in every app window (main and floats) and even
+    // while a text field is focused, so handle it before the input guard.
+    if (matches(hotkeyMap.toggleDevTools)) {
+      if (!e.repeat) {
+        // Main process resolves the active window so the shortcut toggles the
+        // DevTools of whichever window received the key press.
+        RendererMessenger.toggleDevTools();
+      }
+      e.preventDefault();
+      return;
+    }
+    if ((e.target as HTMLElement | null)?.matches('input')) {
+      return;
+    }
     let isMatch = true;
     // UI
     if (matches(hotkeyMap.toggleAllPanels)) {

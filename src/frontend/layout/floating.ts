@@ -13,6 +13,8 @@ import type { FloatingPanelState } from '../../api/layout';
 import type { FloatingPanelBounds } from '../../../widgets/dock/types';
 import {
   clampFloatingBounds,
+  collapseFloatingBounds,
+  FLOAT_COLLAPSED_HEIGHT,
   getFloatingBoundsAt,
   nearestWorkArea,
   type FloatArea,
@@ -43,8 +45,11 @@ export function sanitizeFloatingRecords(
   workAreas: readonly WorkArea[],
 ): FloatingPanelState[] {
   return records.map((record) => {
-    const bounds = clampFloatingBounds(record.bounds, workAreas);
-    const area = nearestWorkArea(record.bounds, workAreas);
+    const collapsed = !!record.collapsed;
+    const bounds = collapsed
+      ? collapseFloatingBounds(record.bounds, workAreas)
+      : clampFloatingBounds(record.bounds, workAreas);
+    const area = nearestWorkArea(bounds, workAreas);
     const displayId = area ? workAreas.find((candidate) => candidate === area)?.id : undefined;
     if (
       displayId === record.displayId &&
@@ -71,7 +76,42 @@ export function copyFloatingRecord(record: FloatingPanelState): FloatingPanelSta
     activePanelId: record.activePanelId,
     bounds: { ...record.bounds },
     displayId: record.displayId,
+    ...(record.collapsed !== undefined ? { collapsed: record.collapsed } : {}),
+    ...(record.expandedHeight !== undefined ? { expandedHeight: record.expandedHeight } : {}),
   };
+}
+
+/**
+ * Topmost float whose whole desktop rect contains the point, in DIP screen
+ * coordinates. Floats are ordered back-to-front, so the last match wins.
+ */
+export function findFloatAtScreenPoint(
+  records: readonly FloatingPanelState[],
+  screenX: number,
+  screenY: number,
+  excludeFloatId?: string | null,
+): string | null {
+  for (let index = records.length - 1; index >= 0; index -= 1) {
+    const float = records[index];
+    if (float.id === excludeFloatId) {
+      continue;
+    }
+    const bounds = float.bounds;
+    if (
+      screenX >= bounds.x &&
+      screenX <= bounds.x + bounds.width &&
+      screenY >= bounds.y &&
+      screenY <= bounds.y + bounds.height
+    ) {
+      return float.id;
+    }
+  }
+  return null;
+}
+
+/** True when float bounds describe a collapsed header bar. */
+export function isCollapsedFloatBounds(bounds: FloatingPanelBounds): boolean {
+  return Math.round(bounds.height) <= FLOAT_COLLAPSED_HEIGHT;
 }
 
 /**

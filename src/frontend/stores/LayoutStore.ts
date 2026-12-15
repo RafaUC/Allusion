@@ -18,7 +18,9 @@ import type {
 } from '../../api/layout';
 import {
   clampFloatingBounds,
+  collapseFloatingBounds,
   DEFAULT_FLOAT_SIZE,
+  expandFloatingBounds,
   MIN_SPLIT_RATIO,
   splitSpecForMode,
 } from '../../../widgets/dock/geometry';
@@ -508,15 +510,52 @@ export default class LayoutStore {
     if (!float) {
       return;
     }
-    this._replaceFloatingRecord(float, { ...float, bounds: clampFloatingBounds(bounds, []) });
+    this._replaceFloatingRecord(float, { ...float, bounds: this._clampFloatBounds(float, bounds) });
   }
 
   @action.bound resizeFloatingPanel(floatId: string, bounds: FloatingPanelState['bounds']): void {
     const float = this.floatingPanelList.find((record) => record.id === floatId);
+    // A collapsed float is a fixed-height bar; only an expand restores its body.
+    if (!float || float.collapsed) {
+      return;
+    }
+    this._replaceFloatingRecord(float, { ...float, bounds: this._clampFloatBounds(float, bounds) });
+  }
+
+  /**
+   * Collapses a float vertically into its horizontal header bar at the same
+   * position, remembering the expanded height. Expanding restores that height.
+   */
+  @action.bound setFloatingPanelCollapsed(floatId: string, collapsed: boolean): void {
+    const float = this.floatingPanelList.find((record) => record.id === floatId);
+    if (!float || !!float.collapsed === collapsed) {
+      return;
+    }
+    if (collapsed) {
+      this._replaceFloatingRecord(float, {
+        ...float,
+        collapsed: true,
+        expandedHeight: float.bounds.height,
+        bounds: collapseFloatingBounds(float.bounds, []),
+      });
+    } else {
+      const next: FloatingPanelState = {
+        ...float,
+        bounds: expandFloatingBounds(float.bounds, float.expandedHeight, []),
+      };
+      delete next.collapsed;
+      delete next.expandedHeight;
+      this._replaceFloatingRecord(float, next);
+    }
+    this._applyGraph('setFloatingPanelCollapsed', { floatId, collapsed });
+  }
+
+  @action.bound toggleFloatingPanelCollapsed(floatId: string): void {
+    const float = this.floatingPanelList.find((record) => record.id === floatId);
     if (!float) {
       return;
     }
-    this._replaceFloatingRecord(float, { ...float, bounds: clampFloatingBounds(bounds, []) });
+    this.setFloatingPanelCollapsed(floatId, !float.collapsed);
   }
 
   /**
@@ -538,11 +577,13 @@ export default class LayoutStore {
       return;
     }
     const remaining = source.panelIds.filter((id) => id !== panelId);
-    const targetTabs = target.panelIds.filter((id) => id !== panelId);
+    // Adding a tab to a collapsed bar reveals the panel it just received.
+    const expandedTarget = this._expandedFloat(target);
+    const targetTabs = expandedTarget.panelIds.filter((id) => id !== panelId);
     const insertAt = Math.max(0, Math.min(index ?? targetTabs.length, targetTabs.length));
     targetTabs.splice(insertAt, 0, panelId);
     this._replaceFloatingRecord(target, {
-      ...target,
+      ...expandedTarget,
       panelIds: targetTabs,
       activePanelId: panelId,
     });
@@ -581,11 +622,12 @@ export default class LayoutStore {
       return;
     }
     this.floatingPanelList.remove(source);
-    const targetTabs = target.panelIds.slice();
+    const expandedTarget = this._expandedFloat(target);
+    const targetTabs = expandedTarget.panelIds.slice();
     const insertAt = Math.max(0, Math.min(index ?? targetTabs.length, targetTabs.length));
     targetTabs.splice(insertAt, 0, ...movingTabs);
     this._replaceFloatingRecord(target, {
-      ...target,
+      ...expandedTarget,
       panelIds: targetTabs,
       activePanelId: movingTabs[0],
     });
@@ -594,6 +636,72 @@ export default class LayoutStore {
     }
     this._focusedPanelId = movingTabs[0];
     this._applyGraph('mergeFloatingPanels', { sourceFloatId, targetFloatId, index });
+  }
+
+  /**
+   * Adds one docked panel to a float's tabs (a tab dragged from the main
+   * window onto the float window). The panel leaves its old group; an emptied
+   * group is removed with the same proportional reallocation as a dock move.
+   */
+  @action.bound movePanelToFloat(panelId: PanelId, targetFloatId: string, index?: number): void {
+    if (panelId === BASE_PANEL_ID || !canPanelFloat(panelId)) {
+      return;
+    }
+    const target = this.floatingPanelList.find((record) => record.id === targetFloatId);
+    if (!target || target.panelIds.includes(panelId)) {
+      return;
+    }
+    this._detachPanel(panelId);
+    const expandedTarget = this._expandedFloat(target);
+    const tabs = expandedTarget.panelIds.slice();
+    const insertAt = Math.max(0, Math.min(index ?? tabs.length, tabs.length));
+    tabs.splice(insertAt, 0, panelId);
+    this._replaceFloatingRecord(target, {
+      ...expandedTarget,
+      panelIds: tabs,
+      activePanelId: panelId,
+    });
+    this._setPanelOpen(panelId, true);
+    this._focusedPanelId = panelId;
+    this._applyGraph('movePanelToFloat', { panelId, targetFloatId, index });
+  }
+
+  /**
+   * Turns a whole docked tab group into tabs of a float (the group was dragged
+   * from the main window onto the float window). Mirrors `mergeTabGroups`: the
+   * source group is removed with its share returned to a sibling.
+   */
+  @action.bound moveTabGroupToFloat(groupId: string, targetFloatId: string, index?: number): void {
+    const group = this._findTabGroupById(groupId);
+    const target = this.floatingPanelList.find((record) => record.id === targetFloatId);
+    if (!group || !target || group.tabs.includes(BASE_PANEL_ID)) {
+      return;
+    }
+    const movingTabs = group.tabs.filter(
+      (id) => id !== BASE_PANEL_ID && canPanelFloat(id) && !target.panelIds.includes(id),
+    );
+    if (movingTabs.length === 0) {
+      return;
+    }
+    this._removeNodeProportionally(group);
+    this._unregisterSubtree(group);
+    for (const id of movingTabs) {
+      this._removePanelFromFloating(id);
+    }
+    const expandedTarget = this._expandedFloat(target);
+    const tabs = expandedTarget.panelIds.slice();
+    const insertAt = Math.max(0, Math.min(index ?? tabs.length, tabs.length));
+    tabs.splice(insertAt, 0, ...movingTabs);
+    this._replaceFloatingRecord(target, {
+      ...expandedTarget,
+      panelIds: tabs,
+      activePanelId: movingTabs[0],
+    });
+    for (const id of movingTabs) {
+      this._setPanelOpen(id, true);
+    }
+    this._focusedPanelId = movingTabs[0];
+    this._applyGraph('moveTabGroupToFloat', { groupId, targetFloatId, index });
   }
 
   /**
@@ -753,7 +861,7 @@ export default class LayoutStore {
   /** Re-clamps every float into the current display work areas. */
   @action.bound clampFloatingPanels(workAreas: readonly FloatArea[]): void {
     this.floatingPanelList.forEach((float) => {
-      const bounds = clampFloatingBounds(float.bounds, workAreas);
+      const bounds = this._clampFloatBounds(float, float.bounds, workAreas);
       if (
         bounds.x !== float.bounds.x ||
         bounds.y !== float.bounds.y ||
@@ -771,6 +879,31 @@ export default class LayoutStore {
     if (index >= 0) {
       this.floatingPanelList[index] = next;
     }
+  }
+
+  /** Clamps float bounds, allowing the shorter horizontal-bar height when collapsed. */
+  private _clampFloatBounds(
+    float: Pick<FloatingPanelState, 'collapsed'>,
+    bounds: FloatingPanelState['bounds'],
+    workAreas: readonly FloatArea[] = [],
+  ): FloatingPanelState['bounds'] {
+    return float.collapsed
+      ? collapseFloatingBounds(bounds, workAreas)
+      : clampFloatingBounds(bounds, workAreas);
+  }
+
+  /** Restores the expanded body of a collapsed float record (used on tab drops). */
+  private _expandedFloat(float: FloatingPanelState): FloatingPanelState {
+    if (!float.collapsed) {
+      return float;
+    }
+    const next: FloatingPanelState = {
+      ...float,
+      bounds: expandFloatingBounds(float.bounds, float.expandedHeight, []),
+    };
+    delete next.collapsed;
+    delete next.expandedHeight;
+    return next;
   }
 
   /**
@@ -1296,8 +1429,10 @@ export default class LayoutStore {
         panelIds: float.panelIds.slice(),
         // Normalize persisted bounds (integers, minimum size) without any
         // display knowledge; work-area clamping happens when the window
-        // manager opens each float.
-        bounds: clampFloatingBounds(float.bounds, []),
+        // manager opens each float. A collapsed float keeps its bar height.
+        bounds: float.collapsed
+          ? collapseFloatingBounds(float.bounds, [])
+          : clampFloatingBounds(float.bounds, []),
       })),
     );
     this._focusedPanelId =
@@ -1670,10 +1805,12 @@ export default class LayoutStore {
       if (existing.panelIds.includes(panelId)) {
         this._replaceFloatingRecord(existing, { ...existing, activePanelId: panelId });
       } else {
-        const panelIds = existing.panelIds.slice();
+        // Reopening a panel into a collapsed float reveals it again.
+        const expanded = this._expandedFloat(existing);
+        const panelIds = expanded.panelIds.slice();
         const index = Math.max(0, Math.min(placement.index, panelIds.length));
         panelIds.splice(index, 0, panelId);
-        this._replaceFloatingRecord(existing, { ...existing, panelIds, activePanelId: panelId });
+        this._replaceFloatingRecord(existing, { ...expanded, panelIds, activePanelId: panelId });
       }
     } else {
       const bounds = clampFloatingBounds(
@@ -2006,7 +2143,7 @@ export default class LayoutStore {
           ...float,
           panelIds,
           activePanelId,
-          bounds: clampFloatingBounds(float.bounds, []),
+          bounds: this._clampFloatBounds(float, float.bounds),
         });
       }
     }

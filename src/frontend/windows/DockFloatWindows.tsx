@@ -1,6 +1,7 @@
 import { observer } from 'mobx-react-lite';
 import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { IS_DEV } from 'common/process';
 
 import { DockFloatWindow, type DockPanelRenderProps } from 'widgets/dock';
 import { ContextMenuLayer } from 'widgets/menus';
@@ -11,6 +12,7 @@ import { PanelDocumentContext } from '../contexts/PanelDocumentContext';
 import { useStore } from '../contexts/StoreContext';
 import type { FloatDragCoordinator } from '../layout/floatDrag';
 import { copyFloatingRecord } from '../layout/floating';
+import { RendererMessenger } from '../../ipc/renderer';
 import Overlay from '../Overlay';
 import { getDockWindowManager } from './DockWindowManager';
 
@@ -42,15 +44,22 @@ export const DockFloatWindows = observer(({ renderPanel, coordinator }: DockFloa
   // re-render when a panel is undocked. Plain copies keep the reconcile effect
   // and the portals out of the reactive store.
   const records = layoutStore.floatingPanels.map(copyFloatingRecord);
-  // Reconcile only when the set of float ids changes: bounds-only updates do
-  // not open or close windows, and a per-render sync would run on every drag
-  // preview update.
-  const recordIds = records.map((record) => record.id).join('\u0000');
+  // Reconcile when the float set or any window geometry changes: bounds updates
+  // from collapse/expand and display clamping must reach the OS window, while a
+  // per-render sync would run on every drag preview update.
+  const recordsKey = records
+    .map(
+      (record) =>
+        `${record.id}:${record.bounds.x},${record.bounds.y},${record.bounds.width},${
+          record.bounds.height
+        }:${record.collapsed ? 1 : 0}`,
+    )
+    .join('\u0000');
   const recordsRef = useRef(records);
   recordsRef.current = records;
   useEffect(() => {
     manager.sync(recordsRef.current);
-  }, [manager, recordIds]);
+  }, [manager, recordsKey]);
 
   const targetFloatId = coordinator.preview.targetFloatId;
 
@@ -71,6 +80,7 @@ export const DockFloatWindows = observer(({ renderPanel, coordinator }: DockFloa
                 id: floatId,
                 panelIds: float.panelIds.slice(),
                 activePanelId: float.activePanelId,
+                collapsed: !!float.collapsed,
               }}
               panelLabels={Object.fromEntries(
                 float.panelIds
@@ -94,11 +104,14 @@ export const DockFloatWindows = observer(({ renderPanel, coordinator }: DockFloa
                   }
                 },
                 closeFloat: () => layoutStore.removeFloatingPanel(floatId),
+                toggleCollapsed: () => layoutStore.toggleFloatingPanelCollapsed(floatId),
               }}
               onHeaderDragStart={(event) => coordinator.startHeaderDrag(floatId, event)}
               onTabDragStart={(panelId, event) => coordinator.startTabDrag(floatId, panelId, event)}
               onResizeDragStart={(edge, event) => coordinator.startResizeDrag(floatId, edge, event)}
               isDropTarget={targetFloatId === floatId}
+              showDevTools={IS_DEV}
+              onToggleDevTools={() => RendererMessenger.dockFloatToggleDevTools({ floatId })}
             />
           </ContextMenuLayer>
           <Overlay document={handle.document} />

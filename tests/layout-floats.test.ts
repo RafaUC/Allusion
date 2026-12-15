@@ -1,7 +1,11 @@
 import { BASE_PANEL_ID, type PanelId } from '../src/frontend/containers/AppLayout/panelIds';
 import type { FloatingPanelState } from '../src/api/layout';
 import type { DockNode } from '../src/frontend/containers/AppLayout/types';
-import { workAreaFromDisplay, sanitizeFloatingRecords } from '../src/frontend/layout/floating';
+import {
+  findFloatAtScreenPoint,
+  sanitizeFloatingRecords,
+  workAreaFromDisplay,
+} from '../src/frontend/layout/floating';
 import LayoutStore from '../src/frontend/stores/LayoutStore';
 import type RootStore from '../src/frontend/stores/RootStore';
 
@@ -395,6 +399,133 @@ describe('LayoutStore float restore on close/open', () => {
     expect(store.floatingPanels).toHaveLength(1);
     expect(store.floatingPanels[0].id).toBe(floatId);
     expect(store.floatingPanels[0].bounds).toEqual(UNDOCK_BOUNDS);
+  });
+});
+
+describe('LayoutStore float collapse and cross-window drops', () => {
+  it('collapses vertically into a horizontal bar and restores the expanded height', () => {
+    const store = createStore();
+    store.openPanel('inspector');
+    store.undockPanel('inspector', UNDOCK_BOUNDS);
+    const floatId = store.floatingPanels[0].id;
+
+    store.setFloatingPanelCollapsed(floatId, true);
+    expect(store.floatingPanels[0].collapsed).toBe(true);
+    expect(store.floatingPanels[0].expandedHeight).toBe(UNDOCK_BOUNDS.height);
+    expect(store.floatingPanels[0].bounds).toEqual({
+      x: UNDOCK_BOUNDS.x,
+      y: UNDOCK_BOUNDS.y,
+      width: UNDOCK_BOUNDS.width,
+      height: 24,
+    });
+
+    // Moving a collapsed bar keeps its collapsed height.
+    store.moveFloatingPanel(floatId, { ...UNDOCK_BOUNDS, x: 700, y: 100, height: 24 });
+    expect(store.floatingPanels[0].bounds.height).toBe(24);
+
+    store.toggleFloatingPanelCollapsed(floatId);
+    expect(store.floatingPanels[0].collapsed).toBeUndefined();
+    expect(store.floatingPanels[0].expandedHeight).toBeUndefined();
+    expect(store.floatingPanels[0].bounds).toEqual({
+      x: 700,
+      y: 100,
+      width: UNDOCK_BOUNDS.width,
+      height: UNDOCK_BOUNDS.height,
+    });
+  });
+
+  it('round-trips the collapsed state through persistence', () => {
+    const store = createStore();
+    store.openPanel('inspector');
+    store.undockPanel('inspector', UNDOCK_BOUNDS);
+    store.setFloatingPanelCollapsed(store.floatingPanels[0].id, true);
+
+    const reloaded = createStore();
+    reloaded.setLayout(store.getPersistentPreferences().layoutSnapshots.normal);
+    expect(reloaded.floatingPanels[0].collapsed).toBe(true);
+    expect(reloaded.floatingPanels[0].expandedHeight).toBe(UNDOCK_BOUNDS.height);
+    expect(reloaded.floatingPanels[0].bounds.height).toBe(24);
+  });
+
+  it('adds a docked panel dragged from the main window to a float and expands it', () => {
+    const store = createStore();
+    store.openPanel('inspector');
+    store.openPanel('file-info');
+    store.dockPanel('file-info', 'inspector', 'tab');
+    store.undockPanel('inspector', UNDOCK_BOUNDS);
+    const floatId = floatOf(store, 'inspector').id;
+    store.setFloatingPanelCollapsed(floatId, true);
+
+    store.movePanelToFloat('file-info', floatId);
+
+    const float = store.floatingPanels[0];
+    expect(float.panelIds).toEqual(['inspector', 'file-info']);
+    expect(float.activePanelId).toBe('file-info');
+    expect(float.collapsed).toBeUndefined();
+    expect(float.bounds.height).toBe(UNDOCK_BOUNDS.height);
+    expect(store.focusedPanelId).toBe('file-info');
+    expect(groupIdOf(store, 'file-info')).toBe('');
+  });
+
+  it('adds a docked tab group dragged from the main window to a float', () => {
+    const store = createStore();
+    for (const panelId of ['inspector', 'file-info', 'locations', 'tags'] as const) {
+      store.openPanel(panelId);
+    }
+    store.dockPanel('file-info', 'inspector', 'tab');
+    store.dockPanel('tags', 'locations', 'tab');
+    store.undockTabGroup(groupIdOf(store, 'locations'), UNDOCK_BOUNDS);
+    const floatId = floatOf(store, 'locations').id;
+
+    store.moveTabGroupToFloat(groupIdOf(store, 'inspector'), floatId);
+
+    const float = store.floatingPanels[0];
+    expect(float.panelIds).toEqual(['locations', 'tags', 'inspector', 'file-info']);
+    expect(float.activePanelId).toBe('inspector');
+    expect(store.isPanelOpen('inspector')).toBe(true);
+    expect(store.isPanelOpen('file-info')).toBe(true);
+    expect(groupIdOf(store, 'inspector')).toBe('');
+  });
+});
+
+describe('floating hit testing and record sanitization', () => {
+  it('finds the topmost float whose whole rect contains the desktop point', () => {
+    const records: FloatingPanelState[] = [
+      {
+        id: 'back',
+        panelIds: ['inspector'],
+        activePanelId: 'inspector',
+        bounds: { x: 100, y: 100, width: 300, height: 200 },
+      },
+      {
+        id: 'front',
+        panelIds: ['locations'],
+        activePanelId: 'locations',
+        bounds: { x: 250, y: 150, width: 300, height: 200 },
+      },
+    ];
+    // Body of the front float (not only its header) counts as target.
+    expect(findFloatAtScreenPoint(records, 350, 300)).toBe('front');
+    // Overlap resolves to the topmost (last) float.
+    expect(findFloatAtScreenPoint(records, 300, 200)).toBe('front');
+    // Excluding the dragged float falls back to the one underneath.
+    expect(findFloatAtScreenPoint(records, 300, 200, 'front')).toBe('back');
+    expect(findFloatAtScreenPoint(records, 50, 50)).toBeNull();
+  });
+
+  it('clamps a collapsed float into the work areas while keeping its bar height', () => {
+    const record: FloatingPanelState = {
+      id: 'float-1',
+      panelIds: ['inspector'],
+      activePanelId: 'inspector',
+      bounds: { x: 5000, y: 1075, width: 360, height: 24 },
+      collapsed: true,
+      expandedHeight: 480,
+    };
+    const sanitized = sanitizeFloatingRecords([record], WORK_AREAS);
+    expect(sanitized[0].bounds).toEqual({ x: 3480, y: 1056, width: 360, height: 24 });
+    expect(sanitized[0].collapsed).toBe(true);
+    expect(sanitized[0].expandedHeight).toBe(480);
   });
 });
 

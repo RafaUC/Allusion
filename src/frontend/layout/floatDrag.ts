@@ -34,8 +34,10 @@ import type { DockAnchorBridge, DockProvisionalDragBridge } from '../../../widge
 import type { DockDragSubject } from '../../../widgets/dock/dropActions';
 import {
   clampFloatingBounds,
+  FLOAT_COLLAPSED_HEIGHT,
   floatingBoundsEqual,
   getFloatingBoundsAt,
+  MIN_FLOAT_HEIGHT,
   resizeFloatingBounds,
   translateFloatingBounds,
   type FloatArea,
@@ -44,7 +46,7 @@ import {
 import type { FloatingPanelBounds } from '../../../widgets/dock/types';
 import { RendererMessenger } from '../../ipc/renderer';
 import type LayoutStore from '../stores/LayoutStore';
-import { copyFloatingRecord } from './floating';
+import { copyFloatingRecord, findFloatAtScreenPoint } from './floating';
 import {
   BASE_PANEL_ID,
   canPanelFloat,
@@ -55,8 +57,6 @@ import {
 import { DOCK_PANEL_CAPABILITIES } from '../containers/AppLayout/DockController';
 import { getDockWindowManager } from '../windows/DockWindowManager';
 
-/** Height of a float header used as the float-to-float drop target. */
-const FLOAT_HEADER_HIT_PX = 40;
 /** Opacity of a dragged float while the dock preview is under the cursor. */
 const DRAG_DIM_OPACITY = 0.45;
 /** No DOM pointermove for this long means the document stopped reporting. */
@@ -89,6 +89,8 @@ interface DragSession {
   floatId: string;
   panelId?: string;
   edge?: FloatingResizeEdge;
+  /** Collapsed floats stay a horizontal bar while dragged. */
+  collapsed: boolean;
   element: HTMLElement;
   document: Document;
   pointerId: number;
@@ -176,6 +178,11 @@ class FloatDragCoordinatorImpl implements FloatDragCoordinator {
     commitProvisionalFloat: (floatId, subject, screenX, screenY) =>
       this.commitProvisionalFloat(floatId, subject, screenX, screenY),
     cancelProvisionalFloat: (floatId) => this.cancelProvisionalFloat(floatId),
+    resolveProvisionalFloatTarget: (screenX, screenY) =>
+      this.resolveProvisionalFloatTarget(screenX, screenY),
+    clearProvisionalFloatTarget: () => this.clearProvisionalFloatTarget(),
+    commitProvisionalFloatOnFloat: (subject, targetFloatId) =>
+      this.commitProvisionalFloatOnFloat(subject, targetFloatId),
   };
 
   private readonly candidates = new Map<string, AnchorCandidate>();
@@ -185,6 +192,8 @@ class FloatDragCoordinatorImpl implements FloatDragCoordinator {
   private floats: FloatingPanelState[] = [];
   /** Hidden provisional window kept for reuse by the next dock-origin drag. */
   private provisionalPoolId: string | null = null;
+  /** Float highlighted as the drop target of a dock-origin drag. */
+  private provisionalTargetFloatId: string | null = null;
   private session: DragSession | null = null;
   private mainBounds: MainBounds | null = null;
   private workAreas: FloatArea[] = [];
@@ -259,6 +268,10 @@ class FloatDragCoordinatorImpl implements FloatDragCoordinator {
     if (!float) {
       return;
     }
+    // A collapsed float is a header bar; it can be moved or merged, not resized.
+    if (kind === 'resize' && float.collapsed) {
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
 
@@ -275,6 +288,7 @@ class FloatDragCoordinatorImpl implements FloatDragCoordinator {
       floatId,
       panelId,
       edge,
+      collapsed: !!float.collapsed,
       element,
       document: element.ownerDocument,
       pointerId: event.pointerId,
@@ -366,6 +380,7 @@ class FloatDragCoordinatorImpl implements FloatDragCoordinator {
       return;
     }
 
+    const minHeight = session.collapsed ? FLOAT_COLLAPSED_HEIGHT : MIN_FLOAT_HEIGHT;
     if (session.kind === 'resize' && session.edge) {
       const resized = resizeFloatingBounds(
         session.startBounds,
@@ -373,7 +388,7 @@ class FloatDragCoordinatorImpl implements FloatDragCoordinator {
         screenX - session.startScreenX,
         screenY - session.startScreenY,
       );
-      session.bounds = clampFloatingBounds(resized, this.workAreas);
+      session.bounds = clampFloatingBounds(resized, this.workAreas, minHeight);
       this.sendBounds(session.floatId, session.bounds);
       return;
     }
@@ -384,7 +399,7 @@ class FloatDragCoordinatorImpl implements FloatDragCoordinator {
         screenX - session.startScreenX,
         screenY - session.startScreenY,
       );
-      session.bounds = clampFloatingBounds(translated, this.workAreas);
+      session.bounds = clampFloatingBounds(translated, this.workAreas, minHeight);
       this.sendBounds(session.floatId, session.bounds);
     }
 
@@ -392,7 +407,7 @@ class FloatDragCoordinatorImpl implements FloatDragCoordinator {
     let anchor: AnchorHit | null = null;
     let targetFloatId: string | null = null;
 
-    targetFloatId = this.hitFloatHeader(screenX, screenY, session.floatId);
+    targetFloatId = this.hitFloat(screenX, screenY, session.floatId);
     if (targetFloatId === null && overMain) {
       const client = this.toClient(screenX, screenY);
       anchor = this.resolveAnchor(client.x, client.y, session.panelId ?? this.activePanel(session));
@@ -472,6 +487,22 @@ class FloatDragCoordinatorImpl implements FloatDragCoordinator {
       this.preview.targetFloatId = null;
     });
     this.publishHoveredAnchor(null);
+
+    // Re-resolve the target at the release point: the last pointermove may
+    // predate the actual drop, and a float target must match the rect the
+    // window really occupies when the button is released.
+    if (committed && event !== null && session.moved && session.kind !== 'resize') {
+      targetFloatId = this.hitFloat(event.screenX, event.screenY, session.floatId);
+      anchor = null;
+      if (targetFloatId === null && !this.isOutsideMainWindow(event.screenX, event.screenY)) {
+        const client = this.toClient(event.screenX, event.screenY);
+        anchor = this.resolveAnchor(
+          client.x,
+          client.y,
+          session.panelId ?? this.activePanel(session),
+        );
+      }
+    }
 
     if (!committed || !session.moved) {
       // Escape/cancel: a moved/resized window returns to its start bounds; the
@@ -687,6 +718,52 @@ class FloatDragCoordinatorImpl implements FloatDragCoordinator {
     this.provisionalPoolId = floatId;
   }
 
+  private resolveProvisionalFloatTarget(screenX: number, screenY: number): string | null {
+    const target = findFloatAtScreenPoint(this.floats, screenX, screenY);
+    if (target !== this.provisionalTargetFloatId) {
+      this.provisionalTargetFloatId = target;
+      // A float-origin session owns the preview target while it runs; only a
+      // dock-origin drag (no session) mirrors its target here.
+      if (this.session === null) {
+        runInAction(() => {
+          this.preview.targetFloatId = target;
+        });
+      }
+    }
+    return target;
+  }
+
+  private clearProvisionalFloatTarget(): void {
+    if (this.provisionalTargetFloatId === null) {
+      return;
+    }
+    this.provisionalTargetFloatId = null;
+    if (this.session === null) {
+      runInAction(() => {
+        this.preview.targetFloatId = null;
+      });
+    }
+  }
+
+  /**
+   * Adds a dock tab/group that was dragged over an existing float to that
+   * float's tabs. The source panels stay docked until this runs, so cancelling
+   * the gesture never touches the layout.
+   */
+  private commitProvisionalFloatOnFloat(subject: DockDragSubject, targetFloatId: string): void {
+    this.clearProvisionalFloatTarget();
+    if (!this.findFloat(targetFloatId)) {
+      return;
+    }
+    if (subject.kind === 'group') {
+      this.layoutStore.moveTabGroupToFloat(subject.groupId, targetFloatId);
+      return;
+    }
+    if (isPanelId(subject.panelId) && canPanelFloat(subject.panelId)) {
+      this.layoutStore.movePanelToFloat(subject.panelId, targetFloatId);
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // Geometry helpers
   // ---------------------------------------------------------------------------
@@ -742,24 +819,13 @@ class FloatDragCoordinatorImpl implements FloatDragCoordinator {
     return { x: (screenX - bounds.x) / bounds.zoom, y: (screenY - bounds.y) / bounds.zoom };
   }
 
-  private hitFloatHeader(screenX: number, screenY: number, excludeFloatId: string): string | null {
-    const floats = this.floats;
-    for (let index = floats.length - 1; index >= 0; index -= 1) {
-      const float = floats[index];
-      if (float.id === excludeFloatId) {
-        continue;
-      }
-      const bounds = float.bounds;
-      if (
-        screenX >= bounds.x &&
-        screenX <= bounds.x + bounds.width &&
-        screenY >= bounds.y &&
-        screenY <= bounds.y + FLOAT_HEADER_HIT_PX
-      ) {
-        return float.id;
-      }
-    }
-    return null;
+  /**
+   * Whole-window float target, in DIP screen coordinates. Using the full rect
+   * (not just the header) matches the window the user actually sees and lets a
+   * tab/group drop anywhere over it.
+   */
+  private hitFloat(screenX: number, screenY: number, excludeFloatId: string): string | null {
+    return findFloatAtScreenPoint(this.floats, screenX, screenY, excludeFloatId);
   }
 
   private findFloat(floatId: string): FloatingPanelState | undefined {

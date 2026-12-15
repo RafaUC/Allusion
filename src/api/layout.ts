@@ -54,6 +54,10 @@ export type FloatingPanelState = {
   bounds: FloatingPanelBounds;
   /** Electron display id hint for restore; bounds are authoritative and clamped when the display set changes. */
   displayId?: number;
+  /** Whether the float is collapsed vertically into its horizontal header bar. */
+  collapsed?: boolean;
+  /** Height restored when a collapsed float expands again. */
+  expandedHeight?: number;
 };
 
 /** Persisted layout graph and per-panel presence state. */
