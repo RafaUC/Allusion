@@ -684,7 +684,7 @@
   position: fixed;
   inset: 0;
   pointer-events: none;
-  z-index: 1000;
+  z-index: var(--layer-drag-preview, 1000);
 }
 
 .dock-drop-preview {
@@ -947,6 +947,7 @@
 .dock-float-window {
   // `.dock-tab-group` owns the panel surface and its positioned frame; the float
   // only overrides what a top-level window needs.
+  z-index: var(--layer-float-content, 1100);
   // Another dragged float is over this header: the merge target hint.
   &--drop-target {
     outline: 2px solid var(--accent-color);

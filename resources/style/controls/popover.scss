@@ -124,7 +124,11 @@ dialog[role='alertdialog'] {
 // DIALOG UNTIL HERE
 
 [data-popover] {
-  z-index: 10;
+  z-index: var(--layer-popover, 2000);
+
+  &[data-contextmenu] {
+    z-index: var(--layer-context-menu, 2010);
+  }
 
   color: var(--text-color);
   background: var(--background-color-alt);
@@ -145,6 +149,7 @@ dialog[role='alertdialog'] {
 }
 
 [role='tooltip'] {
+  z-index: var(--layer-tooltip, 2020);
   display: inline-flex;
   padding: 0.25rem 0.5rem;
   margin: 0;

@@ -1,6 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import ReactDOM from 'react-dom';
+import { ContextMenuLayer } from 'widgets/menus';
 import Overlay from '../Overlay';
+import { PanelDocumentContext } from '../contexts/PanelDocumentContext';
+import { applyLayerTokens } from '../layout/layers';
 
 const PLATFORM = process.platform;
 type PopupWindowProps = {
@@ -29,6 +32,7 @@ const PopupWindow: React.FC<PopupWindowProps> = (props) => {
 
     // Copy style sheets from main window
     copyStyles(document, externalWindow.document);
+    applyLayerTokens(externalWindow.document);
     containerEl.setAttribute('data-os', PLATFORM);
 
     // Hacky func for re-applying CSS to settings when changing that of the main window
@@ -55,10 +59,11 @@ const PopupWindow: React.FC<PopupWindowProps> = (props) => {
 
   if (win) {
     return ReactDOM.createPortal(
-      <>
-        {props.children}
+      <PanelDocumentContext.Provider value={win.document}>
+        {/* A detail popup owns its own context-menu host and overlay root. */}
+        <ContextMenuLayer>{props.children}</ContextMenuLayer>
         <Overlay document={win.document} />
-      </>,
+      </PanelDocumentContext.Provider>,
       containerEl,
     );
   }

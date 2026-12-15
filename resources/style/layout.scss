@@ -109,4 +109,35 @@ body {
   position: absolute;
   right: 1rem;
   bottom: 0rem;
+  z-index: var(--layer-toast, 4000);
+  pointer-events: none;
+
+  > * {
+    pointer-events: auto;
+  }
+}
+
+// Per-window overlay roots ---------------------------------------------------
+// `Overlay` renders one fixed, click-through layer per token in the owning
+// document; only its floating content receives pointer events.
+.overlay-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+.overlay-layer > * {
+  pointer-events: auto;
+}
+
+.overlay-layer--toast > #toast-container {
+  pointer-events: none;
+}
+
+// The theme class on an overlay root only supplies CSS variables; `.dark` /
+// `.light` also paint an opaque page background, which must not cover the
+// owning window behind the click-through layer roots.
+.overlay-layer.dark,
+.overlay-layer.light {
+  background: transparent;
 }
