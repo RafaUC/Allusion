@@ -16,6 +16,7 @@ import { clamp } from 'common/core';
 import { Split } from 'widgets/split';
 import Inspector from '../Inspector';
 import { getContentWidth } from './geometry';
+import { subscribeWindowKeyDown } from '../../windows/documentBridge';
 
 interface LayoutProps {
   contentRect: ContentRect;
@@ -124,8 +125,7 @@ const Layout = ({ contentRect, dockMode = false }: LayoutProps) => {
 
     const throttledKeyDown = throttle(onKeyDown, 50);
 
-    window.addEventListener('keydown', throttledKeyDown);
-    return () => window.removeEventListener('keydown', throttledKeyDown);
+    return subscribeWindowKeyDown(throttledKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fileStore, handleFileSelect]);
 

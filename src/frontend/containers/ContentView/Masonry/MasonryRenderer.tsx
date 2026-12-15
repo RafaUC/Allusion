@@ -9,6 +9,7 @@ import { MasonryType } from 'wasm/packages/masonry';
 import { GalleryProps, getThumbnailSize, isTextFieldEvent } from '../utils';
 import { MasonryWorkerAdapter } from './MasonryWorkerAdapter';
 import VirtualizedRenderer from './VirtualizedRenderer';
+import { subscribeWindowKeyDown } from '../../../windows/documentBridge';
 
 type SupportedViewMethod =
   | ViewMethod.MasonryVertical
@@ -145,8 +146,7 @@ const MasonryRenderer = observer(({ contentRect, select, lastSelectionIndex }: G
     });
 
     const throttledKeyDown = throttle(onKeyDown, 50);
-    window.addEventListener('keydown', throttledKeyDown);
-    return () => window.removeEventListener('keydown', throttledKeyDown);
+    return subscribeWindowKeyDown(throttledKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

@@ -8,6 +8,7 @@ import { useStore } from '../../contexts/StoreContext';
 import { ContentFilters } from './ContentFilters';
 import { SortCommand, ViewCommand } from './Menus';
 import { FileSelectionCommand, RemoveFilesPopover, SlideModeCommand } from './PrimaryCommands';
+import { subscribeWindowKeyDown } from '../../windows/documentBridge';
 import Searchbar from './Searchbar';
 import SecondaryCommands from './SecondaryCommands';
 import { ToolbarItem } from './ToolbarItem';
@@ -64,8 +65,7 @@ const AppToolbar = observer(() => {
         resetDrag();
       }
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return subscribeWindowKeyDown(handleKeyDown);
   }, [isEditing, resetDrag]);
 
   const handleDragStartItem = useCallback((id: ToolbarOrderItemId) => {

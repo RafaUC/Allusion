@@ -19,6 +19,7 @@ import type LayoutStore from '../stores/LayoutStore';
 import { applyLayerTokens } from '../layout/layers';
 import { copyFloatingRecord, sanitizeFloatingRecords } from '../layout/floating';
 import type { FloatingPanelBounds } from '../../../widgets/dock/types';
+import { registerFloatDocument } from './documentBridge';
 import { createStyleSync } from './styleBridge';
 
 /** Everything the portal needs to render into one float document. */
@@ -131,7 +132,7 @@ export class DockWindowManager {
     const root = doc.createElement('div');
     root.id = 'dock-float-root';
     doc.body.appendChild(root);
-    this.disposers.set(floatId, createStyleSync(window.document, doc));
+    this.attachDocument(floatId, doc);
     this.provisional.set(floatId, {
       floatId,
       document: doc,
@@ -282,7 +283,7 @@ export class DockWindowManager {
       const root = doc.createElement('div');
       root.id = 'dock-float-root';
       doc.body.appendChild(root);
-      this.disposers.set(floatId, createStyleSync(window.document, doc));
+      this.attachDocument(floatId, doc);
       this.handles.set(floatId, { floatId, document: doc, root });
       // Plain map: bump the version so the portal observer mounts the chrome.
       this.notify();
@@ -327,6 +328,16 @@ export class DockWindowManager {
     // `setBounds` during a drag and commits the final bounds once on release.
     // Writing the store from every intermediate `moved` event would re-render
     // the layout per frame and fight the drag geometry.
+  }
+
+  /** Bridges styles/theme and cross-window events for a newly opened float. */
+  private attachDocument(floatId: string, doc: Document): void {
+    const disposeStyle = createStyleSync(window.document, doc);
+    const disposeBridge = registerFloatDocument(doc);
+    this.disposers.set(floatId, () => {
+      disposeStyle();
+      disposeBridge();
+    });
   }
 
   private disposeHandle(floatId: string): void {

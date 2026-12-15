@@ -28,6 +28,7 @@ import {
 import { SearchGroupDTO } from 'src/api/file-search';
 import { Cursor, SearchConjunction } from 'src/api/data-storage-search';
 import { FileDTO } from 'src/api/file';
+import { findElementInActiveDocuments } from '../windows/documentBridge';
 
 export const enum ViewMethod {
   List,
@@ -1663,7 +1664,11 @@ class UiStore {
       this.openExternal();
       // Search
     } else if (matches(hotkeyMap.search)) {
-      (document.querySelector('.searchbar input') as HTMLElement).focus();
+      const searchInput = findElementInActiveDocuments<HTMLElement>('.searchbar input');
+      if (searchInput) {
+        searchInput.ownerDocument.defaultView?.focus();
+        searchInput.focus();
+      }
     } else if (matches(hotkeyMap.advancedSearch)) {
       this.toggleAdvancedSearch();
       // View

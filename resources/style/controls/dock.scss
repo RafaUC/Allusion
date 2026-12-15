@@ -228,6 +228,16 @@
     }
   }
 
+  // Trailing grab area after the last tab. Only visible once the strip is
+  // scrolled to the end, where it gives the group drag handle some empty space
+  // even when the tabs fill the whole viewport.
+  .dock-tabs__grace {
+    flex: 0 0 auto;
+    width: 0.75rem;
+    min-width: 0.75rem;
+    height: 100%;
+  }
+
   // Narrow overflow buttons replace the horizontal scrollbar.
   .dock-tabs__scroll {
     display: inline-flex;
@@ -948,14 +958,17 @@
   // `.dock-tab-group` owns the panel surface and its positioned frame; the float
   // only overrides what a top-level window needs.
   z-index: var(--layer-float-content, 1100);
-  // Another dragged float is over this header: the merge target hint.
-  &--drop-target {
-    outline: 2px solid var(--accent-color);
-    outline-offset: -2px;
-  }
 
-  &:focus-within {
-    outline-color: var(--accent-color);
+  // Another dragged float is over this header: the merge target hint. Paint it
+  // as an overlay so the border wraps the whole window above the header strip
+  // and resize grips instead of being hidden behind their backgrounds.
+  &--drop-target::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+    border: 2px solid var(--accent-color);
+    pointer-events: none;
   }
 }
 

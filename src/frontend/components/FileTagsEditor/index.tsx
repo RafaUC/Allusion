@@ -94,7 +94,18 @@ export const FileTagsEditor = observer((props: FileTagsEditorProps) => {
   // Autofocus
   useAutorun(() => {
     if (uiStore.focusTagEditor) {
-      requestAnimationFrame(() => requestAnimationFrame(() => inputRef.current?.focus()));
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          const input = inputRef.current;
+          if (!input) {
+            return;
+          }
+          // When the editor lives in a float, focusing its input alone does
+          // not necessarily raise that child window over another window.
+          input.ownerDocument.defaultView?.focus();
+          input.focus();
+        }),
+      );
       uiStore.setFocusTagEditor(false);
     }
   });
