@@ -15,7 +15,17 @@ import {
   DOCK_FLOAT_SET_BOUNDS,
   DOCK_FLOAT_SET_OPACITY,
   DOCK_FLOAT_SET_VISIBLE,
+  DIALOG_WINDOW_CLOSE,
+  DIALOG_WINDOW_CLOSED,
+  DIALOG_WINDOW_GET_OWNER_LAYOUT,
+  DIALOG_WINDOW_READY,
+  DIALOG_WINDOW_RESIZE,
   DRAG_EXPORT,
+  DialogWindowClosedMessage,
+  DialogWindowIdMessage,
+  DialogWindowOwnerLayoutMessage,
+  DialogWindowOwnerMessage,
+  DialogWindowSizeMessage,
   DisplayWorkAreaMessage,
   DockFloatBoundsMessage,
   DockFloatCursorMessage,
@@ -268,4 +278,25 @@ export class RendererMessenger {
   /** Shows or hides a provisional drag float in place. */
   static dockFloatSetVisible = (msg: DockFloatVisibilityMessage) =>
     ipcRenderer.send(DOCK_FLOAT_SET_VISIBLE, msg);
+
+  /** Opener content bounds, display work area and dialog zoom. */
+  static getDialogWindowOwnerLayout = (
+    msg: DialogWindowOwnerMessage,
+  ): Promise<DialogWindowOwnerLayoutMessage> =>
+    ipcRenderer.invoke(DIALOG_WINDOW_GET_OWNER_LAYOUT, msg);
+
+  /** Announces a measured dialog; the main process sizes and shows its window. */
+  static dialogWindowReady = (msg: DialogWindowSizeMessage) =>
+    ipcRenderer.send(DIALOG_WINDOW_READY, msg);
+
+  /** Applies a new measured dialog content size. */
+  static dialogWindowResize = (msg: DialogWindowSizeMessage) =>
+    ipcRenderer.send(DIALOG_WINDOW_RESIZE, msg);
+
+  /** Asks the main process to close a dialog window. */
+  static dialogWindowClose = (msg: DialogWindowIdMessage) =>
+    ipcRenderer.send(DIALOG_WINDOW_CLOSE, msg);
+
+  static onDialogWindowClosed = (cb: (msg: DialogWindowClosedMessage) => void) =>
+    ipcRenderer.on(DIALOG_WINDOW_CLOSED, (_, msg: DialogWindowClosedMessage) => cb(msg));
 }

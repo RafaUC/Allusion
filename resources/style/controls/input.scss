@@ -51,7 +51,7 @@
 
   &.multiline {
     height: unset;
-    max-height: 100vh;
+    max-height: var(--dialog-max-height, 100vh);
   }
 
   &:disabled {

@@ -9,11 +9,13 @@ import {
   MenuRadioItem,
   MenuSubItem,
 } from 'widgets/menus';
+import { useDialogOwner } from '../contexts/DialogOwnerContext';
 import { useStore } from '../contexts/StoreContext';
 import { observer } from 'mobx-react-lite';
 
 const TagSelectorSettingsButton = observer(() => {
   const { uiStore, tagPaletteStore } = useStore();
+  const ownerToken = useDialogOwner();
   const id = useId();
   return (
     <MenuButton
@@ -54,7 +56,7 @@ const TagSelectorSettingsButton = observer(() => {
                 onClick={async () => {
                   const newPalette = await tagPaletteStore.createPalette('New Tag Palette 1');
                   tagPaletteStore.setActivePallete(newPalette);
-                  uiStore.openTagPaletteEditor();
+                  uiStore.openTagPaletteEditor(ownerToken);
                 }}
               />
             )}
@@ -64,7 +66,7 @@ const TagSelectorSettingsButton = observer(() => {
       <MenuItem
         icon={IconSet.TAG_GROUP_OPEN}
         text="Manage Tag Palettes"
-        onClick={uiStore.toggleTagPaletteEditor}
+        onClick={() => uiStore.toggleTagPaletteEditor(ownerToken)}
       />
       <MenuCheckboxItem
         text="Clear Tag Search Text After Select"

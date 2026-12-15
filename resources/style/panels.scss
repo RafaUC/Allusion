@@ -162,8 +162,8 @@ header {
   #location-properties-dialog-content,
   #tag-palette-dialog-content,
   #tag-properties-dialog-content {
-    width: min(90ch, 80vw);
-    max-height: 80vh;
+    width: min(90ch, var(--dialog-max-width, 80vw));
+    max-height: var(--dialog-max-height, 80vh);
     overflow: visible auto;
     flex: 1 1 auto;
     padding-left: calc(var(--scrollbar-width) + 0.125rem);
@@ -277,7 +277,7 @@ header {
   }
 
   #tag-palette-dialog-content {
-    width: min(110ch, 80vw);
+    width: min(110ch, var(--dialog-max-width, 80vw));
     margin-top: 0;
     display: flex;
     gap: 20px;

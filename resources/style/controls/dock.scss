@@ -907,6 +907,43 @@
   background: var(--background-color);
 }
 
+// Dialog windows --------------------------------------------------------------
+// A dialog is a borderless modal child owned by the window that opened it. Its
+// OS window is sized to the measured native dialog, so viewport units inside
+// this document would feed the window size back into its own layout: dialog
+// rules that size from the viewport read the owner-derived `--dialog-max-*`
+// limits instead (set by the dialog host in `MainWindowDialogs`).
+.dock-dialog-doc {
+  margin: 0;
+  overflow: hidden;
+  background: var(--background-color);
+}
+
+#dock-dialog-root,
+.dock-dialog-host {
+  height: 100%;
+}
+
+.dock-dialog-doc dialog {
+  // The window is the dialog: pin it to the top-left of the viewport so the
+  // measured box maps one-to-one onto the window bounds, and never let it grow
+  // past the owner-derived limits.
+  margin: 0;
+  inset: 0 auto auto 0;
+  max-width: var(--dialog-max-width, 90vw);
+  max-height: var(--dialog-max-height, 90vh);
+  // The OS window provides the shadow; a CSS one would be clipped by it.
+  box-shadow: none;
+  // Popovers are clamped to this document's body (see `usePopover`), so they
+  // stay inside the window; keep them unclipped by the dialog box itself.
+  overflow: visible;
+
+  &[open] {
+    // An entry animation would offset the box that is being measured.
+    animation: none;
+  }
+}
+
 .dock-float-window {
   // `.dock-tab-group` owns the panel surface and its positioned frame; the float
   // only overrides what a top-level window needs.

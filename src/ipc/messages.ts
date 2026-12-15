@@ -197,3 +197,41 @@ export const DOCK_FLOAT_GET_MAIN_BOUNDS = 'DOCK_FLOAT_GET_MAIN_BOUNDS';
 export const DOCK_FLOAT_GET_CURSOR = 'DOCK_FLOAT_GET_CURSOR';
 /** Renderer hides or reshows a provisional drag float without closing it. */
 export const DOCK_FLOAT_SET_VISIBLE = 'DOCK_FLOAT_SET_VISIBLE';
+
+////////////////// Dialog windows //////////////////
+/** Renderer asks for the opener content bounds and display work area. */
+export const DIALOG_WINDOW_GET_OWNER_LAYOUT = 'DIALOG_WINDOW_GET_OWNER_LAYOUT';
+/** Renderer mounted and measured the dialog; the main process shows it. */
+export const DIALOG_WINDOW_READY = 'DIALOG_WINDOW_READY';
+/** Renderer measured a new dialog content size. */
+export const DIALOG_WINDOW_RESIZE = 'DIALOG_WINDOW_RESIZE';
+/** Renderer asks the main process to close a dialog window. */
+export const DIALOG_WINDOW_CLOSE = 'DIALOG_WINDOW_CLOSE';
+/** Main process reports the dialog window closed (OS close, quit, reload). */
+export const DIALOG_WINDOW_CLOSED = 'DIALOG_WINDOW_CLOSED';
+
+export type DialogWindowOwnerMessage = {
+  /** `main` or the id of the owning float. */
+  ownerToken: string;
+};
+
+export type DialogWindowOwnerLayoutMessage = {
+  ownerBounds: { x: number; y: number; width: number; height: number };
+  workArea: { x: number; y: number; width: number; height: number };
+  /** Zoom factor of the dialog window, for DIP <-> CSS pixel conversion. */
+  zoom: number;
+};
+
+export type DialogWindowSizeMessage = {
+  /** `main` or the id of the owning float; each owner has one dialog window. */
+  ownerToken: string;
+  /** Measured dialog content size in CSS pixels. */
+  width: number;
+  height: number;
+};
+
+export type DialogWindowIdMessage = {
+  ownerToken: string;
+};
+
+export type DialogWindowClosedMessage = DialogWindowIdMessage;

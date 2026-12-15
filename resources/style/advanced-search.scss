@@ -2,7 +2,7 @@
   display: flex;
   flex-direction: column;
   // changed from min-width since large tag names expand the dialog width which looks bad
-  width: min(100ch, 80vw);
+  width: min(100ch, var(--dialog-max-width, 80vw));
   margin-inline: auto;
 
   .criteria-input,
@@ -42,7 +42,7 @@
   overflow: hidden auto;
   padding: 2px;
   // dialog height - height of basically everything except the container
-  max-height: calc(80vh - 17.25rem);
+  max-height: calc(var(--dialog-max-height, 80vh) - 17.25rem);
 }
 
 #query-editor-container-label {
