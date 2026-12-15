@@ -7,6 +7,7 @@ import {
   CLOSED_PREVIEW_WINDOW,
   DOCK_FLOAT_CLOSE,
   DOCK_FLOAT_CLOSED,
+  DOCK_FLOAT_DISPLAYS_CHANGED,
   DOCK_FLOAT_FOCUSED,
   DOCK_FLOAT_GET_CURSOR,
   DOCK_FLOAT_GET_DISPLAYS,
@@ -259,6 +260,9 @@ export class RendererMessenger {
 
   static onDockFloatFocused = (cb: (msg: DockFloatFocusMessage) => void) =>
     ipcRenderer.on(DOCK_FLOAT_FOCUSED, (_, msg: DockFloatFocusMessage) => cb(msg));
+
+  static onDockFloatDisplaysChanged = (cb: () => void) =>
+    ipcRenderer.on(DOCK_FLOAT_DISPLAYS_CHANGED, () => cb());
 
   /** Every display work area in DIP screen coordinates. */
   static getDisplayWorkAreas = (): Promise<DisplayWorkAreaMessage[]> =>

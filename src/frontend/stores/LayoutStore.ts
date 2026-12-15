@@ -63,6 +63,7 @@ import {
   getLeafNodeId,
   MAIN_SPLIT_ID,
 } from '../containers/AppLayout/defaultLayout';
+import { sanitizeFloatingRecords, type WorkArea } from '../layout/floating';
 import { findElementInActiveDocuments } from '../windows/documentBridge';
 
 export const LAYOUT_STORAGE_KEY = 'layout';
@@ -858,17 +859,18 @@ export default class LayoutStore {
     this._replaceFloatingRecord(float, { ...float, displayId });
   }
 
-  /** Re-clamps every float into the current display work areas. */
-  @action.bound clampFloatingPanels(workAreas: readonly FloatArea[]): void {
+  /** Re-clamps every float into the current display work areas and repairs displayId. */
+  @action.bound clampFloatingPanels(workAreas: readonly WorkArea[]): void {
     this.floatingPanelList.forEach((float) => {
-      const bounds = this._clampFloatBounds(float, float.bounds, workAreas);
+      const sanitized = sanitizeFloatingRecords([float], workAreas)[0];
       if (
-        bounds.x !== float.bounds.x ||
-        bounds.y !== float.bounds.y ||
-        bounds.width !== float.bounds.width ||
-        bounds.height !== float.bounds.height
+        sanitized.displayId !== float.displayId ||
+        sanitized.bounds.x !== float.bounds.x ||
+        sanitized.bounds.y !== float.bounds.y ||
+        sanitized.bounds.width !== float.bounds.width ||
+        sanitized.bounds.height !== float.bounds.height
       ) {
-        this._replaceFloatingRecord(float, { ...float, bounds });
+        this._replaceFloatingRecord(float, sanitized);
       }
     });
   }

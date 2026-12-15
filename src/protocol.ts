@@ -30,6 +30,35 @@ export function isAllowedAppProtocolMethod(method: string): boolean {
 }
 
 /**
+ * Only blank documents and the app's own renderer origin may be opened as
+ * app windows. Child windows (floats, dialogs, settings/help/about) all start
+ * from `about:blank` (`window.open('', frameName)`), while a navigation to the
+ * renderer is allowed only on the packaged app protocol or the dev server.
+ */
+export function isAllowedChildWindowUrl(url: string, devRendererUrl?: string): boolean {
+  if (url === '' || url === 'about:blank') {
+    return true;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol === `${APP_PROTOCOL}:` && parsed.host === APP_HOST) {
+    return true;
+  }
+  if (devRendererUrl) {
+    try {
+      return parsed.origin === new URL(devRendererUrl).origin;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+/**
  * Resolves an `app://` request URL to a file inside `rendererDir`.
  *
  * Returns `null` when the request must be rejected: wrong host, malformed URL,

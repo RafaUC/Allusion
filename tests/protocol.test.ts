@@ -6,6 +6,7 @@ import {
   getContentType,
   getRendererFilePath,
   isAllowedAppProtocolMethod,
+  isAllowedChildWindowUrl,
 } from '../src/protocol';
 
 const rendererDir = path.resolve('/app/resources/renderer');
@@ -73,6 +74,28 @@ describe('app protocol requests', () => {
     expect(isAllowedAppProtocolMethod('get')).toBe(true);
     expect(isAllowedAppProtocolMethod('POST')).toBe(false);
     expect(isAllowedAppProtocolMethod('HEAD')).toBe(false);
+  });
+});
+
+describe('child window URL allow-list', () => {
+  it('allows blank documents and the packaged app protocol', () => {
+    expect(isAllowedChildWindowUrl('')).toBe(true);
+    expect(isAllowedChildWindowUrl('about:blank')).toBe(true);
+    expect(isAllowedChildWindowUrl(`${APP_PROTOCOL}://${APP_HOST}/index.html`)).toBe(true);
+  });
+
+  it('allows the configured dev renderer origin only', () => {
+    expect(
+      isAllowedChildWindowUrl('http://localhost:5173/index.html', 'http://localhost:5173'),
+    ).toBe(true);
+    expect(isAllowedChildWindowUrl('https://example.com/', 'http://localhost:5173')).toBe(false);
+    expect(isAllowedChildWindowUrl('https://example.com/')).toBe(false);
+  });
+
+  it('rejects malformed and other-origin URLs', () => {
+    expect(isAllowedChildWindowUrl('not a url')).toBe(false);
+    expect(isAllowedChildWindowUrl(`${APP_PROTOCOL}://evil.com/index.html`)).toBe(false);
+    expect(isAllowedChildWindowUrl('javascript:alert(1)')).toBe(false);
   });
 });
 

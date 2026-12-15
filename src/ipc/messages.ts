@@ -199,6 +199,8 @@ export const DOCK_FLOAT_GET_CURSOR = 'DOCK_FLOAT_GET_CURSOR';
 export const DOCK_FLOAT_SET_VISIBLE = 'DOCK_FLOAT_SET_VISIBLE';
 /** Renderer asks to toggle DevTools of one float window (dev-mode button). */
 export const DOCK_FLOAT_TOGGLE_DEVTOOLS = 'DOCK_FLOAT_TOGGLE_DEVTOOLS';
+/** Main process reports a display add/remove/metrics change so floats can re-clamp. */
+export const DOCK_FLOAT_DISPLAYS_CHANGED = 'DOCK_FLOAT_DISPLAYS_CHANGED';
 
 ////////////////// Dialog windows //////////////////
 /** Renderer asks for the opener content bounds and display work area. */
