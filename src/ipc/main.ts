@@ -6,6 +6,7 @@ import {
   CLOSED_PREVIEW_WINDOW,
   DOCK_FLOAT_CLOSE,
   DOCK_FLOAT_CLOSED,
+  DOCK_FLOAT_DISPLAYS_CHANGED,
   DOCK_FLOAT_FOCUSED,
   DOCK_FLOAT_READY,
   DOCK_FLOAT_SET_BOUNDS,
@@ -243,6 +244,8 @@ export class MainMessenger {
 
   static sendDockFloatFocused = (wc: WebContents, msg: DockFloatFocusMessage) =>
     wc.send(DOCK_FLOAT_FOCUSED, msg);
+
+  static sendDockFloatDisplaysChanged = (wc: WebContents) => wc.send(DOCK_FLOAT_DISPLAYS_CHANGED);
 
   static onDialogWindowReady = (cb: (msg: DialogWindowSizeMessage) => void) =>
     ipcMain.on(DIALOG_WINDOW_READY, (_, msg: DialogWindowSizeMessage) => cb(msg));

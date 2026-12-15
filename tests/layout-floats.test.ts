@@ -171,12 +171,21 @@ describe('LayoutStore floating panels (desktop coordinates)', () => {
     expect(store.isPanelOpen('inspector')).toBe(false);
   });
 
-  it('re-clamps floats into the current work areas', () => {
+  it('re-clamps floats into the current work areas and repairs displayId', () => {
     const store = createStore();
     store.openPanel('inspector');
     store.undockPanel('inspector', { x: 5000, y: 300, width: 360, height: 480 });
     store.clampFloatingPanels(WORK_AREAS);
     expect(store.floatingPanels[0].bounds.x).toBe(3480);
+    expect(store.floatingPanels[0].displayId).toBe(2);
+
+    // Removing the second display moves the float into the remaining display.
+    store.undockPanel('locations', { x: 2100, y: 300, width: 360, height: 480 });
+    const singleDisplay = [WORK_AREAS[0]];
+    store.clampFloatingPanels(singleDisplay);
+    const moved = floatOf(store, 'locations');
+    expect(moved.bounds.x).toBe(1920 - 360);
+    expect(moved.displayId).toBe(1);
   });
 
   it('round-trips screen bounds through persistence', () => {

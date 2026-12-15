@@ -345,6 +345,13 @@ export class DockWindowManager {
         this.layoutStore.focusFloatingPanel(floatId);
       }
     });
+    RendererMessenger.onDockFloatDisplaysChanged(() => {
+      void RendererMessenger.getDisplayWorkAreas()
+        .then((workAreas) => this.layoutStore.clampFloatingPanels(workAreas))
+        .catch(() => {
+          // Displays can change during teardown; keep the last known geometry.
+        });
+    });
     // Window `moved` events are not mirrored into the store: floats are
     // frameless, so the drag coordinator moves them exclusively through
     // `setBounds` during a drag and commits the final bounds once on release.

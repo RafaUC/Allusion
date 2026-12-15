@@ -39,6 +39,7 @@ import {
   getContentType,
   getRendererFilePath,
   isAllowedAppProtocolMethod,
+  isAllowedChildWindowUrl,
 } from './protocol';
 import { FLOAT_COLLAPSED_HEIGHT, MIN_FLOAT_WIDTH } from '../widgets/dock/geometry';
 import {
@@ -228,6 +229,7 @@ function initialize() {
   registerRendererProtocol();
 
   createWindow();
+  bindDisplayChangeListeners();
   // TODO: During DB backup import, initializing a second window at the same time
   // will access the database and prevent the DB file from being removed when
   // importing a backup at startup. In the future, we could implement a preview
@@ -278,6 +280,9 @@ type FloatEventMessage = DockFloatBoundsMessage | DockFloatFocusMessage | DockFl
  * destroyed, so both guards are required (demo finding, details Appendix A.8).
  */
 function sendFloatEvent(channel: string, msg: FloatEventMessage): void {
+  if (closingAllFloats) {
+    return;
+  }
   if (mainWindow !== null && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
     mainWindow.webContents.send(channel, msg);
   }
@@ -288,6 +293,40 @@ function sendFloatEvent(channel: string, msg: FloatEventMessage): void {
  * focus/blur/closed forwarded to the renderer. The window stays hidden
  * until the renderer mounted the panel chrome and sent DOCK_FLOAT_READY.
  */
+/** True while the main window tears down its floats: suppress lifecycle events. */
+let closingAllFloats = false;
+
+/**
+ * Closes every float window during main-window teardown so no child window or
+ * pending bounds update survives a reload, app quit or renderer crash. Their
+ * lifecycle events are suppressed: otherwise the renderer would treat the
+ * teardown as an OS close, remove the float records and persist the panels as
+ * closed during the reload (so they would not reopen after F5).
+ */
+function closeAllFloatWindows(): void {
+  closingAllFloats = true;
+  pendingFloatBounds.clear();
+  collapsedFloatWindows.clear();
+  try {
+    for (const [floatId, floatWindow] of Array.from(floatWindows.entries())) {
+      floatWindows.delete(floatId);
+      if (!floatWindow.isDestroyed()) {
+        try {
+          floatWindow.destroy();
+        } catch {
+          // The OS may already have destroyed the child with its owner.
+        }
+      }
+    }
+  } finally {
+    // A `closed` handler can be delivered asynchronously; keep the teardown
+    // quiet until those handlers have run too.
+    setTimeout(() => {
+      closingAllFloats = false;
+    }, 0);
+  }
+}
+
 function setupFloatWindow(childWindow: BrowserWindow, floatId: string): void {
   floatWindows.set(floatId, childWindow);
   childWindow.setMenu(null);
@@ -322,12 +361,9 @@ function setupFloatWindow(childWindow: BrowserWindow, floatId: string): void {
   // `moved` is intentionally not forwarded: the drag coordinator streams
   // bounds itself, and an event per frame would add IPC work to every move.
 
-  // Floats close with a main-window reload, like the settings child windows.
-  mainWindow?.webContents.once('will-navigate', () => {
-    if (!childWindow.isDestroyed()) {
-      childWindow.close();
-    }
-  });
+  // Floats are closed centrally when the main window reloads, closes or its
+  // renderer crashes (see closeAllFloatWindows), so no per-window listener can
+  // outlive the window that registered it.
 }
 
 // Dialog windows --------------------------------------------------------------
@@ -737,8 +773,12 @@ function createWindow() {
 
   // Customize new window opening
   // https://www.electronjs.org/docs/api/window-open
-  mainWindow.webContents.setWindowOpenHandler(({ frameName }) => {
-    if (mainWindow === null || mainWindow.isDestroyed()) {
+  mainWindow.webContents.setWindowOpenHandler(({ url, frameName }) => {
+    if (
+      mainWindow === null ||
+      mainWindow.isDestroyed() ||
+      !isAllowedChildWindowUrl(url, process.env['ELECTRON_RENDERER_URL'])
+    ) {
       return { action: 'deny' };
     }
 
@@ -1002,13 +1042,28 @@ function createWindow() {
 
   const window = mainWindow;
 
-  // Dialog windows are children of this renderer, so a reload must close them
-  // before the new document replaces the store state that created them.
-  window.webContents.on('will-navigate', () => closeAllDialogWindows());
+  // Dialog and float windows are children of this renderer, so a reload must
+  // close them before the new document replaces the store state that created
+  // them.
+  window.webContents.on('will-navigate', () => {
+    closeAllDialogWindows();
+    closeAllFloatWindows();
+  });
+
+  // A crashed renderer cannot reconcile its child windows; tear them down so
+  // the next load starts without orphan windows or stale store records.
+  window.webContents.on('render-process-gone', (_event, details) => {
+    if (details.reason === 'clean-exit') {
+      return;
+    }
+    closeAllDialogWindows();
+    closeAllFloatWindows();
+  });
 
   // Emitted when the window is closed.
   window.on('closed', () => {
     closeAllDialogWindows();
+    closeAllFloatWindows();
     // Dereference the window object, usually you would store windows
     // in an array if your app supports multi windows, this is the time
     // when you should delete the corresponding element. Only clear the global
@@ -1446,6 +1501,8 @@ MainMessenger.onReload((frontEndOnly) => {
     // F5 / View → Refresh: the normal in-place renderer reload (with the
     // beforeunload graceful close). Deliberate and occasional, so it does not
     // hit the repeated-reload async-hooks corruption.
+    closeAllDialogWindows();
+    closeAllFloatWindows();
     mainWindow?.webContents.reload();
     return;
   }
@@ -1480,6 +1537,39 @@ MainMessenger.onSetFullScreen((isFullScreen) => mainWindow?.setFullScreen(isFull
 MainMessenger.onGetZoomFactor(() => mainWindow?.webContents.zoomFactor ?? 1);
 
 // Floating dock panels --------------------------------------------------------
+
+let displayListenersBound = false;
+let displayChangeTimeout: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * Tells the renderer that the display layout changed (monitor added, removed
+ * or rescaled) so open float records can be re-clamped into the remaining
+ * work areas and restored on the nearest display.
+ */
+function bindDisplayChangeListeners(): void {
+  if (displayListenersBound) {
+    return;
+  }
+  displayListenersBound = true;
+  const scheduleNotify = () => {
+    if (displayChangeTimeout !== undefined) {
+      clearTimeout(displayChangeTimeout);
+    }
+    displayChangeTimeout = setTimeout(() => {
+      displayChangeTimeout = undefined;
+      if (
+        mainWindow !== null &&
+        !mainWindow.isDestroyed() &&
+        !mainWindow.webContents.isDestroyed()
+      ) {
+        MainMessenger.sendDockFloatDisplaysChanged(mainWindow.webContents);
+      }
+    }, 100);
+  };
+  screen.on('display-added', scheduleNotify);
+  screen.on('display-removed', scheduleNotify);
+  screen.on('display-metrics-changed', scheduleNotify);
+}
 
 // Rapid bound streams (drag moves) are conflated to the latest request per
 // float and applied once per event-loop turn. The newest position always wins,
@@ -1840,9 +1930,11 @@ function recreateMainWindow() {
   isRecreatingWindow = true;
   const oldWindow = mainWindow;
   if (oldWindow !== null && !oldWindow.isDestroyed()) {
-    // Dialog windows are children of the old renderer; close them before the
-    // owner is destroyed so no orphan window or store reference survives.
+    // Dialog and float windows are children of the old renderer; close them
+    // before the owner is destroyed so no orphan window or store reference
+    // survives.
     closeAllDialogWindows();
+    closeAllFloatWindows();
     // Detach the global first so the old window's 'closed' handler does not
     // dereference the replacement window.
     mainWindow = null;
