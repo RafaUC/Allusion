@@ -40,7 +40,7 @@ import {
   getRendererFilePath,
   isAllowedAppProtocolMethod,
 } from './protocol';
-import { MIN_FLOAT_WIDTH, MIN_FLOAT_HEIGHT } from '../widgets/dock/geometry';
+import { FLOAT_COLLAPSED_HEIGHT, MIN_FLOAT_WIDTH } from '../widgets/dock/geometry';
 import {
   DOCK_FLOAT_CLOSED,
   DOCK_FLOAT_FOCUSED,
@@ -298,8 +298,17 @@ function setupFloatWindow(childWindow: BrowserWindow, floatId: string): void {
 
   childWindow.on('closed', () => {
     floatWindows.delete(floatId);
+    collapsedFloatWindows.delete(floatId);
     sendFloatEvent(DOCK_FLOAT_CLOSED, { floatId });
   });
+  // Chromium can rewrite the native window region when the window resizes or
+  // is shown, which clears the collapsed bar shape; reapply it on those events.
+  const reapplyCollapsedShape = () => refreshCollapsedFloatShape(floatId);
+  childWindow.on('resize', reapplyCollapsedShape);
+  childWindow.on('resized', reapplyCollapsedShape);
+  childWindow.on('move', reapplyCollapsedShape);
+  childWindow.on('moved', reapplyCollapsedShape);
+  childWindow.on('show', reapplyCollapsedShape);
   childWindow.on('focus', () => {
     // Owned child windows are not raised by activation on Windows, so a
     // focused float would stay behind its sibling float. `moveTop` raises it
@@ -797,7 +806,9 @@ function createWindow() {
           // is cloned into the float document.
           backgroundColor: '#1c1e23',
           minWidth: MIN_FLOAT_WIDTH,
-          minHeight: MIN_FLOAT_HEIGHT,
+          // Collapsed floats shrink to their horizontal header bar; the custom
+          // resize grips enforce the expanded minimum height themselves.
+          minHeight: FLOAT_COLLAPSED_HEIGHT,
         },
       };
     }
@@ -1419,7 +1430,16 @@ MainMessenger.onDragExport(async (absolutePaths) => {
 
 MainMessenger.onClearDatabase(forceRelaunch);
 
-MainMessenger.onToggleDevTools(() => mainWindow?.webContents.toggleDevTools());
+// Toggle DevTools for the active window: the focused child window (float,
+// settings, dialog) when there is one, otherwise the main window. Works in
+// production builds as well as development.
+MainMessenger.onToggleDevTools(() => {
+  const focused = BrowserWindow.getFocusedWindow();
+  const target = focused !== null && !focused.isDestroyed() ? focused : mainWindow;
+  if (target !== null && !target.isDestroyed()) {
+    target.webContents.toggleDevTools();
+  }
+});
 
 MainMessenger.onReload((frontEndOnly) => {
   if (frontEndOnly) {
@@ -1466,6 +1486,60 @@ MainMessenger.onGetZoomFactor(() => mainWindow?.webContents.zoomFactor ?? 1);
 // and a burst of pointer moves cannot build a backlog of stale setBounds calls.
 const pendingFloatBounds = new Map<string, Rectangle>();
 const scheduledFloatBounds = new Set<string>();
+/** Floats whose logical bounds are the collapsed header bar. */
+const collapsedFloatWindows = new Set<string>();
+
+/**
+ * Clips a collapsed float window to its 1.5rem header bar. Windows enforces a
+ * taller minimum height on frameless windows (~39 DIP at 100%, scaling with
+ * DPI), so the native window may be taller than the store's collapsed bounds;
+ * `setShape` limits drawing and hit testing to the bar.
+ */
+function shapeCollapsedFloat(floatId: string, floatWindow: BrowserWindow): void {
+  try {
+    const actual = floatWindow.getBounds();
+    const width = Math.max(1, actual.width);
+    const height = Math.max(1, Math.min(FLOAT_COLLAPSED_HEIGHT, actual.height));
+    floatWindow.setShape([{ x: 0, y: 0, width, height }]);
+  } catch {
+    // setShape is experimental; if the platform rejects it, keep the CSS
+    // collapsed presentation instead of failing bounds updates.
+  }
+}
+
+function refreshCollapsedFloatShape(floatId: string): void {
+  if (!collapsedFloatWindows.has(floatId) || process.platform === 'darwin') {
+    return;
+  }
+  const floatWindow = floatWindows.get(floatId);
+  if (floatWindow !== undefined && !floatWindow.isDestroyed()) {
+    shapeCollapsedFloat(floatId, floatWindow);
+  }
+}
+
+/**
+ * Applies or clears the collapsed bar clipping for one bounds update. Passing
+ * an empty shape restores the full expanded window.
+ */
+function applyFloatWindowShape(
+  floatId: string,
+  floatWindow: BrowserWindow,
+  bounds: Rectangle,
+): void {
+  if (process.platform === 'darwin') {
+    return;
+  }
+  if (bounds.height <= FLOAT_COLLAPSED_HEIGHT) {
+    collapsedFloatWindows.add(floatId);
+    shapeCollapsedFloat(floatId, floatWindow);
+  } else if (collapsedFloatWindows.delete(floatId)) {
+    try {
+      floatWindow.setShape([]);
+    } catch {
+      // See shapeCollapsedFloat.
+    }
+  }
+}
 
 function scheduleFloatBounds(floatId: string, bounds: Rectangle): void {
   pendingFloatBounds.set(floatId, bounds);
@@ -1483,6 +1557,7 @@ function scheduleFloatBounds(floatId: string, bounds: Rectangle): void {
     const floatWindow = floatWindows.get(floatId);
     if (floatWindow !== undefined && !floatWindow.isDestroyed()) {
       floatWindow.setBounds(next);
+      applyFloatWindowShape(floatId, floatWindow, next);
     }
   });
 }
@@ -1497,6 +1572,7 @@ MainMessenger.onDockFloatReady((msg) => {
   }
   pendingFloatBounds.delete(msg.floatId);
   floatWindow.setBounds(msg.bounds);
+  applyFloatWindowShape(msg.floatId, floatWindow, msg.bounds);
   // Provisional drag floats must not steal focus: the document that owns the
   // pointer capture started the drag, and `show()` would also blur it (which
   // cancels the gesture). `showInactive` shows without activating.
@@ -1507,6 +1583,7 @@ MainMessenger.onDockFloatReady((msg) => {
     floatWindow.moveTop();
     floatWindow.focus();
   }
+  refreshCollapsedFloatShape(msg.floatId);
 });
 
 // Move/resize requests come from the float's own chrome; the bounds
@@ -1545,6 +1622,16 @@ MainMessenger.onDockFloatSetVisible(({ floatId, visible }) => {
     floatWindow.showInactive();
   } else {
     floatWindow.hide();
+  }
+});
+
+// Manual DevTools toggle for one float window (dev-mode header button). Each
+// float is its own BrowserWindow, so its DevTools are independent from the
+// main window's.
+MainMessenger.onDockFloatToggleDevTools(({ floatId }) => {
+  const floatWindow = floatWindows.get(floatId);
+  if (floatWindow !== undefined && !floatWindow.isDestroyed()) {
+    floatWindow.webContents.toggleDevTools();
   }
 });
 

@@ -115,6 +115,12 @@ export const DEFAULT_FLOAT_SIZE = { width: 360, height: 480 };
 export const MIN_FLOAT_WIDTH = 220;
 export const MIN_FLOAT_HEIGHT = 160;
 
+/**
+ * Height of a collapsed float: the header bar alone, matching the dock tab
+ * strip height (`1.5rem` at the app's fixed 16px root font size).
+ */
+export const FLOAT_COLLAPSED_HEIGHT = 24;
+
 /** Side/corner a resize gesture drags. */
 export type FloatingResizeEdge = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
 
@@ -198,18 +204,49 @@ export function getFloatingBoundsAt(
 export function clampFloatingBounds(
   bounds: FloatingPanelBounds,
   workAreas: readonly FloatArea[],
+  minHeight: number = MIN_FLOAT_HEIGHT,
 ): FloatingPanelBounds {
   const area = nearestWorkArea(bounds, workAreas);
   const maxWidth = area ? Math.max(1, Math.floor(area.width)) : Number.MAX_SAFE_INTEGER;
   const maxHeight = area ? Math.max(1, Math.floor(area.height)) : Number.MAX_SAFE_INTEGER;
   const width = clamp(Math.round(bounds.width), Math.min(MIN_FLOAT_WIDTH, maxWidth), maxWidth);
-  const height = clamp(Math.round(bounds.height), Math.min(MIN_FLOAT_HEIGHT, maxHeight), maxHeight);
+  const height = clamp(Math.round(bounds.height), Math.min(minHeight, maxHeight), maxHeight);
   if (!area) {
     return { x: Math.round(bounds.x), y: Math.round(bounds.y), width, height };
   }
   const x = clamp(Math.round(bounds.x), area.x, Math.max(area.x, area.x + area.width - width));
   const y = clamp(Math.round(bounds.y), area.y, Math.max(area.y, area.y + area.height - height));
   return { x, y, width, height };
+}
+
+/** Collapses a float vertically into its horizontal header bar at the same position. */
+export function collapseFloatingBounds(
+  bounds: FloatingPanelBounds,
+  workAreas: readonly FloatArea[],
+): FloatingPanelBounds {
+  return clampFloatingBounds(
+    { ...bounds, height: FLOAT_COLLAPSED_HEIGHT },
+    workAreas,
+    FLOAT_COLLAPSED_HEIGHT,
+  );
+}
+
+/** Restores a collapsed float's expanded height, clamped into the work area. */
+export function expandFloatingBounds(
+  bounds: FloatingPanelBounds,
+  expandedHeight: number | undefined,
+  workAreas: readonly FloatArea[],
+): FloatingPanelBounds {
+  return clampFloatingBounds(
+    {
+      ...bounds,
+      height:
+        expandedHeight !== undefined && Number.isFinite(expandedHeight)
+          ? expandedHeight
+          : DEFAULT_FLOAT_SIZE.height,
+    },
+    workAreas,
+  );
 }
 
 /** Moves a float by a pointer delta without changing its size. */

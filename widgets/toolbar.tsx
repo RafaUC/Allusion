@@ -146,6 +146,7 @@ interface ToolbarButtonProps {
   controls?: string;
   type?: 'button' | 'submit' | 'reset';
   title?: string;
+  className?: string;
 }
 
 const ToolbarButton = (props: ToolbarButtonProps) => {
@@ -163,12 +164,13 @@ const ToolbarButton = (props: ToolbarButtonProps) => {
     tabIndex,
     type,
     title,
+    className,
   } = props;
   return (
     <button
       data-collapsible={isCollapsible}
       id={id}
-      className="toolbar-button"
+      className={className ? `toolbar-button ${className}` : 'toolbar-button'}
       onClick={disabled ? undefined : onClick}
       aria-pressed={pressed}
       aria-checked={checked}

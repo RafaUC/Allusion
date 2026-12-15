@@ -11,6 +11,7 @@ import {
   DOCK_FLOAT_SET_BOUNDS,
   DOCK_FLOAT_SET_OPACITY,
   DOCK_FLOAT_SET_VISIBLE,
+  DOCK_FLOAT_TOGGLE_DEVTOOLS,
   DIALOG_WINDOW_CLOSE,
   DIALOG_WINDOW_CLOSED,
   DIALOG_WINDOW_READY,
@@ -233,6 +234,9 @@ export class MainMessenger {
 
   static onDockFloatSetVisible = (cb: (msg: DockFloatVisibilityMessage) => void) =>
     ipcMain.on(DOCK_FLOAT_SET_VISIBLE, (_, msg: DockFloatVisibilityMessage) => cb(msg));
+
+  static onDockFloatToggleDevTools = (cb: (msg: DockFloatIdMessage) => void) =>
+    ipcMain.on(DOCK_FLOAT_TOGGLE_DEVTOOLS, (_, msg: DockFloatIdMessage) => cb(msg));
 
   static sendDockFloatClosed = (wc: WebContents, msg: DockFloatIdMessage) =>
     wc.send(DOCK_FLOAT_CLOSED, msg);

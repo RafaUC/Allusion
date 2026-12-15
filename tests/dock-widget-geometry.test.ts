@@ -1,6 +1,9 @@
 import {
   clampFloatingBounds,
+  collapseFloatingBounds,
   DEFAULT_FLOAT_SIZE,
+  expandFloatingBounds,
+  FLOAT_COLLAPSED_HEIGHT,
   floatingBoundsEqual,
   getFloatingBoundsAt,
   MIN_FLOAT_HEIGHT,
@@ -162,6 +165,35 @@ describe('unit', () => {
         width: 260,
         height: MIN_FLOAT_HEIGHT,
       });
+    });
+
+    it('should collapse a float vertically into its horizontal header bar', () => {
+      const primary = { x: 0, y: 0, width: 1920, height: 1080 };
+      const bounds = { x: 500, y: 300, width: 360, height: 480 };
+      expect(collapseFloatingBounds(bounds, [primary])).toEqual({
+        x: 500,
+        y: 300,
+        width: 360,
+        height: FLOAT_COLLAPSED_HEIGHT,
+      });
+      // A bar near the bottom edge is clamped so it stays fully visible.
+      expect(collapseFloatingBounds({ ...bounds, y: 1070 }, [primary]).y).toBe(
+        1080 - FLOAT_COLLAPSED_HEIGHT,
+      );
+    });
+
+    it('should expand a collapsed float to its saved height or the default', () => {
+      const primary = { x: 0, y: 0, width: 1920, height: 1080 };
+      const bar = { x: 500, y: 300, width: 360, height: FLOAT_COLLAPSED_HEIGHT };
+      expect(expandFloatingBounds(bar, 520, [primary])).toEqual({
+        x: 500,
+        y: 300,
+        width: 360,
+        height: 520,
+      });
+      expect(expandFloatingBounds(bar, undefined, [primary]).height).toBe(
+        DEFAULT_FLOAT_SIZE.height,
+      );
     });
 
     it('should compare bounds by integer value', () => {

@@ -15,6 +15,7 @@ import {
   DOCK_FLOAT_SET_BOUNDS,
   DOCK_FLOAT_SET_OPACITY,
   DOCK_FLOAT_SET_VISIBLE,
+  DOCK_FLOAT_TOGGLE_DEVTOOLS,
   DIALOG_WINDOW_CLOSE,
   DIALOG_WINDOW_CLOSED,
   DIALOG_WINDOW_GET_OWNER_LAYOUT,
@@ -278,6 +279,10 @@ export class RendererMessenger {
   /** Shows or hides a provisional drag float in place. */
   static dockFloatSetVisible = (msg: DockFloatVisibilityMessage) =>
     ipcRenderer.send(DOCK_FLOAT_SET_VISIBLE, msg);
+
+  /** Toggles Chrome DevTools for one float window. */
+  static dockFloatToggleDevTools = (msg: DockFloatIdMessage) =>
+    ipcRenderer.send(DOCK_FLOAT_TOGGLE_DEVTOOLS, msg);
 
   /** Opener content bounds, display work area and dialog zoom. */
   static getDialogWindowOwnerLayout = (

@@ -98,7 +98,7 @@ interface DockTabsScrollButtonsProps {
 }
 
 /** Narrow overflow buttons that replace the hidden strip scrollbar. */
-const DockTabsScrollButtons = React.memo(
+export const DockTabsScrollButtons = React.memo(
   ({ canLeft, canRight, onLeft, onRight }: DockTabsScrollButtonsProps) => (
     <div className="dock-tabs__scroll">
       <button

@@ -18,6 +18,7 @@ import { RendererMessenger } from '../../ipc/renderer';
 import type LayoutStore from '../stores/LayoutStore';
 import { applyLayerTokens } from '../layout/layers';
 import { copyFloatingRecord, sanitizeFloatingRecords } from '../layout/floating';
+import { floatingBoundsEqual } from '../../../widgets/dock/geometry';
 import type { FloatingPanelBounds } from '../../../widgets/dock/types';
 import { registerFloatDocument } from './documentBridge';
 import { createStyleSync } from './styleBridge';
@@ -52,6 +53,13 @@ export class DockWindowManager {
    */
   private readonly handles = new Map<string, DockFloatHandle>();
   private readonly provisional = new Map<string, DockProvisionalFloat>();
+  /**
+   * Bounds last sent to the main process for each float. Store changes caused
+   * outside a drag (collapse/expand, display clamping) are pushed once here,
+   * while drag moves keep streaming through the coordinator without writing
+   * the store per frame.
+   */
+  private readonly appliedBounds = new Map<string, FloatingPanelBounds>();
   private readonly version = observable.box(0, { deep: false });
   private readonly disposers = new Map<string, () => void>();
   private readonly opening = new Set<string>();
@@ -85,8 +93,17 @@ export class DockWindowManager {
    */
   sync(records: readonly FloatingPanelState[]): void {
     for (const record of records) {
-      if (!this.handles.has(record.id) && !this.opening.has(record.id)) {
-        void this.openFloat(record);
+      if (!this.handles.has(record.id)) {
+        if (!this.opening.has(record.id)) {
+          void this.openFloat(record);
+        }
+        continue;
+      }
+      const applied = this.appliedBounds.get(record.id);
+      if (applied === undefined || !floatingBoundsEqual(applied, record.bounds)) {
+        const bounds = { ...record.bounds };
+        this.appliedBounds.set(record.id, bounds);
+        RendererMessenger.dockFloatSetBounds({ floatId: record.id, bounds });
       }
     }
     for (const floatId of Array.from(this.handles.keys())) {
@@ -143,6 +160,7 @@ export class DockWindowManager {
     this.notify();
     // Provisional floats never take focus: the pointer capture must stay in
     // the document that started the drag.
+    this.appliedBounds.set(floatId, { ...bounds });
     RendererMessenger.dockFloatReady({ floatId, bounds, focus: false });
     return floatId;
   }
@@ -152,6 +170,7 @@ export class DockWindowManager {
     if (!this.provisional.has(floatId)) {
       return;
     }
+    this.appliedBounds.set(floatId, { ...bounds });
     RendererMessenger.dockFloatSetBounds({ floatId, bounds });
   }
 
@@ -185,6 +204,7 @@ export class DockWindowManager {
       activePanelId,
     });
     this.notify();
+    this.appliedBounds.set(floatId, { ...bounds });
     RendererMessenger.dockFloatSetBounds({ floatId, bounds });
     RendererMessenger.dockFloatSetVisible({ floatId, visible: true });
     return true;
@@ -196,6 +216,7 @@ export class DockWindowManager {
       return;
     }
     this.provisional.delete(floatId);
+    this.appliedBounds.delete(floatId);
     this.disposers.get(floatId)?.();
     this.disposers.delete(floatId);
     // Unmount the portal first: closing the child destroys its document, and
@@ -288,6 +309,7 @@ export class DockWindowManager {
       // Plain map: bump the version so the portal observer mounts the chrome.
       this.notify();
 
+      this.appliedBounds.set(floatId, { ...sanitized.bounds });
       RendererMessenger.dockFloatReady({ floatId, bounds: sanitized.bounds });
     } finally {
       this.opening.delete(floatId);
@@ -345,6 +367,7 @@ export class DockWindowManager {
     this.disposers.delete(floatId);
     this.handles.delete(floatId);
     this.provisional.delete(floatId);
+    this.appliedBounds.delete(floatId);
     this.notify();
   }
 

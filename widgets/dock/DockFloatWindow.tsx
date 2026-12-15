@@ -1,8 +1,11 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useLayoutEffect, useRef } from 'react';
 import { IconSet } from 'widgets/icons';
 import { cx } from 'widgets/utility';
 import type { DockPanelRenderProps } from './DockRoot';
-import type { FloatingResizeEdge } from './geometry';
+import { DockTabsScrollButtons } from './DockTabs';
+import { getElementRect, type FloatingResizeEdge } from './geometry';
+import { useObservedSync } from './hooks/useObservedSync';
+import { useTabStripScroll } from './hooks/useTabStripScroll';
 
 /**
  * Panel chrome of a floating panel.
@@ -24,6 +27,8 @@ export interface DockFloatWindowController {
   closeTab(panelId: string): void;
   /** Closes the whole float (header close button). */
   closeFloat(): void;
+  /** Collapses the float vertically into its horizontal header bar, or expands it. */
+  toggleCollapsed(): void;
 }
 
 export interface DockFloatWindowProps {
@@ -31,6 +36,8 @@ export interface DockFloatWindowProps {
     id: string;
     panelIds: readonly string[];
     activePanelId: string;
+    /** Collapsed into a horizontal header bar. */
+    collapsed?: boolean;
   };
   /** Display labels keyed by panel id; falls back to the raw id. */
   panelLabels?: Readonly<Record<string, string>>;
@@ -48,6 +55,10 @@ export interface DockFloatWindowProps {
   onResizeDragStart?: (edge: FloatingResizeEdge, event: React.PointerEvent<HTMLElement>) => void;
   /** Another float's dragged header/tab is over this header (merge target). */
   isDropTarget?: boolean;
+  /** Show the dev-only button that toggles this float's own DevTools. */
+  showDevTools?: boolean;
+  /** Toggles DevTools for this float window. */
+  onToggleDevTools?: () => void;
 }
 
 /** All eight resize grips, in visual order. */
@@ -63,10 +74,78 @@ export const DockFloatWindow = ({
   onTabDragStart,
   onResizeDragStart,
   isDropTarget,
+  showDevTools,
+  onToggleDevTools,
 }: DockFloatWindowProps) => {
   const activePanelId = float.panelIds.includes(float.activePanelId)
     ? float.activePanelId
     : float.panelIds[0];
+  const collapsed = !!float.collapsed;
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const {
+    isOverflowing,
+    canScrollLeft,
+    canScrollRight,
+    scrollLeft,
+    scrollRight,
+    sync: syncScrollState,
+  } = useTabStripScroll(viewportRef);
+  const tabsKey = float.panelIds.join('\u0000');
+
+  // Re-measure overflow when the tab set changes and whenever the viewport or
+  // its tabs resize; scrolling updates the left/right button state.
+  useObservedSync(
+    useCallback(() => {
+      syncScrollState();
+    }, [syncScrollState]),
+    () => {
+      const viewport = viewportRef.current;
+      if (!viewport) {
+        return [];
+      }
+      return [
+        viewport,
+        ...Array.from(viewport.querySelectorAll<HTMLElement>('[data-dock-tab-id]')),
+      ];
+    },
+    { scroll: true },
+  );
+
+  React.useEffect(() => {
+    syncScrollState();
+  }, [syncScrollState, tabsKey]);
+
+  // Activating a tab scrolls the strip just enough to keep it visible.
+  const scrollSelectedTabIntoView = useCallback(() => {
+    const viewport = viewportRef.current;
+    if (!viewport) {
+      return;
+    }
+    const selected = Array.from(viewport.querySelectorAll<HTMLElement>('[data-dock-tab-id]')).find(
+      (element) => element.dataset.dockTabId === activePanelId,
+    );
+    if (!selected) {
+      return;
+    }
+    const viewportRect = getElementRect(viewport);
+    const tabRect = getElementRect(selected);
+    const viewportRight = viewportRect.left + viewportRect.width;
+    const tabRight = tabRect.left + tabRect.width;
+    if (tabRect.left < viewportRect.left) {
+      viewport.scrollLeft -= viewportRect.left - tabRect.left;
+    } else if (tabRight > viewportRight) {
+      viewport.scrollLeft += tabRight - viewportRight;
+    }
+  }, [activePanelId]);
+
+  React.useEffect(scrollSelectedTabIntoView, [scrollSelectedTabIntoView, tabsKey]);
+
+  // The trailing grab area changes the scroll range once it mounts.
+  useLayoutEffect(() => {
+    if (isOverflowing) {
+      syncScrollState();
+    }
+  }, [isOverflowing, syncScrollState]);
 
   const handleActivate = useCallback(
     (panelId: string) => controller.activateTab(panelId),
@@ -77,13 +156,15 @@ export const DockFloatWindow = ({
     [controller],
   );
   const handleCloseFloat = useCallback(() => controller.closeFloat(), [controller]);
+  const handleToggleCollapsed = useCallback(() => controller.toggleCollapsed(), [controller]);
 
   const handleHeaderPointerDown = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
-      // Tabs, close controls and the action rail own their pointer downs.
+      // Tabs, close/collapse controls, scroll buttons and the action rail own
+      // their pointer downs.
       if (
         (event.target as HTMLElement).closest(
-          '.dock-tab, .dock-tab__close, .dock-float-window__actions',
+          '.dock-tab, .dock-tab__close, .dock-tabs__scroll, .dock-float-window__actions',
         )
       ) {
         return;
@@ -112,11 +193,18 @@ export const DockFloatWindow = ({
   const windowClassName = cx(
     'dock-float-window',
     'dock-tab-group',
+    collapsed && 'dock-float-window--collapsed',
+    collapsed && 'dock-tab-group--collapsed',
     isDropTarget && 'dock-float-window--drop-target',
   );
+  const collapseLabel = collapsed ? 'Expand floating panel' : 'Collapse floating panel';
 
   return (
-    <div className={windowClassName} data-dock-float={float.id}>
+    <div
+      className={windowClassName}
+      data-dock-float={float.id}
+      data-dock-collapsed={collapsed ? 'true' : undefined}
+    >
       <div
         className={cx('dock-float-window__header', 'dock-tabs')}
         role="tablist"
@@ -124,7 +212,7 @@ export const DockFloatWindow = ({
         data-dock-float-header
         onPointerDown={handleHeaderPointerDown}
       >
-        <div className="dock-tabs__viewport">
+        <div ref={viewportRef} className="dock-tabs__viewport">
           {float.panelIds.map((panelId) => {
             const label = panelLabels?.[panelId] ?? panelId;
             const isActive = panelId === activePanelId;
@@ -164,10 +252,47 @@ export const DockFloatWindow = ({
           })}
           <div className="dock-tabs__grace" data-dock-tab-grace aria-hidden="true" />
         </div>
+        {isOverflowing && (
+          <DockTabsScrollButtons
+            canLeft={canScrollLeft}
+            canRight={canScrollRight}
+            onLeft={scrollLeft}
+            onRight={scrollRight}
+          />
+        )}
         <div
           className="dock-float-window__actions"
           onPointerDown={(event) => event.stopPropagation()}
         >
+          {showDevTools && onToggleDevTools && (
+            <button
+              type="button"
+              className="dock-tab__close dock-float-window__devtools"
+              aria-label="Toggle DevTools for this panel"
+              title="Toggle DevTools for this panel"
+              onClick={onToggleDevTools}
+            >
+              {IconSet.CHROME_DEVTOOLS}
+            </button>
+          )}
+          <button
+            type="button"
+            className="dock-float-window__collapse"
+            aria-label={collapseLabel}
+            aria-expanded={!collapsed}
+            title={collapseLabel}
+            onClick={handleToggleCollapsed}
+          >
+            <span
+              className="dock-collapse__icon"
+              style={{
+                transform: `rotate(${collapsed ? 270 : 90}deg) translateX(-5.4%)`,
+              }}
+              aria-hidden="true"
+            >
+              {IconSet.SMALL_ARROW_RIGHT}
+            </span>
+          </button>
           <button
             type="button"
             className="dock-tab__close"
@@ -189,15 +314,16 @@ export const DockFloatWindow = ({
           </div>
         ))}
       </div>
-      {RESIZE_EDGES.map((edge) => (
-        <div
-          key={edge}
-          className={cx('dock-float-window__resize', `dock-float-window__resize--${edge}`)}
-          data-dock-resize-edge={edge}
-          aria-hidden="true"
-          onPointerDown={(event) => handleResizePointerDown(edge, event)}
-        />
-      ))}
+      {!collapsed &&
+        RESIZE_EDGES.map((edge) => (
+          <div
+            key={edge}
+            className={cx('dock-float-window__resize', `dock-float-window__resize--${edge}`)}
+            data-dock-resize-edge={edge}
+            aria-hidden="true"
+            onPointerDown={(event) => handleResizePointerDown(edge, event)}
+          />
+        ))}
     </div>
   );
 };

@@ -83,7 +83,10 @@ function isFloatingPanel(value: unknown): value is FloatingPanelState {
     isNumber(bounds.y) &&
     isNumber(bounds.width) &&
     isNumber(bounds.height) &&
-    (value.displayId === undefined || typeof value.displayId === 'number')
+    (value.displayId === undefined || typeof value.displayId === 'number') &&
+    (value.collapsed === undefined || typeof value.collapsed === 'boolean') &&
+    (value.expandedHeight === undefined ||
+      (isNumber(value.expandedHeight) && value.expandedHeight > 0))
   );
 }
 

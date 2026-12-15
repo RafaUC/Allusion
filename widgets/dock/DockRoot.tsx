@@ -68,6 +68,16 @@ export interface DockProvisionalDragBridge {
     screenY: number,
   ): void;
   cancelProvisionalFloat(floatId: string): void;
+  /**
+   * Float window whose whole rect contains the desktop point, or null. Also
+   * highlights that float as the drop target while a dock-origin drag is over
+   * it. Floats sit above the main window, so this wins over dock anchors.
+   */
+  resolveProvisionalFloatTarget(screenX: number, screenY: number): string | null;
+  /** Clears any highlighted float target from a dock-origin drag. */
+  clearProvisionalFloatTarget(): void;
+  /** Drops a panel/group dragged out of the dock into an existing float. */
+  commitProvisionalFloatOnFloat(subject: DockDragSubject, targetFloatId: string): void;
 }
 
 export interface DockRootProps {
@@ -318,16 +328,28 @@ export const DockRoot = (props: DockRootProps) => {
     ),
     onMove: useCallback(
       (state: DockDragGestureState, event: PointerEvent) => {
-        const hit = resolveCurrentAnchor(event.clientX, event.clientY, state.panelId);
-        // No anchor under the pointer means the drop would float, so the
-        // provisional window follows the pointer both outside the main window
-        // and over anchor-less areas inside it (for example the content
-        // canvas). Over a dock anchor (or a splitter) the window is hidden, not
-        // closed: reopening a child window on every anchor crossing was slow
-        // and exposed the renderer to Electron's child-window teardown race.
+        // A float window sits above the main window (owned child), so the whole
+        // float rect wins over any dock anchor or provisional target under the
+        // pointer.
+        const floatTargetId =
+          provisionalBridge?.resolveProvisionalFloatTarget(event.screenX, event.screenY) ?? null;
+        const hit =
+          floatTargetId === null
+            ? resolveCurrentAnchor(event.clientX, event.clientY, state.panelId)
+            : null;
+        // No anchor or float under the pointer means the drop would create a
+        // new float, so the provisional window follows the pointer both outside
+        // the main window and over anchor-less areas inside it (for example
+        // the content canvas). Over a dock anchor, splitter or existing float
+        // the window is hidden, not closed: reopening a child window on every
+        // crossing was slow and exposed the renderer to Electron's child-window
+        // teardown race.
         if (provisionalBridge) {
-          const overResizeHandle = hit === null && isOverResizeHandle(event.clientX, event.clientY);
-          const floatTarget = hit === null && !overResizeHandle;
+          const overResizeHandle =
+            floatTargetId === null &&
+            hit === null &&
+            isOverResizeHandle(event.clientX, event.clientY);
+          const floatTarget = floatTargetId === null && hit === null && !overResizeHandle;
           if (floatTarget && state.provisionalId === undefined && !state.provisionalFailed) {
             const id = provisionalBridge.beginProvisionalFloat(
               provisionalSubject(state),
@@ -399,6 +421,21 @@ export const DockRoot = (props: DockRootProps) => {
             if (state.provisionalId !== undefined) {
               provisionalBridge?.cancelProvisionalFloat(state.provisionalId);
             }
+            return;
+          }
+          const floatTargetId =
+            provisionalBridge?.resolveProvisionalFloatTarget(event.screenX, event.screenY) ?? null;
+          if (floatTargetId !== null) {
+            // Drop into an existing float: discard the provisional window (the
+            // panels were never detached from the dock) and add them to the
+            // target float's tabs.
+            if (state.provisionalId !== undefined) {
+              provisionalBridge?.cancelProvisionalFloat(state.provisionalId);
+            }
+            provisionalBridge?.commitProvisionalFloatOnFloat(
+              provisionalSubject(state),
+              floatTargetId,
+            );
             return;
           }
           const hit = resolveCurrentAnchor(event.clientX, event.clientY, state.panelId);
@@ -477,6 +514,7 @@ export const DockRoot = (props: DockRootProps) => {
         } finally {
           // Always tear the gesture down, even if a layout operation throws, so
           // the cursor/drag session can never get stuck after a drop.
+          provisionalBridge?.clearProvisionalFloatTarget();
           clearTransientDragState();
         }
       },
