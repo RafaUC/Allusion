@@ -171,6 +171,40 @@ describe('LayoutStore floating panels (desktop coordinates)', () => {
     expect(store.isPanelOpen('inspector')).toBe(false);
   });
 
+  it('does not reuse a restored float id when creating a new float', () => {
+    const first = createStore();
+    first.openPanel('inspector');
+    first.undockPanel('inspector', UNDOCK_BOUNDS);
+    const restoredId = first.floatingPanels[0].id;
+
+    const reloaded = createStore();
+    reloaded.setLayout(first.getPersistentPreferences().layoutSnapshots.normal);
+    reloaded.openPanel('locations');
+    reloaded.undockPanel('locations', UNDOCK_BOUNDS);
+
+    const ids = reloaded.floatingPanels.map((float) => float.id);
+    expect(ids).toHaveLength(2);
+    expect(new Set(ids).size).toBe(2);
+    expect(ids).toContain(restoredId);
+  });
+
+  it('restores a float as docked panels when its window cannot open', () => {
+    const store = createStore();
+    store.openPanel('inspector');
+    store.openPanel('file-info');
+    store.dockPanel('file-info', 'inspector', 'tab');
+    store.undockTabGroup(groupIdOf(store, 'inspector'), UNDOCK_BOUNDS);
+    const floatId = store.floatingPanels[0].id;
+
+    store.restoreFloatAsDocked(floatId);
+
+    expect(store.floatingPanels).toHaveLength(0);
+    expect(store.isPanelOpen('inspector')).toBe(true);
+    expect(store.isPanelOpen('file-info')).toBe(true);
+    expect(groupIdOf(store, 'inspector')).not.toBe('');
+    expect(store.panelStates.get('inspector')?.lastPlacement?.mode).not.toBe('float');
+  });
+
   it('re-clamps floats into the current work areas and repairs displayId', () => {
     const store = createStore();
     store.openPanel('inspector');
@@ -558,6 +592,17 @@ describe('floating record sanitization (app policy)', () => {
       panelIds: ['inspector'],
       activePanelId: 'inspector',
       bounds: { x: 5000, y: 300, width: 360, height: 480 },
+    };
+    expect(sanitizeFloatingRecords([record], [])).toEqual([record]);
+  });
+
+  it('preserves the saved display hint when no work areas are known yet', () => {
+    const record: FloatingPanelState = {
+      id: 'float-1',
+      panelIds: ['inspector'],
+      activePanelId: 'inspector',
+      bounds: { x: 5000, y: 300, width: 360, height: 480 },
+      displayId: 2,
     };
     expect(sanitizeFloatingRecords([record], [])).toEqual([record]);
   });

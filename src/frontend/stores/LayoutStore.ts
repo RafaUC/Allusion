@@ -21,6 +21,7 @@ import {
   collapseFloatingBounds,
   DEFAULT_FLOAT_SIZE,
   expandFloatingBounds,
+  floatingBoundsEqual,
   MIN_SPLIT_RATIO,
   splitSpecForMode,
 } from '../../../widgets/dock/geometry';
@@ -850,6 +851,32 @@ export default class LayoutStore {
     this._applyGraph('removeFloatingPanel', { floatId });
   }
 
+  /**
+   * Restores a float as docked panels when its native window cannot open
+   * (denied popup, display lookup failure or platform refusal). Unlike an OS
+   * close, the panels do not keep a float placement; otherwise reopening them
+   * would immediately recreate the float and re-enter the failed open path.
+   */
+  @action.bound restoreFloatAsDocked(floatId: string): void {
+    const float = this.floatingPanelList.find((record) => record.id === floatId);
+    if (!float) {
+      return;
+    }
+    const panelIds = float.panelIds.filter((id) => id !== BASE_PANEL_ID && canPanelFloat(id));
+    this.floatingPanelList.remove(float);
+    for (const panelId of panelIds) {
+      const previous = this.panelStateRegistry.get(panelId);
+      const dockedPlacement =
+        previous?.lastPlacement?.mode === 'float' ? undefined : previous?.lastPlacement;
+      this.panelStateRegistry.set(
+        panelId,
+        dockedPlacement ? { open: false, lastPlacement: dockedPlacement } : { open: false },
+      );
+      this.openPanel(panelId);
+    }
+    this._applyGraph('restoreFloatAsDocked', { floatId });
+  }
+
   /** Records the display a float window was opened on (restore hint). */
   @action.bound setFloatingPanelDisplay(floatId: string, displayId: number | undefined): void {
     const float = this.floatingPanelList.find((record) => record.id === floatId);
@@ -865,10 +892,7 @@ export default class LayoutStore {
       const sanitized = sanitizeFloatingRecords([float], workAreas)[0];
       if (
         sanitized.displayId !== float.displayId ||
-        sanitized.bounds.x !== float.bounds.x ||
-        sanitized.bounds.y !== float.bounds.y ||
-        sanitized.bounds.width !== float.bounds.width ||
-        sanitized.bounds.height !== float.bounds.height
+        !floatingBoundsEqual(sanitized.bounds, float.bounds)
       ) {
         this._replaceFloatingRecord(float, sanitized);
       }
@@ -1548,11 +1572,16 @@ export default class LayoutStore {
     return ids[0] ?? BASE_PANEL_ID;
   }
 
+  /** True when an id is already claimed by a tree node or a floating record. */
+  private _isIdInUse(id: string): boolean {
+    return this.nodeRegistry.has(id) || this.floatingPanelList.some((record) => record.id === id);
+  }
+
   private _nextNodeId(prefix: string): string {
     let id: string;
     do {
       id = `${prefix}-${this.nextIdSeed()}`;
-    } while (this.nodeRegistry.has(id));
+    } while (this._isIdInUse(id));
     return id;
   }
 
@@ -1824,7 +1853,7 @@ export default class LayoutStore {
         },
         [],
       );
-      const id = this.floatingPanelList.some((float) => float.id === placement.containerId)
+      const id = this._isIdInUse(placement.containerId)
         ? this._nextNodeId('float')
         : placement.containerId;
       this.floatingPanelList.push({

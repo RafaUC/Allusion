@@ -91,13 +91,22 @@ export class DialogWindowManager {
       return;
     }
     this.opening.add(ownerToken);
+    let child: Window | null = null;
     try {
       const ownerDocument = this.ownerDocument(ownerToken);
       // The opener may live in another window's document, whose element
       // classes are not the main window's, so duck-type instead of `instanceof`.
       const active = ownerDocument.activeElement as HTMLElement | null;
       const opener = active !== null && typeof active.focus === 'function' ? active : null;
-      const child = window.open('', frameName, 'popup=1,width=720,height=520');
+      try {
+        child = window.open('', frameName, 'popup=1,width=720,height=520');
+      } catch (error) {
+        console.warn(
+          `[DialogWindowManager] Could not open a dialog window for ${ownerToken}`,
+          error,
+        );
+        child = null;
+      }
       if (child === null) {
         // The dialog state lives in the store, so a window the browser refused
         // to open must clear it instead of leaving an invisible open dialog.
@@ -121,6 +130,21 @@ export class DialogWindowManager {
       this.openers.set(ownerToken, opener);
       // Plain map: bump the version so the portal observer mounts the dialog.
       this.notify();
+    } catch (error) {
+      console.warn(
+        `[DialogWindowManager] Could not initialise a dialog window for ${ownerToken}`,
+        error,
+      );
+      this.disposeHandle(ownerToken);
+      this.disposeStyleSync(ownerToken);
+      if (child !== null) {
+        try {
+          child.close();
+        } catch {
+          // The browser may already have discarded the window.
+        }
+      }
+      this.failPendingDialogs(ownerToken);
     } finally {
       this.opening.delete(ownerToken);
     }
@@ -231,12 +255,14 @@ export class DialogWindowManager {
   }
 }
 
-let manager: DialogWindowManager | undefined;
+const managers = new WeakMap<LayoutStore, DialogWindowManager>();
 
 /** Process-wide manager; the main window is the only caller. */
 export function getDialogWindowManager(layoutStore: LayoutStore): DialogWindowManager {
+  let manager = managers.get(layoutStore);
   if (manager === undefined) {
     manager = new DialogWindowManager(layoutStore);
+    managers.set(layoutStore, manager);
   }
   return manager;
 }

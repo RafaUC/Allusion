@@ -213,21 +213,42 @@ class FloatDragCoordinatorImpl implements FloatDragCoordinator {
 
   refreshEnvironment(): void {
     const token = ++this.refreshToken;
-    void Promise.all([
+    void Promise.allSettled([
       RendererMessenger.getDockFloatMainBounds(),
       RendererMessenger.getDisplayWorkAreas(),
     ])
-      .then(([main, areas]) => {
+      .then(([mainResult, areasResult]) => {
         if (token !== this.refreshToken) {
           return;
         }
-        this.mainBounds = { ...main.bounds, zoom: main.zoom > 0 ? main.zoom : 1 };
-        this.workAreas = areas;
+        if (mainResult.status === 'fulfilled') {
+          const main = mainResult.value;
+          this.mainBounds = { ...main.bounds, zoom: main.zoom > 0 ? main.zoom : 1 };
+        }
+        if (areasResult.status === 'fulfilled') {
+          this.workAreas = areasResult.value;
+        }
       })
       .catch(() => {
         // The main process can be unavailable during teardown; keep the last
         // known geometry instead of blocking the gesture.
       });
+  }
+
+  /**
+   * Work areas used for clamping. When the display IPC has not resolved or
+   * failed, falling back to the main window bounds keeps a dragged or dropped
+   * float visible instead of letting it land off-screen.
+   */
+  private effectiveWorkAreas(): readonly FloatArea[] {
+    if (this.workAreas.length > 0) {
+      return this.workAreas;
+    }
+    const bounds = this.mainScreenBounds();
+    if (bounds.width <= 0 || bounds.height <= 0) {
+      return [];
+    }
+    return [{ x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height }];
   }
 
   startHeaderDrag(floatId: string, event: React.PointerEvent<HTMLElement>): void {
@@ -380,6 +401,7 @@ class FloatDragCoordinatorImpl implements FloatDragCoordinator {
       return;
     }
 
+    const workAreas = this.effectiveWorkAreas();
     const minHeight = session.collapsed ? FLOAT_COLLAPSED_HEIGHT : MIN_FLOAT_HEIGHT;
     if (session.kind === 'resize' && session.edge) {
       const resized = resizeFloatingBounds(
@@ -388,7 +410,7 @@ class FloatDragCoordinatorImpl implements FloatDragCoordinator {
         screenX - session.startScreenX,
         screenY - session.startScreenY,
       );
-      session.bounds = clampFloatingBounds(resized, this.workAreas, minHeight);
+      session.bounds = clampFloatingBounds(resized, workAreas, minHeight);
       this.sendBounds(session.floatId, session.bounds);
       return;
     }
@@ -399,7 +421,7 @@ class FloatDragCoordinatorImpl implements FloatDragCoordinator {
         screenX - session.startScreenX,
         screenY - session.startScreenY,
       );
-      session.bounds = clampFloatingBounds(translated, this.workAreas, minHeight);
+      session.bounds = clampFloatingBounds(translated, workAreas, minHeight);
       this.sendBounds(session.floatId, session.bounds);
     }
 
@@ -574,9 +596,10 @@ class FloatDragCoordinatorImpl implements FloatDragCoordinator {
     }
     // Desktop drop: split the tab into its own float. A single-tab float is
     // already there, so the store leaves it alone.
+    const workAreas = this.effectiveWorkAreas();
     const bounds = clampFloatingBounds(
-      getFloatingBoundsAt(session.lastScreenX, session.lastScreenY, this.workAreas),
-      this.workAreas,
+      getFloatingBoundsAt(session.lastScreenX, session.lastScreenY, workAreas),
+      workAreas,
     );
     this.layoutStore.splitFloatingTab(session.floatId, asPanelId(panelId), bounds);
   }
@@ -642,10 +665,8 @@ class FloatDragCoordinatorImpl implements FloatDragCoordinator {
       return null;
     }
     const activePanel = panelIds.includes(activePanelId) ? activePanelId : panelIds[0];
-    const bounds = clampFloatingBounds(
-      getFloatingBoundsAt(screenX, screenY, this.workAreas),
-      this.workAreas,
-    );
+    const workAreas = this.effectiveWorkAreas();
+    const bounds = clampFloatingBounds(getFloatingBoundsAt(screenX, screenY, workAreas), workAreas);
     if (
       this.provisionalPoolId !== null &&
       this.windows.reuseProvisional(this.provisionalPoolId, panelIds, activePanel, bounds)
@@ -667,6 +688,7 @@ class FloatDragCoordinatorImpl implements FloatDragCoordinator {
     if (!current) {
       return;
     }
+    const workAreas = this.effectiveWorkAreas();
     const bounds = clampFloatingBounds(
       {
         x: screenX - current.width / 2,
@@ -674,7 +696,7 @@ class FloatDragCoordinatorImpl implements FloatDragCoordinator {
         width: current.width,
         height: current.height,
       },
-      this.workAreas,
+      workAreas,
     );
     // Clamped against a work-area edge the bounds stop changing while the
     // cursor keeps moving; do not stream redundant window moves.
@@ -693,9 +715,10 @@ class FloatDragCoordinatorImpl implements FloatDragCoordinator {
     screenX: number,
     screenY: number,
   ): void {
+    const workAreas = this.effectiveWorkAreas();
     const bounds =
       this.provisionalBounds.get(floatId) ??
-      clampFloatingBounds(getFloatingBoundsAt(screenX, screenY, this.workAreas), this.workAreas);
+      clampFloatingBounds(getFloatingBoundsAt(screenX, screenY, workAreas), workAreas);
     this.provisionalBounds.delete(floatId);
     if (floatId === this.provisionalPoolId) {
       this.provisionalPoolId = null;

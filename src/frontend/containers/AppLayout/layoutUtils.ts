@@ -75,7 +75,9 @@ function isFloatingPanel(value: unknown): value is FloatingPanelState {
   const bounds = value.bounds;
   return (
     typeof value.id === 'string' &&
+    value.id.length > 0 &&
     Array.isArray(value.panelIds) &&
+    value.panelIds.length > 0 &&
     value.panelIds.every(isPanelId) &&
     isPanelId(value.activePanelId) &&
     isRecord(bounds) &&
@@ -170,13 +172,22 @@ function validateLayoutDTO(value: unknown): ValidationResult {
     };
   }
 
+  const seenFloatIds = new Set<string>();
   const floatingPanels = Array.isArray(value.floatingPanels)
     ? value.floatingPanels.filter((f): f is FloatingPanelState => {
-        const ok = isFloatingPanel(f);
-        if (!ok) {
+        if (!isFloatingPanel(f)) {
           issues.push({ level: 'warning', message: 'Dropped invalid floating panel record.' });
+          return false;
         }
-        return ok;
+        if (seenFloatIds.has(f.id)) {
+          issues.push({
+            level: 'warning',
+            message: `Dropped duplicate floating panel record "${f.id}".`,
+          });
+          return false;
+        }
+        seenFloatIds.add(f.id);
+        return true;
       })
     : [];
 
