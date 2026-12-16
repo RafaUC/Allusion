@@ -706,6 +706,9 @@ function createWindow() {
 
     // Dialog window: borderless, modal to the main window, hidden until the
     // React dialog is measured (DIALOG_WINDOW_READY).
+    // TODO(platform): verify on macOS that this modal child stays borderless
+    // and honors the measured bounds instead of becoming a native sheet; use a
+    // non-modal borderless window there if it does not.
     if (frameName === DIALOG_WINDOW_FRAME_NAME) {
       return {
         action: 'allow',
@@ -1494,6 +1497,10 @@ const collapsedFloatWindows = new Set<string>();
  * taller minimum height on frameless windows (~39 DIP at 100%, scaling with
  * DPI), so the native window may be taller than the store's collapsed bounds;
  * `setShape` limits drawing and hit testing to the bar.
+ *
+ * TODO(platform): Still doesn't set the correct collapsed height on windows, verify on Linux and macOS that the native window can reach
+ * this collapsed bar height (macOS currently skips `setShape`); otherwise keep
+ * the expanded minimum or mask the window instead of showing an empty tail.
  */
 function shapeCollapsedFloat(floatId: string, floatWindow: BrowserWindow): void {
   try {
@@ -1541,6 +1548,9 @@ function applyFloatWindowShape(
   }
 }
 
+// TODO(platform): verify float positioning and drag/resize on Linux Wayland;
+// if the compositor ignores `setBounds`, detect it and keep floats docked
+// instead of exposing a window the user cannot move.
 function scheduleFloatBounds(floatId: string, bounds: Rectangle): void {
   pendingFloatBounds.set(floatId, bounds);
   if (scheduledFloatBounds.has(floatId)) {

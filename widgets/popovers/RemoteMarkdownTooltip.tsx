@@ -2,12 +2,13 @@ import { Observer, observer } from 'mobx-react-lite';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { MarkdownRenderer } from 'src/frontend/components/MarkdownRenderer';
 import { useStore } from 'src/frontend/contexts/StoreContext';
+import { TooltipPromoteFooter, useMarkdownOverflow } from './markdownTooltip';
 import {
   RemoteMarkdownTooltipState,
   remoteTooltipState,
   requestRemoteTooltipClose,
   setRemoteTooltipHovered,
-} from 'src/frontend/layout/remoteTooltip';
+} from './remoteTooltip';
 import { getMarkdownTooltipLimits } from './tooltipSizing';
 
 /**
@@ -40,7 +41,6 @@ const PANEL_GAP = 8;
 
 const RemoteMarkdownTooltipSurface = ({ remote }: { remote: RemoteMarkdownTooltipState }) => {
   const { uiStore } = useStore();
-  const [canPromote, setCanPromote] = useState(false);
   const [viewport, setViewport] = useState(() => ({
     width: window.innerWidth,
     height: window.innerHeight,
@@ -48,6 +48,12 @@ const RemoteMarkdownTooltipSurface = ({ remote }: { remote: RemoteMarkdownToolti
   const [tooltipSize, setTooltipSize] = useState({ width: 0, height: 0 });
   const rootRef = useRef<HTMLDivElement | null>(null);
   const contentElRef = useRef<HTMLDivElement | null>(null);
+  const canPromote = useMarkdownOverflow(
+    contentElRef,
+    true,
+    document,
+    `${remote.id}\u0001${remote.content}`,
+  );
 
   useEffect(() => {
     const handleResize = () =>
@@ -73,59 +79,6 @@ const RemoteMarkdownTooltipSurface = ({ remote }: { remote: RemoteMarkdownToolti
     const resizeObserver = new ResizeObserver(updateSize);
     resizeObserver.observe(element);
     return () => resizeObserver.disconnect();
-  }, [remote.id, remote.content]);
-
-  useEffect(() => {
-    const element = contentElRef.current;
-    if (element === null) {
-      return;
-    }
-    let cancelled = false;
-    let frame = 0;
-    const measure = () => {
-      if (cancelled) {
-        return;
-      }
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        if (cancelled || contentElRef.current === null) {
-          return;
-        }
-        const el = contentElRef.current;
-        const overflows =
-          el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1;
-        setCanPromote((previous) => (previous === overflows ? previous : overflows));
-      });
-    };
-    measure();
-    const resizeObserver = new ResizeObserver(measure);
-    resizeObserver.observe(element);
-    const inner = element.firstElementChild;
-    if (inner !== null) {
-      resizeObserver.observe(inner);
-    }
-    const mutationObserver = new MutationObserver(measure);
-    mutationObserver.observe(element, {
-      childList: true,
-      subtree: true,
-      characterData: true,
-      attributes: true,
-    });
-    element.addEventListener('load', measure, true);
-    window.addEventListener('resize', measure);
-    document.fonts.ready.then(() => {
-      if (!cancelled) {
-        measure();
-      }
-    });
-    return () => {
-      cancelled = true;
-      cancelAnimationFrame(frame);
-      resizeObserver.disconnect();
-      mutationObserver.disconnect();
-      element.removeEventListener('load', measure, true);
-      window.removeEventListener('resize', measure);
-    };
   }, [remote.id, remote.content]);
 
   useEffect(() => {
@@ -265,18 +218,7 @@ const RemoteMarkdownTooltipSurface = ({ remote }: { remote: RemoteMarkdownToolti
           )}
         </Observer>
       </div>
-      {canPromote && (
-        <div className="tooltip-promote-footer">
-          <button
-            type="button"
-            className="btn-minimal tooltip-promote-button"
-            aria-label="Open full view"
-            onClick={handlePromote}
-          >
-            Open full view
-          </button>
-        </div>
-      )}
+      {canPromote && <TooltipPromoteFooter onPromote={handlePromote} />}
     </div>
   );
 };

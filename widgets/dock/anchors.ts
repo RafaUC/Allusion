@@ -43,6 +43,16 @@ export interface AnchorHit<P = string> {
   tabIndex?: number;
 }
 
+/** Stable identity of a drop anchor, or empty when there is no anchor. */
+export function anchorKey(anchor: AnchorHit | null): string {
+  if (anchor === null) {
+    return '';
+  }
+  return `${anchor.containerId}|${anchor.mode}|${anchor.panelId ?? ''}|${anchor.groupId ?? ''}|${
+    anchor.tabIndex ?? ''
+  }`;
+}
+
 export interface AnchorCandidate<P = string> {
   containerId: string;
   panelId?: P;

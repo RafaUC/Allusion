@@ -6,13 +6,13 @@
  * same variables so changing them adjusts both the CSS fallback and the
  * floating-ui/remote max-size logic, including the absolute pixel cap in `min()`.
  */
-export const MARKDOWN_TOOLTIP_MAX_WIDTH_VAR = '--tooltip-markdown-max-width';
-export const MARKDOWN_TOOLTIP_MAX_HEIGHT_VAR = '--tooltip-markdown-max-height';
+const MARKDOWN_TOOLTIP_MAX_WIDTH_VAR = '--tooltip-markdown-max-width';
+const MARKDOWN_TOOLTIP_MAX_HEIGHT_VAR = '--tooltip-markdown-max-height';
 
-export const DEFAULT_MARKDOWN_TOOLTIP_MAX_WIDTH_FACTOR = 0.7;
-export const DEFAULT_MARKDOWN_TOOLTIP_MAX_HEIGHT_FACTOR = 0.8;
-export const DEFAULT_MARKDOWN_TOOLTIP_MAX_WIDTH_PX = 1100;
-export const DEFAULT_MARKDOWN_TOOLTIP_MAX_HEIGHT_PX = 800;
+const DEFAULT_MARKDOWN_TOOLTIP_MAX_WIDTH_FACTOR = 0.7;
+const DEFAULT_MARKDOWN_TOOLTIP_MAX_HEIGHT_FACTOR = 0.8;
+const DEFAULT_MARKDOWN_TOOLTIP_MAX_WIDTH_PX = 1100;
+const DEFAULT_MARKDOWN_TOOLTIP_MAX_HEIGHT_PX = 800;
 
 export interface MarkdownTooltipLimit {
   /** Viewport fraction, e.g. 0.7 for 70vw / 0.8 for 80vh. */
