@@ -1,12 +1,12 @@
 import { VirtualElement, autoPlacement, offset, shift, size } from '@floating-ui/core';
 import { useFloating } from '@floating-ui/react-dom';
+import { DIALOG_MAIN_OWNER } from 'common/dialogWindow';
 import { IS_DEV } from 'common/process';
 import { runInAction } from 'mobx';
 import { Observer } from 'mobx-react-lite';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { MarkdownRenderer } from 'src/frontend/components/MarkdownRenderer';
 import { TEST_MARKDOWN_TEXT } from 'src/frontend/components/MarkdownTest';
-import { useDialogOwner } from 'src/frontend/contexts/DialogOwnerContext';
 import { useStore } from 'src/frontend/contexts/StoreContext';
 import {
   hideRemoteTooltip,
@@ -18,6 +18,7 @@ import {
 import { RendererMessenger } from 'src/ipc/renderer';
 import { TooltipType } from 'widgets/utility';
 import { getMarkdownTooltipLimits } from './tooltipSizing';
+import { usePanelWindow } from 'src/frontend/windows/DockFloatWindows';
 
 const DEBUG_TOOLTIP_AT_CURSOR = (false as boolean) && IS_DEV;
 
@@ -75,7 +76,7 @@ export const TooltipLayer = ({ document }: { document: Document }) => {
     ],
   });
   const { uiStore, layoutStore } = useStore();
-  const ownerToken = useDialogOwner();
+  const windowToken = usePanelWindow();
   const [isOpen, setIsOpen] = useState(false);
   const [content, setContent] = useState('');
   const [kind, setKind] = useState<TooltipType | undefined>('text');
@@ -424,14 +425,14 @@ export const TooltipLayer = ({ document }: { document: Document }) => {
     kind?.startsWith('markdown') === true &&
     document !== window.document &&
     document.body.classList.contains('dock-float-doc') &&
-    ownerToken !== 'main';
+    windowToken !== DIALOG_MAIN_OWNER;
 
   useEffect(() => {
     if (!remoteEligible) {
       return;
     }
     const floatRecord = runInAction(() => {
-      const record = layoutStore.floatingPanels.find((entry) => entry.id === ownerToken);
+      const record = layoutStore.floatingPanels.find((entry) => entry.id === windowToken);
       return record ? { bounds: { ...record.bounds } } : null;
     });
     if (floatRecord === null) {
@@ -458,7 +459,6 @@ export const TooltipLayer = ({ document }: { document: Document }) => {
           content,
           kind,
           title,
-          ownerToken,
           panelRect,
         });
         remoteIdRef.current = shownId;
@@ -480,16 +480,16 @@ export const TooltipLayer = ({ document }: { document: Document }) => {
         setRemoteActive(false);
       }
     };
-  }, [remoteEligible, content, kind, title, ownerToken, document, layoutStore, closeTooltip]);
+  }, [remoteEligible, content, kind, title, windowToken, document, layoutStore, closeTooltip]);
 
   const handlePromote = useCallback(
     (event: React.MouseEvent<HTMLButtonElement>) => {
       event.preventDefault();
       event.stopPropagation();
-      uiStore.openMarkdownDetail(content, title || 'Details', ownerToken);
+      uiStore.openMarkdownDetail(content, title || 'Details');
       closeTooltip();
     },
-    [closeTooltip, content, ownerToken, title, uiStore],
+    [closeTooltip, content, title, uiStore],
   );
 
   return (

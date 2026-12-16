@@ -145,7 +145,7 @@ const RemoteMarkdownTooltipSurface = ({ remote }: { remote: RemoteMarkdownToolti
   const handlePromote = (event: React.MouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
     event.stopPropagation();
-    uiStore.openMarkdownDetail(remote.content, remote.title || 'Details', remote.ownerToken);
+    uiStore.openMarkdownDetail(remote.content, remote.title || 'Details');
     requestRemoteTooltipClose(remote.id);
   };
 

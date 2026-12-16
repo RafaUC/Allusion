@@ -13,7 +13,6 @@ import { ITreeItem, createBranchOnKeyDown } from 'widgets/tree';
 import { RendererMessenger } from '../../../../ipc/renderer';
 import { AppToaster } from '../../../components/Toaster';
 import DropContext from '../../../contexts/DropContext';
-import { useDialogOwner } from '../../../contexts/DialogOwnerContext';
 import { useStore } from '../../../contexts/StoreContext';
 import { DnDLocationType, useLocationDnD } from '../../../contexts/TagDnDContext';
 import { ClientLocation, ClientSubLocation } from '../../../entities/Location';
@@ -153,7 +152,6 @@ const getHandleClickCallback = (
 
 const customKeys = (
   uiStore: UiStore,
-  ownerToken: string,
   search: (path: string) => void,
   event: React.KeyboardEvent<HTMLLIElement>,
   nodeData: ClientLocation | ClientSubLocation,
@@ -173,7 +171,7 @@ const customKeys = (
     case 'Delete':
       if (nodeData instanceof ClientLocation) {
         event.stopPropagation();
-        uiStore.openLocationRemoval(nodeData, ownerToken);
+        uiStore.openLocationRemoval(nodeData);
       }
       break;
 
@@ -190,7 +188,6 @@ const DirectoryMenu = observer(
   //
   ({ location }: { location: ClientLocation | ClientSubLocation }) => {
     const { uiStore } = useStore();
-    const ownerToken = useDialogOwner();
 
     const path = location instanceof ClientLocation ? location.path : location.path;
 
@@ -225,7 +222,7 @@ const DirectoryMenu = observer(
     return (
       <>
         <MenuItem
-          onClick={() => uiStore.openLocationPropertiesEditor(location, ownerToken)} //
+          onClick={() => uiStore.openLocationPropertiesEditor(location)} //
           text="Edit Tags"
           icon={IconSet.TAG_GROUP}
         />
@@ -258,7 +255,7 @@ const DirectoryMenu = observer(
             onClick={
               location.isExcluded
                 ? location.toggleExcluded
-                : () => uiStore.openSubLocationExclusion(location, ownerToken)
+                : () => uiStore.openSubLocationExclusion(location)
             }
             text={location.isExcluded ? 'Re-include' : 'Exclude'}
             icon={!location.isExcluded ? IconSet.HIDDEN : IconSet.PREVIEW}
@@ -278,11 +275,10 @@ const LocationTreeContextMenu = observer(
   //
   ({ location }: { location: ClientLocation }) => {
     const { uiStore } = useStore();
-    const ownerToken = useDialogOwner();
 
     const openDeleteDialog = useCallback(
-      () => uiStore.openLocationRemoval(location, ownerToken),
-      [location, ownerToken, uiStore],
+      () => uiStore.openLocationRemoval(location),
+      [location, uiStore],
     );
 
     if (location.isBroken) {
@@ -290,7 +286,7 @@ const LocationTreeContextMenu = observer(
         <Menu>
           <MenuItem
             text="Open Recovery Panel"
-            onClick={() => uiStore.openLocationRecovery(location.id, ownerToken)}
+            onClick={() => uiStore.openLocationRecovery(location.id)}
             icon={IconSet.WARNING_BROKEN_LINK}
           />
           <MenuItem text="Delete" onClick={openDeleteDialog} icon={IconSet.DELETE} />
@@ -378,7 +374,6 @@ const DnDHelper = createDragReorderHelper('locations-dnd-preview', DnDLocationTy
 const Location = observer(
   ({ nodeData, treeData }: { nodeData: ClientLocation; treeData: ITreeData }) => {
     const { uiStore, locationStore } = useStore();
-    const ownerToken = useDialogOwner();
     const { expansion } = treeData;
     const show = useContextMenu();
     const handleContextMenu = useCallback(
@@ -482,9 +477,7 @@ const Location = observer(
           : IconSet.LOADING}
         <div className="label-text">{nodeData.name}</div>
         {nodeData.isBroken ? (
-          <span onClick={() => uiStore.openLocationRecovery(nodeData.id, ownerToken)}>
-            {IconSet.WARNING}
-          </span>
+          <span onClick={() => uiStore.openLocationRecovery(nodeData.id)}>{IconSet.WARNING}</span>
         ) : // Indicates whether this item is being searched
         // TODO: disabled for now; Feels very unnatural in combination with the indicator+button of the Tag
         // <span className="indicator" aria-hidden={!isSearched}>
@@ -514,7 +507,6 @@ const LocationLabel = ({ nodeData, treeData }: { nodeData: any; treeData: any })
 
 const LocationsTree = () => {
   const { locationStore, uiStore } = useStore();
-  const ownerToken = useDialogOwner();
   const [expansion, setExpansion] = useState<IExpansionState>({});
   const treeData: ITreeData = useMemo<ITreeData>(
     () => ({
@@ -538,11 +530,11 @@ const LocationsTree = () => {
         isExpanded,
         () => {},
         toggleExpansion,
-        customKeys.bind(null, uiStore, ownerToken, (path: string) =>
+        customKeys.bind(null, uiStore, (path: string) =>
           uiStore.replaceSearchCriteria(pathCriteria(path)),
         ),
       ),
-    [ownerToken, uiStore],
+    [uiStore],
   );
 
   useAutorun(() => {
@@ -577,7 +569,6 @@ const LocationsTree = () => {
 
 const LocationsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
   const { locationStore, uiStore } = useStore();
-  const ownerToken = useDialogOwner();
 
   // TODO: Offer option to replace child location(s) with the parent loc, so no data of imported images is lost
   const handleChooseWatchedDir = useCallback(async () => {
@@ -634,10 +625,8 @@ const LocationsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
       return;
     }
 
-    locationStore
-      .create(path)
-      .then((location) => uiStore.openLocationCreation(location, ownerToken));
-  }, [locationStore, ownerToken, uiStore]);
+    locationStore.create(path).then((location) => uiStore.openLocationCreation(location));
+  }, [locationStore, uiStore]);
 
   const isEmpty = locationStore.locationList.length === 0;
   // Detect file dropping and show a blue outline around location panel

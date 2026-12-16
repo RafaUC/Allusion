@@ -5,7 +5,6 @@ import React from 'react';
 
 import { IconSet } from 'widgets';
 import { MenuItem, MenuRadioItem, MenuSubItem } from 'widgets/menus';
-import { useDialogOwner } from '../../contexts/DialogOwnerContext';
 import { useStore } from '../../contexts/StoreContext';
 import { ClientFile } from '../../entities/File';
 import {
@@ -24,7 +23,6 @@ import { runInAction } from 'mobx';
 
 export const MissingFileMenuItems = observer(() => {
   const { uiStore, fileStore } = useStore();
-  const ownerToken = useDialogOwner();
   return (
     <>
       <MenuItem
@@ -35,7 +33,7 @@ export const MissingFileMenuItems = observer(() => {
       />
       <MenuItem onClick={uiStore.copyTagsToClipboard} text="Copy Tags" icon={IconSet.TAG_GROUP} />
       <MenuItem
-        onClick={() => uiStore.openToolbarFileRemover(ownerToken)}
+        onClick={() => uiStore.openToolbarFileRemover()}
         text="Delete Missing File Data"
         icon={IconSet.DELETE}
       />
@@ -315,11 +313,10 @@ export const SlideFileViewerMenuItems = observer(({ file }: { file: ClientFile }
 
 export const ExternalAppMenuItems = observer(({ file }: { file: ClientFile }) => {
   const { uiStore } = useStore();
-  const ownerToken = useDialogOwner();
   return (
     <>
       <MenuItem
-        onClick={() => uiStore.openExternal(true, ownerToken)}
+        onClick={() => uiStore.openExternal(true)}
         text="Open External"
         icon={IconSet.OPEN_EXTERNAL}
         disabled={file.isBroken}
@@ -338,7 +335,7 @@ export const ExternalAppMenuItems = observer(({ file }: { file: ClientFile }) =>
         disabled={file.isBroken}
       />
       <MenuItem
-        onClick={() => uiStore.openMoveFilesToTrash(ownerToken)}
+        onClick={() => uiStore.openMoveFilesToTrash()}
         text={`Delete file${uiStore.fileSelection.size > 1 ? 's' : ''}`}
         icon={IconSet.DELETE}
         disabled={file.isBroken}
@@ -349,7 +346,6 @@ export const ExternalAppMenuItems = observer(({ file }: { file: ClientFile }) =>
 
 export const FileTagMenuItems = observer(({ file, tag }: { file?: ClientFile; tag: ClientTag }) => {
   const { uiStore } = useStore();
-  const ownerToken = useDialogOwner();
   const ctxTags = uiStore.getTagContextItems(tag.id);
   return (
     <>
@@ -360,17 +356,17 @@ export const FileTagMenuItems = observer(({ file, tag }: { file?: ClientFile; ta
         disabled={file ? file.isBroken : false}
       />
       <MenuItem
-        onClick={() => uiStore.openTagPropertiesEditor(tag, ownerToken)}
+        onClick={() => uiStore.openTagPropertiesEditor(tag)}
         text="Edit Tag"
         icon={IconSet.EDIT}
       />
       <MenuItem
-        onClick={() => uiStore.openTagMovePanel(tag, ownerToken)}
+        onClick={() => uiStore.openTagMovePanel(tag)}
         text="Move Tag To"
         icon={IconSet.TAG_GROUP}
       />
       <MenuItem
-        onClick={() => uiStore.openTagMergePanel(tag, ownerToken)}
+        onClick={() => uiStore.openTagMergePanel(tag)}
         text="Merge Tag With"
         icon={IconSet.TAG_GROUP}
         disabled={ctxTags.some((tag) => tag.subTags.length > 0)}
@@ -387,7 +383,6 @@ export const FileTagMenuItems = observer(({ file, tag }: { file?: ClientFile; ta
 export const EditorTagSummaryItems = observer(
   ({ tag, beforeSelect }: { tag: ClientTag; beforeSelect: () => void }) => {
     const { uiStore } = useStore();
-    const ownerToken = useDialogOwner();
     const ctxTags = uiStore.getTagContextItems(tag.id);
     return (
       <>
@@ -402,18 +397,18 @@ export const EditorTagSummaryItems = observer(
         <MenuItem
           onClick={() => {
             beforeSelect();
-            uiStore.openTagPropertiesEditor(tag, ownerToken);
+            uiStore.openTagPropertiesEditor(tag);
           }}
           text="Edit Tag"
           icon={IconSet.EDIT}
         />
         <MenuItem
-          onClick={() => uiStore.openTagMovePanel(tag, ownerToken)}
+          onClick={() => uiStore.openTagMovePanel(tag)}
           text="Move To"
           icon={IconSet.TAG_GROUP}
         />
         <MenuItem
-          onClick={() => uiStore.openTagMergePanel(tag, ownerToken)}
+          onClick={() => uiStore.openTagMergePanel(tag)}
           text="Merge With"
           icon={IconSet.TAG_GROUP}
           disabled={ctxTags.some((tag) => tag.subTags.length > 0)}

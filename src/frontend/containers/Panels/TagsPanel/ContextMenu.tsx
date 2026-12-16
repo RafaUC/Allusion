@@ -5,7 +5,6 @@ import { HexColorPicker } from 'react-colorful';
 import { IconSet } from 'widgets';
 import { Menu, MenuCheckboxItem, MenuDivider, MenuItem, MenuSubItem } from 'widgets/menus';
 import { useStore } from '../../../contexts/StoreContext';
-import { useDialogOwner } from '../../../contexts/DialogOwnerContext';
 import { ClientTagSearchCriteria } from '../../../entities/SearchCriteria';
 import { ClientTag } from '../../../entities/Tag';
 import { Action, Factory } from './state';
@@ -119,7 +118,6 @@ interface IContextMenuProps {
 export const TagItemContextMenu = observer((props: IContextMenuProps) => {
   const { tag, dispatch, pos } = props;
   const { tagStore, uiStore } = useStore();
-  const ownerToken = useDialogOwner();
   const ctxTags = uiStore.getTagContextItems(tag.id);
 
   return (
@@ -135,7 +133,7 @@ export const TagItemContextMenu = observer((props: IContextMenuProps) => {
         icon={IconSet.TAG_ADD}
       />
       <MenuItem
-        onClick={() => uiStore.openTagPropertiesEditor(tag, ownerToken)}
+        onClick={() => uiStore.openTagPropertiesEditor(tag)}
         text="Edit Tag"
         icon={IconSet.EDIT}
       />
@@ -155,13 +153,13 @@ export const TagItemContextMenu = observer((props: IContextMenuProps) => {
         onClick={tag.toggleHidden}
       />
       <MenuItem
-        onClick={() => uiStore.openTagMergePanel(tag, ownerToken)}
+        onClick={() => uiStore.openTagMergePanel(tag)}
         text="Merge With"
         icon={IconSet.TAG_GROUP}
         disabled={ctxTags.some((tag) => tag.subTags.length > 0)}
       />
       <MenuItem //
-        onClick={() => uiStore.openTagRemoval(tag, ownerToken)}
+        onClick={() => uiStore.openTagRemoval(tag)}
         text="Delete"
         icon={IconSet.DELETE}
       />
@@ -201,7 +199,7 @@ export const TagItemContextMenu = observer((props: IContextMenuProps) => {
         disabled={pos === tag.parent.subTags.length}
       />
       <MenuItem
-        onClick={() => uiStore.openTagMovePanel(tag, ownerToken)}
+        onClick={() => uiStore.openTagMovePanel(tag)}
         text="Move To"
         icon={IconSet.TAG_GROUP}
       />

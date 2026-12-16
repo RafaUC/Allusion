@@ -9,7 +9,6 @@ import { Callout } from 'widgets/notifications';
 import { Toolbar, ToolbarButton } from 'widgets/toolbar';
 import Tree, { ITreeItem, createBranchOnKeyDown } from 'widgets/tree';
 import { generateId } from '../../../../api/id';
-import { useDialogOwner } from '../../../contexts/DialogOwnerContext';
 import { useStore } from '../../../contexts/StoreContext';
 import { DnDSearchType, SearchDnDProvider, useSearchDnD } from '../../../contexts/TagDnDContext';
 import { ClientFileSearchCriteria, CustomKeyDict } from '../../../entities/SearchCriteria';
@@ -44,7 +43,6 @@ const isExpanded = (nodeData: ClientFileSearchItem, treeData: ITreeData) =>
 
 const customKeys = (
   uiStore: ReturnType<typeof useStore>['uiStore'],
-  ownerToken: string,
   search: (crits: ClientFileSearchCriteria[] | ClientSearchGroup, searchMatchAny: boolean) => void,
   event: React.KeyboardEvent<HTMLLIElement>,
   nodeData: ClientFileSearchItem | ClientFileSearchCriteria,
@@ -69,7 +67,7 @@ const customKeys = (
     case 'Delete':
       if (nodeData instanceof ClientFileSearchItem) {
         event.stopPropagation();
-        uiStore.openSavedSearchRemoval(nodeData, ownerToken);
+        uiStore.openSavedSearchRemoval(nodeData);
       }
       break;
 
@@ -116,12 +114,11 @@ const SearchItemContextMenu = observer(
   //
   ({ searchItem }: IContextMenuProps) => {
     const { uiStore, searchStore } = useStore();
-    const ownerToken = useDialogOwner();
     return (
       <Menu>
         <MenuItem
           text="Edit"
-          onClick={() => uiStore.openSavedSearchEditor(searchItem, ownerToken)}
+          onClick={() => uiStore.openSavedSearchEditor(searchItem)}
           icon={IconSet.EDIT}
         />
         <MenuItem
@@ -136,7 +133,7 @@ const SearchItemContextMenu = observer(
         />
         <MenuItem
           text="Delete"
-          onClick={() => uiStore.openSavedSearchRemoval(searchItem, ownerToken)}
+          onClick={() => uiStore.openSavedSearchRemoval(searchItem)}
           icon={IconSet.DELETE}
         />
       </Menu>
@@ -150,7 +147,6 @@ const SearchItem = observer(
   ({ nodeData }: { nodeData: ClientFileSearchItem; treeData: ITreeData }) => {
     const rootStore = useStore();
     const { uiStore, searchStore } = rootStore;
-    const ownerToken = useDialogOwner();
     const show = useContextMenu();
     const handleContextMenu = useCallback(
       (event: React.MouseEvent<HTMLDivElement, MouseEvent>) => {
@@ -176,9 +172,9 @@ const SearchItem = observer(
       (e: React.MouseEvent<HTMLButtonElement>) => {
         e.preventDefault();
         e.stopPropagation();
-        uiStore.openSavedSearchEditor(nodeData, ownerToken);
+        uiStore.openSavedSearchEditor(nodeData);
       },
-      [nodeData, ownerToken, uiStore],
+      [nodeData, uiStore],
     );
 
     const dndData = useSearchDnD();
@@ -314,7 +310,6 @@ const SearchItemNode = observer(({ nodeData }: SearchItemCriteriaProps) => {
 const SavedSearchesList = () => {
   const rootStore = useStore();
   const { searchStore, uiStore } = rootStore;
-  const ownerToken = useDialogOwner();
   const [expansion, setExpansion] = useState<IExpansionState>({});
   const treeData: ITreeData = useMemo<ITreeData>(
     () => ({
@@ -341,7 +336,6 @@ const SavedSearchesList = () => {
         customKeys.bind(
           null,
           uiStore,
-          ownerToken,
           (crits: ClientFileSearchCriteria[] | ClientSearchGroup, searchMatchAny: boolean) => {
             uiStore.replaceSearchCriterias(crits);
             if (uiStore.searchMatchAny !== searchMatchAny) {
@@ -350,7 +344,7 @@ const SavedSearchesList = () => {
           },
         ),
       ),
-    [ownerToken, uiStore],
+    [uiStore],
   );
 
   useAutorun(() => {
@@ -377,7 +371,6 @@ const SavedSearchesList = () => {
 const SavedSearchesPanel = observer((props: Partial<MultiSplitPaneProps>) => {
   const rootStore = useStore();
   const { searchStore, uiStore } = rootStore;
-  const ownerToken = useDialogOwner();
 
   const isEmpty = searchStore.searchList.length === 0;
 
@@ -395,7 +388,7 @@ const SavedSearchesPanel = observer((props: Partial<MultiSplitPaneProps>) => {
         );
       }),
     );
-    uiStore.openSavedSearchEditor(savedSearch, ownerToken);
+    uiStore.openSavedSearchEditor(savedSearch);
   };
 
   const data = useRef(observable({ source: undefined }));

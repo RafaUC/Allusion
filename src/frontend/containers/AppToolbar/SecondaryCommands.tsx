@@ -4,7 +4,6 @@ import { observer } from 'mobx-react-lite';
 import { IconSet, KeyCombo } from 'widgets';
 import { MenuButton, MenuCheckboxItem, MenuDivider, MenuItem, MenuSubItem } from 'widgets/menus';
 import { RendererMessenger } from 'src/ipc/renderer';
-import { useDialogOwner } from 'src/frontend/contexts/DialogOwnerContext';
 import { useStore } from 'src/frontend/contexts/StoreContext';
 import {
   TOGGLEABLE_TOOLBAR_ITEM_IDS,
@@ -20,7 +19,6 @@ const SecondaryCommands = observer(
     onToggleToolbarEditing?: () => void;
   }) => {
     const { uiStore, layoutStore } = useStore();
-    const ownerToken = useDialogOwner();
     return (
       <MenuButton
         icon={IconSet.MORE}
@@ -54,7 +52,7 @@ const SecondaryCommands = observer(
         )}
         <MenuItem
           icon={IconSet.SEARCH_EXTENDED}
-          onClick={() => uiStore.toggleAdvancedSearch(ownerToken)}
+          onClick={() => uiStore.toggleAdvancedSearch()}
           text="Advanced Search"
           accelerator={<KeyCombo combo={uiStore.hotkeyMap.advancedSearch} />}
         />

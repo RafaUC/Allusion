@@ -203,7 +203,7 @@ export const DOCK_FLOAT_TOGGLE_DEVTOOLS = 'DOCK_FLOAT_TOGGLE_DEVTOOLS';
 export const DOCK_FLOAT_DISPLAYS_CHANGED = 'DOCK_FLOAT_DISPLAYS_CHANGED';
 
 ////////////////// Dialog windows //////////////////
-/** Renderer asks for the opener content bounds and display work area. */
+/** Renderer asks for the main-window bounds and display work area. */
 export const DIALOG_WINDOW_GET_OWNER_LAYOUT = 'DIALOG_WINDOW_GET_OWNER_LAYOUT';
 /** Renderer mounted and measured the dialog; the main process shows it. */
 export const DIALOG_WINDOW_READY = 'DIALOG_WINDOW_READY';
@@ -214,11 +214,6 @@ export const DIALOG_WINDOW_CLOSE = 'DIALOG_WINDOW_CLOSE';
 /** Main process reports the dialog window closed (OS close, quit, reload). */
 export const DIALOG_WINDOW_CLOSED = 'DIALOG_WINDOW_CLOSED';
 
-export type DialogWindowOwnerMessage = {
-  /** `main` or the id of the owning float. */
-  ownerToken: string;
-};
-
 export type DialogWindowOwnerLayoutMessage = {
   ownerBounds: { x: number; y: number; width: number; height: number };
   workArea: { x: number; y: number; width: number; height: number };
@@ -227,15 +222,7 @@ export type DialogWindowOwnerLayoutMessage = {
 };
 
 export type DialogWindowSizeMessage = {
-  /** `main` or the id of the owning float; each owner has one dialog window. */
-  ownerToken: string;
   /** Measured dialog content size in CSS pixels. */
   width: number;
   height: number;
 };
-
-export type DialogWindowIdMessage = {
-  ownerToken: string;
-};
-
-export type DialogWindowClosedMessage = DialogWindowIdMessage;

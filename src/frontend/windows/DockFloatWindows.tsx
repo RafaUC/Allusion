@@ -1,5 +1,5 @@
 import { observer } from 'mobx-react-lite';
-import React, { useEffect, useRef } from 'react';
+import React, { createContext, useContext, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { IS_DEV } from 'common/process';
 
@@ -7,7 +7,6 @@ import { DockFloatWindow, type DockPanelRenderProps } from 'widgets/dock';
 import { ContextMenuLayer } from 'widgets/menus';
 
 import { PANEL_CAPABILITIES, isPanelId, PANEL_METADATA } from '../containers/AppLayout/panelIds';
-import { DialogOwnerContext } from '../contexts/DialogOwnerContext';
 import { PanelDocumentContext } from '../contexts/PanelDocumentContext';
 import { useStore } from '../contexts/StoreContext';
 import type { FloatDragCoordinator } from '../layout/floatDrag';
@@ -15,6 +14,20 @@ import { copyFloatingRecord } from '../layout/floating';
 import { RendererMessenger } from '../../ipc/renderer';
 import Overlay from '../Overlay';
 import { getDockWindowManager } from './DockWindowManager';
+import { DIALOG_MAIN_OWNER } from 'common/dialogWindow';
+
+/**
+ * Window token of the window that renders the current subtree.
+ *
+ * Panels portalled into a float provide the float id so window-scoped features
+ * (per-window tooltip fallback and anchor mapping) know their owning window.
+ * The main window and dialog windows use `DIALOG_MAIN_OWNER`.
+ */
+export const PanelWindowContext = createContext<string>(DIALOG_MAIN_OWNER);
+
+export function usePanelWindow(): string {
+  return useContext(PanelWindowContext);
+}
 
 interface DockFloatWindowsProps {
   renderPanel: (props: DockPanelRenderProps) => React.ReactNode;
@@ -71,7 +84,7 @@ export const DockFloatWindows = observer(({ renderPanel, coordinator }: DockFloa
     const floatId = float.id;
     return createPortal(
       <PanelDocumentContext.Provider value={handle.document}>
-        <DialogOwnerContext.Provider value={floatId}>
+        <PanelWindowContext.Provider value={floatId}>
           {/* The float owns its own context-menu host and overlay root, so a
               menu/popover/tooltip opened inside it renders in its document. */}
           <ContextMenuLayer>
@@ -115,7 +128,7 @@ export const DockFloatWindows = observer(({ renderPanel, coordinator }: DockFloa
             />
           </ContextMenuLayer>
           <Overlay document={handle.document} />
-        </DialogOwnerContext.Provider>
+        </PanelWindowContext.Provider>
       </PanelDocumentContext.Provider>,
       handle.root,
       handle.floatId,
