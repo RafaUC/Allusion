@@ -8,6 +8,7 @@ import React, {
   useState,
 } from 'react';
 import {
+  anchorKey,
   LAYOUT_ROOT_CONTAINER_ID,
   resolveDropAnchor,
   type AnchorCandidate,
@@ -285,15 +286,11 @@ export const DockRoot = (props: DockRootProps) => {
       return undefined;
     }
     return anchorBridge.subscribeHoveredAnchor((anchor) => {
-      const anchorKey = anchor
-        ? `${anchor.containerId}|${anchor.mode}|${anchor.panelId ?? ''}|${anchor.groupId ?? ''}|${
-            anchor.tabIndex ?? ''
-          }`
-        : '';
-      if (anchorKey === anchorKeyRef.current) {
+      const key = anchorKey(anchor);
+      if (key === anchorKeyRef.current) {
         return;
       }
-      anchorKeyRef.current = anchorKey;
+      anchorKeyRef.current = key;
       setHoveredAnchor(anchor);
     });
   }, [anchorBridge]);
@@ -385,18 +382,14 @@ export const DockRoot = (props: DockRootProps) => {
         }
 
         setDragPosition({ x: event.clientX, y: event.clientY });
-        const anchorKey = hit
-          ? `${hit.containerId}|${hit.mode}|${hit.panelId ?? ''}|${hit.groupId ?? ''}|${
-              hit.tabIndex ?? ''
-            }`
-          : '';
+        const key = anchorKey(hit);
         // Only publish a new anchor when the resolved target changes. Moving the
         // pointer inside the same anchor must not re-render the tab strips or the
         // rest of the dock tree.
-        if (anchorKey === anchorKeyRef.current) {
+        if (key === anchorKeyRef.current) {
           return;
         }
-        anchorKeyRef.current = anchorKey;
+        anchorKeyRef.current = key;
         setHoveredAnchor(hit);
 
         const anchor: DockAnchorTarget | null = hit

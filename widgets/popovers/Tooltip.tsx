@@ -8,16 +8,17 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { MarkdownRenderer } from 'src/frontend/components/MarkdownRenderer';
 import { TEST_MARKDOWN_TEXT } from 'src/frontend/components/MarkdownTest';
 import { useStore } from 'src/frontend/contexts/StoreContext';
+import { RendererMessenger } from 'src/ipc/renderer';
+import { TooltipType } from 'widgets/utility';
+import { TooltipPromoteFooter, useMarkdownOverflow } from './markdownTooltip';
+import { getMarkdownTooltipLimits } from './tooltipSizing';
 import {
   hideRemoteTooltip,
   isRemoteTooltipHovered,
   setRemoteTooltipCloseHandler,
   showRemoteTooltip,
   waitForRemoteTooltipLeave,
-} from 'src/frontend/layout/remoteTooltip';
-import { RendererMessenger } from 'src/ipc/renderer';
-import { TooltipType } from 'widgets/utility';
-import { getMarkdownTooltipLimits } from './tooltipSizing';
+} from './remoteTooltip';
 import { usePanelWindow } from 'src/frontend/windows/DockFloatWindows';
 
 const DEBUG_TOOLTIP_AT_CURSOR = (false as boolean) && IS_DEV;
@@ -81,7 +82,6 @@ export const TooltipLayer = ({ document }: { document: Document }) => {
   const [content, setContent] = useState('');
   const [kind, setKind] = useState<TooltipType | undefined>('text');
   const [title, setTitle] = useState('');
-  const [canPromote, setCanPromote] = useState(false);
   const [remoteActive, setRemoteActive] = useState(false);
   const contentElRef = useRef<HTMLDivElement | null>(null);
   const isOpenRef = useRef(isOpen);
@@ -97,6 +97,13 @@ export const TooltipLayer = ({ document }: { document: Document }) => {
   const remoteIdRef = useRef<number | null>(null);
   const remoteWaitCancelRef = useRef<(() => void) | null>(null);
   isOpenRef.current = isOpen;
+  const isMarkdown = kind?.startsWith('markdown') === true;
+  const canPromote = useMarkdownOverflow(
+    contentElRef,
+    isOpen && isMarkdown,
+    document,
+    `${kind ?? ''}\u0001${content}`,
+  );
 
   const closeTooltip = useCallback(() => {
     window.clearTimeout(timerID.current);
@@ -111,7 +118,6 @@ export const TooltipLayer = ({ document }: { document: Document }) => {
     isOpenRef.current = false;
     setIsOpen(false);
     virtualElement.current.contextElement = null;
-    setCanPromote(false);
   }, []);
 
   useEffect(() => {
@@ -351,78 +357,13 @@ export const TooltipLayer = ({ document }: { document: Document }) => {
     }
   }, [isOpen, content, kind, update]);
 
-  useEffect(() => {
-    if (!isOpen) {
-      setCanPromote(false);
-      return;
-    }
-    if (!kind?.startsWith('markdown')) {
-      setCanPromote(false);
-      return;
-    }
-    const element = contentElRef.current;
-    if (element === null) {
-      return;
-    }
-    const ownerWindow = document.defaultView ?? window;
-    let cancelled = false;
-    let frame = 0;
-
-    const measure = () => {
-      if (cancelled) {
-        return;
-      }
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        if (cancelled || contentElRef.current === null) {
-          return;
-        }
-        const el = contentElRef.current;
-        const overflows =
-          el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1;
-        setCanPromote((previous) => (previous === overflows ? previous : overflows));
-      });
-    };
-
-    measure();
-    const resizeObserver = new ownerWindow.ResizeObserver(measure);
-    resizeObserver.observe(element);
-    const inner = element.firstElementChild;
-    if (inner !== null) {
-      resizeObserver.observe(inner);
-    }
-    const mutationObserver = new ownerWindow.MutationObserver(measure);
-    mutationObserver.observe(element, {
-      childList: true,
-      subtree: true,
-      characterData: true,
-      attributes: true,
-    });
-    element.addEventListener('load', measure, true);
-    ownerWindow.addEventListener('resize', measure);
-    document.fonts.ready.then(() => {
-      if (!cancelled) {
-        measure();
-      }
-    });
-
-    return () => {
-      cancelled = true;
-      cancelAnimationFrame(frame);
-      resizeObserver.disconnect();
-      mutationObserver.disconnect();
-      element.removeEventListener('load', measure, true);
-      ownerWindow.removeEventListener('resize', measure);
-    };
-  }, [isOpen, content, kind, document]);
-
   // Fallback for a markdown tooltip anchored in a floating panel: if it does
   // not fit inside the panel's own window, present it in the larger main
   // window overlay instead. The float TooltipLayer keeps lifecycle ownership.
   const remoteEligible =
     isOpen &&
     canPromote &&
-    kind?.startsWith('markdown') === true &&
+    isMarkdown &&
     document !== window.document &&
     document.body.classList.contains('dock-float-doc') &&
     windowToken !== DIALOG_MAIN_OWNER;
@@ -508,7 +449,7 @@ export const TooltipLayer = ({ document }: { document: Document }) => {
       data-tooltip-kind={kind}
     >
       <div ref={contentElRef} className="tooltip-content">
-        {kind?.startsWith('markdown') ? (
+        {isMarkdown ? (
           <Observer>
             {() => (
               <MarkdownRenderer
@@ -522,18 +463,7 @@ export const TooltipLayer = ({ document }: { document: Document }) => {
           content
         )}
       </div>
-      {canPromote && kind?.startsWith('markdown') && (
-        <div className="tooltip-promote-footer">
-          <button
-            type="button"
-            className="btn-minimal tooltip-promote-button"
-            aria-label="Open full view"
-            onClick={handlePromote}
-          >
-            Open full view
-          </button>
-        </div>
-      )}
+      {canPromote && isMarkdown && <TooltipPromoteFooter onPromote={handlePromote} />}
     </div>
   );
 };

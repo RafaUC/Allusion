@@ -25,17 +25,16 @@ import type React from 'react';
 
 import type { FloatingPanelState } from '../../api/layout';
 import {
+  anchorKey,
   LAYOUT_ROOT_CONTAINER_ID,
   resolveDropAnchor,
   type AnchorCandidate,
   type AnchorHit,
 } from '../../../widgets/dock/anchors';
 import type { DockAnchorBridge, DockProvisionalDragBridge } from '../../../widgets/dock/DockRoot';
-import type { DockDragSubject } from '../../../widgets/dock/dropActions';
 import {
   clampFloatingBounds,
   FLOAT_COLLAPSED_HEIGHT,
-  floatingBoundsEqual,
   getFloatingBoundsAt,
   MIN_FLOAT_HEIGHT,
   resizeFloatingBounds,
@@ -47,9 +46,9 @@ import type { FloatingPanelBounds } from '../../../widgets/dock/types';
 import { RendererMessenger } from '../../ipc/renderer';
 import type LayoutStore from '../stores/LayoutStore';
 import { copyFloatingRecord, findFloatAtScreenPoint } from './floating';
+import { ProvisionalFloatController } from './floatDragProvisional';
 import {
   BASE_PANEL_ID,
-  canPanelFloat,
   isPanelId,
   PANEL_METADATA,
   type PanelId,
@@ -176,36 +175,41 @@ class FloatDragCoordinatorImpl implements FloatDragCoordinator {
 
   readonly provisionalBridge: DockProvisionalDragBridge = {
     beginProvisionalFloat: (subject, activePanelId, screenX, screenY) =>
-      this.beginProvisionalFloat(subject, activePanelId, screenX, screenY),
+      this.provisional.begin(subject, activePanelId, screenX, screenY),
     moveProvisionalFloat: (floatId, screenX, screenY) =>
-      this.moveProvisionalFloat(floatId, screenX, screenY),
-    setProvisionalFloatVisible: (floatId, visible) =>
-      this.windows.setProvisionalVisible(floatId, visible),
+      this.provisional.move(floatId, screenX, screenY),
+    setProvisionalFloatVisible: (floatId, visible) => this.provisional.setVisible(floatId, visible),
     commitProvisionalFloat: (floatId, subject, screenX, screenY) =>
-      this.commitProvisionalFloat(floatId, subject, screenX, screenY),
-    cancelProvisionalFloat: (floatId) => this.cancelProvisionalFloat(floatId),
+      this.provisional.commit(floatId, subject, screenX, screenY),
+    cancelProvisionalFloat: (floatId) => this.provisional.cancel(floatId),
     resolveProvisionalFloatTarget: (screenX, screenY) =>
-      this.resolveProvisionalFloatTarget(screenX, screenY),
-    clearProvisionalFloatTarget: () => this.clearProvisionalFloatTarget(),
+      this.provisional.resolveTarget(screenX, screenY),
+    clearProvisionalFloatTarget: () => this.provisional.clearTarget(),
     commitProvisionalFloatOnFloat: (subject, targetFloatId) =>
-      this.commitProvisionalFloatOnFloat(subject, targetFloatId),
+      this.provisional.commitOnFloat(subject, targetFloatId),
   };
 
   private readonly candidates = new Map<string, AnchorCandidate>();
   private readonly hoverListeners = new Set<(anchor: AnchorHit | null) => void>();
-  private readonly provisionalBounds = new Map<string, FloatingPanelBounds>();
+  private readonly provisional: ProvisionalFloatController;
   /** Plain snapshot of the float records; see the class comment. */
   private floats: FloatingPanelState[] = [];
-  /** Hidden provisional window kept for reuse by the next dock-origin drag. */
-  private provisionalPoolId: string | null = null;
-  /** Float highlighted as the drop target of a dock-origin drag. */
-  private provisionalTargetFloatId: string | null = null;
   private session: DragSession | null = null;
   private mainBounds: MainBounds | null = null;
   private workAreas: FloatArea[] = [];
   private refreshToken = 0;
 
   constructor(private readonly layoutStore: LayoutStore) {
+    this.provisional = new ProvisionalFloatController(layoutStore, {
+      getWorkAreas: () => this.effectiveWorkAreas(),
+      getFloats: () => this.floats,
+      isFloatSessionActive: () => this.session !== null,
+      setPreviewTargetFloat: (targetFloatId) => {
+        runInAction(() => {
+          this.preview.targetFloatId = targetFloatId;
+        });
+      },
+    });
     // Gestures run from pointer handlers (outside any reactive context), so the
     // reactive records are copied into plain data whenever they change.
     autorun(() => {
@@ -441,14 +445,10 @@ class FloatDragCoordinatorImpl implements FloatDragCoordinator {
       anchor = this.resolveAnchor(client.x, client.y, session.panelId ?? this.activePanel(session));
     }
 
-    const anchorKey = anchor
-      ? `${anchor.containerId}|${anchor.mode}|${anchor.panelId ?? ''}|${anchor.groupId ?? ''}|${
-          anchor.tabIndex ?? ''
-        }`
-      : '';
+    const previewAnchorKey = anchorKey(anchor);
     const client = overMain ? this.toClient(screenX, screenY) : null;
     const previewKey =
-      `${anchorKey}|${targetFloatId ?? ''}|` +
+      `${previewAnchorKey}|${targetFloatId ?? ''}|` +
       (client ? `${Math.round(client.x)},${Math.round(client.y)}` : 'out');
 
     if (previewKey !== session.lastPreviewKey) {
@@ -651,145 +651,6 @@ class FloatDragCoordinatorImpl implements FloatDragCoordinator {
     }
     if (anchor.panelId !== undefined) {
       this.layoutStore.dockPanel(asPanelId(panelId), asPanelId(anchor.panelId), anchor.mode);
-    }
-  }
-
-  // ---------------------------------------------------------------------------
-  // Provisional floats (dock tab dragged outside the main window)
-  // ---------------------------------------------------------------------------
-
-  private beginProvisionalFloat(
-    subject: DockDragSubject,
-    activePanelId: string,
-    screenX: number,
-    screenY: number,
-  ): string | null {
-    const panelIds = (subject.kind === 'group' ? subject.panelIds : [subject.panelId]).filter(
-      (panelId) => isPanelId(panelId) && canPanelFloat(panelId),
-    );
-    if (panelIds.length === 0) {
-      return null;
-    }
-    const activePanel = panelIds.includes(activePanelId) ? activePanelId : panelIds[0];
-    const workAreas = this.effectiveWorkAreas();
-    const bounds = clampFloatingBounds(getFloatingBoundsAt(screenX, screenY, workAreas), workAreas);
-    if (
-      this.provisionalPoolId !== null &&
-      this.windows.reuseProvisional(this.provisionalPoolId, panelIds, activePanel, bounds)
-    ) {
-      const floatId = this.provisionalPoolId;
-      this.provisionalBounds.set(floatId, bounds);
-      return floatId;
-    }
-    this.provisionalPoolId = null;
-    const floatId = this.windows.openProvisional(panelIds, activePanel, bounds);
-    if (floatId !== null) {
-      this.provisionalBounds.set(floatId, bounds);
-    }
-    return floatId;
-  }
-
-  private moveProvisionalFloat(floatId: string, screenX: number, screenY: number): void {
-    const current = this.provisionalBounds.get(floatId);
-    if (!current) {
-      return;
-    }
-    const workAreas = this.effectiveWorkAreas();
-    const bounds = clampFloatingBounds(
-      {
-        x: screenX - current.width / 2,
-        y: screenY - current.height / 2,
-        width: current.width,
-        height: current.height,
-      },
-      workAreas,
-    );
-    // Clamped against a work-area edge the bounds stop changing while the
-    // cursor keeps moving; do not stream redundant window moves.
-    if (floatingBoundsEqual(current, bounds)) {
-      return;
-    }
-    this.provisionalBounds.set(floatId, bounds);
-    // Pointer moves are already frame-aligned by Chromium, so the window is
-    // moved immediately; an extra rAF here would add a frame of lag.
-    this.windows.moveProvisional(floatId, bounds);
-  }
-
-  private commitProvisionalFloat(
-    floatId: string,
-    subject: DockDragSubject,
-    screenX: number,
-    screenY: number,
-  ): void {
-    const workAreas = this.effectiveWorkAreas();
-    const bounds =
-      this.provisionalBounds.get(floatId) ??
-      clampFloatingBounds(getFloatingBoundsAt(screenX, screenY, workAreas), workAreas);
-    this.provisionalBounds.delete(floatId);
-    if (floatId === this.provisionalPoolId) {
-      this.provisionalPoolId = null;
-    }
-    // Adopt before the record exists so `sync` reuses this window instead of
-    // opening a second one for the same float id.
-    this.windows.adoptProvisional(floatId);
-    if (subject.kind === 'group') {
-      this.layoutStore.undockTabGroup(subject.groupId, bounds, floatId);
-    } else {
-      this.layoutStore.undockPanel(asPanelId(subject.panelId), bounds, floatId);
-    }
-  }
-
-  private cancelProvisionalFloat(floatId: string): void {
-    this.provisionalBounds.delete(floatId);
-    // Park the window hidden instead of destroying it; the next dock-origin
-    // drag reuses it. Layout and records were never touched.
-    this.windows.setProvisionalVisible(floatId, false);
-    this.provisionalPoolId = floatId;
-  }
-
-  private resolveProvisionalFloatTarget(screenX: number, screenY: number): string | null {
-    const target = findFloatAtScreenPoint(this.floats, screenX, screenY);
-    if (target !== this.provisionalTargetFloatId) {
-      this.provisionalTargetFloatId = target;
-      // A float-origin session owns the preview target while it runs; only a
-      // dock-origin drag (no session) mirrors its target here.
-      if (this.session === null) {
-        runInAction(() => {
-          this.preview.targetFloatId = target;
-        });
-      }
-    }
-    return target;
-  }
-
-  private clearProvisionalFloatTarget(): void {
-    if (this.provisionalTargetFloatId === null) {
-      return;
-    }
-    this.provisionalTargetFloatId = null;
-    if (this.session === null) {
-      runInAction(() => {
-        this.preview.targetFloatId = null;
-      });
-    }
-  }
-
-  /**
-   * Adds a dock tab/group that was dragged over an existing float to that
-   * float's tabs. The source panels stay docked until this runs, so cancelling
-   * the gesture never touches the layout.
-   */
-  private commitProvisionalFloatOnFloat(subject: DockDragSubject, targetFloatId: string): void {
-    this.clearProvisionalFloatTarget();
-    if (!this.findFloat(targetFloatId)) {
-      return;
-    }
-    if (subject.kind === 'group') {
-      this.layoutStore.moveTabGroupToFloat(subject.groupId, targetFloatId);
-      return;
-    }
-    if (isPanelId(subject.panelId) && canPanelFloat(subject.panelId)) {
-      this.layoutStore.movePanelToFloat(subject.panelId, targetFloatId);
     }
   }
 
