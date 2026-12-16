@@ -8,7 +8,6 @@ import React, {
   useState,
 } from 'react';
 
-import { useDialogOwner } from '../../contexts/DialogOwnerContext';
 import { useStore } from '../../contexts/StoreContext';
 const SEARCHBAR_ID = 'toolbar-searchbar';
 
@@ -64,7 +63,6 @@ import { MenuButton, MenuItem } from 'widgets/menus';
 
 const QuickSearchList = observer(() => {
   const { uiStore, tagStore } = useStore();
-  const ownerToken = useDialogOwner();
   const [selectedKey, setSelectedKey] = useState<Key>(
     () => (localStorage.getItem('quick_search_key') as Key | undefined) ?? 'tags',
   );
@@ -310,7 +308,7 @@ const QuickSearchList = observer(() => {
               index={index}
               key="advanced-search"
               value="Advanced search"
-              onClick={() => uiStore.toggleAdvancedSearch(ownerToken)}
+              onClick={() => uiStore.toggleAdvancedSearch()}
               icon={IconSet.SEARCH_EXTENDED}
             />
           ),
@@ -331,7 +329,7 @@ const QuickSearchList = observer(() => {
         option.component(sortedIndex),
       ) as ReactElement<RowProps>[];
     },
-    [ownerToken, selectedKey, uiStore],
+    [selectedKey, uiStore],
   );
 
   return (
@@ -339,7 +337,7 @@ const QuickSearchList = observer(() => {
       selection={selection.get()}
       onSelect={handleSelect}
       onDeselect={handleDeselect}
-      onTagClick={() => uiStore.toggleAdvancedSearch(ownerToken)}
+      onTagClick={() => uiStore.toggleAdvancedSearch()}
       onClear={uiStore.clearSearchCriteriaTree}
       ignoreOnBlur={ingnoreOnBlur}
       renderCreateOption={renderCreateOption}
@@ -464,7 +462,6 @@ const SearchDefaultTypeButton = observer(
     setSelectedKey: React.Dispatch<React.SetStateAction<Key>>;
   }) => {
     const { uiStore } = useStore();
-    const ownerToken = useDialogOwner();
     return (
       <MenuButton
         icon={<div className="text-icon">{FileKeyOptions[selectedKey]}</div>}
@@ -481,7 +478,7 @@ const SearchDefaultTypeButton = observer(
         <MenuItem
           text="Advanced search"
           key="advanced"
-          onClick={() => uiStore.toggleAdvancedSearch(ownerToken)}
+          onClick={() => uiStore.toggleAdvancedSearch()}
           icon={IconSet.SEARCH_EXTENDED}
         />
       </MenuButton>
@@ -512,9 +509,8 @@ const SearchMatchButton = observer(({ disabled }: { disabled: boolean }) => {
 const CriteriaList = observer(() => {
   const rootStore = useStore();
   const { fileStore, uiStore } = rootStore;
-  const ownerToken = useDialogOwner();
   return (
-    <div className="input" onClick={() => uiStore.toggleAdvancedSearch(ownerToken)}>
+    <div className="input" onClick={() => uiStore.toggleAdvancedSearch()}>
       <div className="multiautocomplete-input">
         <div className="input-wrapper">
           {uiStore.searchRootGroup.getLabels(CustomKeyDict, rootStore).map((label) => (

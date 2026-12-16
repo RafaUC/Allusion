@@ -23,7 +23,6 @@ export interface RemoteMarkdownTooltipState {
   content: string;
   kind: TooltipType;
   title: string;
-  ownerToken: string;
   /** Floating-panel window rect in main-window client CSS coordinates. */
   panelRect: RemoteTooltipAnchor | null;
 }

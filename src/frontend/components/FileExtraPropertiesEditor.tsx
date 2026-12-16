@@ -2,7 +2,6 @@ import React, { useReducer } from 'react';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Observer, observer } from 'mobx-react-lite';
 import { useStore } from '../contexts/StoreContext';
-import { useDialogOwner } from '../contexts/DialogOwnerContext';
 
 import { Menu, MenuButton, useContextMenu } from 'widgets/menus';
 import { ClientExtraProperty } from '../entities/ExtraProperty';
@@ -46,7 +45,6 @@ export const FileExtraPropertiesEditor = observer(
     fillPanel = false,
   }: FileExtraPropertiesEditorProps) => {
     const { uiStore, fileStore, extraPropertyStore } = useStore();
-    const ownerToken = useDialogOwner();
     const [editorState, dispatch] = useReducer(reducer, {
       editableNode: undefined,
     });
@@ -78,15 +76,15 @@ export const FileExtraPropertiesEditor = observer(
     );
     const onUpdate = useCallback(
       (extraProperty: ClientExtraProperty, value: ExtraPropertyValue) => {
-        uiStore.openExtraPropertyOverwrite(files, extraProperty, value, ownerToken);
+        uiStore.openExtraPropertyOverwrite(files, extraProperty, value);
       },
-      [files, ownerToken, uiStore],
+      [files, uiStore],
     );
     const onRemove = useCallback(
       (extraProperty: ClientExtraProperty) => {
-        uiStore.openExtraPropertyUnassign(files, extraProperty, ownerToken);
+        uiStore.openExtraPropertyUnassign(files, extraProperty);
       },
-      [files, ownerToken, uiStore],
+      [files, uiStore],
     );
     const onRename = useCallback(
       (extraProperty: ClientExtraProperty) =>
@@ -126,7 +124,7 @@ export const FileExtraPropertiesEditor = observer(
     const handleContextMenu = ExtraPropertyContextMenu({
       parentPopoverId: extraPropertySelectorButtonMenuID,
       onDeleteExtraProperty: (extraProperty: ClientExtraProperty) =>
-        uiStore.openExtraPropertyRemoval(extraProperty, ownerToken),
+        uiStore.openExtraPropertyRemoval(extraProperty),
       onRemoveExtraProperty: onRemove,
       onRenameExtraProperty: onRename,
     });

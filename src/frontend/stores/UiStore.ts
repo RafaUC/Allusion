@@ -4,7 +4,7 @@ import { action, computed, makeObservable, observable, reaction } from 'mobx';
 
 import { maxNumberOfExternalFilesBeforeWarning } from 'common/config';
 import { clamp } from 'common/core';
-import { DIALOG_MAIN_OWNER, type DialogKey } from 'common/dialogWindow';
+import { type DialogKey } from 'common/dialogWindow';
 import { encodeFilePath, isNativeImageCompatible } from 'common/fs';
 import { generateId, ID } from '../../api/id';
 import { SearchCriteria } from '../../api/search-criteria';
@@ -703,17 +703,14 @@ class UiStore {
     }
   }
 
-  @action.bound openExternal(
-    warnIfTooManyFiles: boolean = true,
-    ownerToken: string = DIALOG_MAIN_OWNER,
-  ): void {
+  @action.bound openExternal(warnIfTooManyFiles: boolean = true): void {
     // Don't open when no files have been selected
     if (this.fileSelection.size === 0) {
       return;
     }
 
     if (warnIfTooManyFiles && this.fileSelection.size > maxNumberOfExternalFilesBeforeWarning) {
-      this.registerMainDialogOwner('many-open-external', ownerToken);
+      this.openDialogs.add('many-open-external');
       this.isManyExternalFilesOpen = true;
       return;
     }
@@ -738,21 +735,15 @@ class UiStore {
   // `MainWindowDialogs`. Grouped by domain to mirror the host sections.
 
   /**
-   * Registered open dialog keys, in open order. Every dialog, alert and dialog
-   * form is hosted by the main window's dialog host, even when requested from
-   * a floating panel: floats are small and dialogs are designed to be spacious.
+   * Open dialog keys, in open order. Every dialog, alert and dialog form is
+   * hosted by the main window's dialog window, even when requested from a
+   * floating panel: floats are small and dialogs are designed to be spacious.
    */
-  readonly dialogOwners = observable.map<DialogKey, string>({}, { deep: false });
+  readonly openDialogs = observable.set<DialogKey>();
 
-  /** Keeps open order and always resolves dialogs to the main-window host. */
-  private registerMainDialogOwner(dialogKey: DialogKey, _ownerToken: string): void {
-    void _ownerToken;
-    this.dialogOwners.set(dialogKey, DIALOG_MAIN_OWNER);
-  }
-
-  /** Owner token for a dialog; always the main window. */
-  dialogOwner(dialogKey: DialogKey): string {
-    return this.dialogOwners.get(dialogKey) ?? DIALOG_MAIN_OWNER;
+  /** Keeps open order for modal stacking; dialogs always use the main window host. */
+  private registerOpenDialog(dialogKey: DialogKey): void {
+    this.openDialogs.add(dialogKey);
   }
 
   // Settings / help / about / search
@@ -780,271 +771,241 @@ class UiStore {
     this.isAboutOpen = false;
   }
 
-  @action.bound toggleAdvancedSearch(ownerToken: string = DIALOG_MAIN_OWNER): void {
+  @action.bound toggleAdvancedSearch(): void {
     if (this.isAdvancedSearchOpen) {
       this.closeAdvancedSearch();
     } else {
-      this.registerMainDialogOwner('advanced-search', ownerToken);
+      this.registerOpenDialog('advanced-search');
       this.isAdvancedSearchOpen = true;
     }
   }
 
   @action.bound closeAdvancedSearch(): void {
     this.isAdvancedSearchOpen = false;
-    this.dialogOwners.delete('advanced-search');
+    this.openDialogs.delete('advanced-search');
   }
 
   // Files
-  @action.bound openToolbarFileRemover(ownerToken: string = DIALOG_MAIN_OWNER): void {
+  @action.bound openToolbarFileRemover(): void {
     if (!this.rootStore.fileStore.showsMissingContent) {
       this.rootStore.fileStore.fetchMissingFiles();
     }
-    this.registerMainDialogOwner('file-removal', ownerToken);
+    this.registerOpenDialog('file-removal');
     this.isToolbarFileRemoverOpen = true;
   }
 
   @action.bound closeToolbarFileRemover(): void {
     this.isToolbarFileRemoverOpen = false;
-    this.dialogOwners.delete('file-removal');
+    this.openDialogs.delete('file-removal');
   }
 
-  @action.bound openMoveFilesToTrash(ownerToken: string = DIALOG_MAIN_OWNER): void {
-    this.registerMainDialogOwner('move-files-to-trash', ownerToken);
+  @action.bound openMoveFilesToTrash(): void {
+    this.registerOpenDialog('move-files-to-trash');
     this.isMoveFilesToTrashOpen = true;
   }
 
   @action.bound closeMoveFilesToTrash(): void {
     this.isMoveFilesToTrashOpen = false;
-    this.dialogOwners.delete('move-files-to-trash');
+    this.openDialogs.delete('move-files-to-trash');
   }
 
   @action.bound closeManyExternalFiles(): void {
     this.isManyExternalFilesOpen = false;
-    this.dialogOwners.delete('many-open-external');
+    this.openDialogs.delete('many-open-external');
   }
 
   // Tags
-  @action.bound openTagPropertiesEditor(
-    tag: ClientTag,
-    ownerToken: string = DIALOG_MAIN_OWNER,
-  ): void {
-    this.registerMainDialogOwner('tag-properties-editor', ownerToken);
+  @action.bound openTagPropertiesEditor(tag: ClientTag): void {
+    this.registerOpenDialog('tag-properties-editor');
     this.tagToEdit = tag;
   }
 
   @action.bound closeTagPropertiesEditor(): void {
     this.tagToEdit = undefined;
-    this.dialogOwners.delete('tag-properties-editor');
+    this.openDialogs.delete('tag-properties-editor');
   }
 
-  @action.bound toggleEditTagProperties(ownerToken: string = DIALOG_MAIN_OWNER): void {
+  @action.bound toggleEditTagProperties(): void {
     if (this.tagToEdit === undefined) {
       const tag: ClientTag | undefined =
         this.tagSelection.size > 0
           ? this.tagSelection.values().next().value
           : this.recentlyUsedTags.at(0);
       if (tag !== undefined) {
-        this.openTagPropertiesEditor(tag, ownerToken);
+        this.openTagPropertiesEditor(tag);
       }
     } else {
       this.closeTagPropertiesEditor();
     }
   }
 
-  @action.bound openTagMergePanel(tag: ClientTag, ownerToken: string = DIALOG_MAIN_OWNER): void {
-    this.registerMainDialogOwner('tag-merge', ownerToken);
+  @action.bound openTagMergePanel(tag: ClientTag): void {
+    this.registerOpenDialog('tag-merge');
     this.tagToMerge = tag;
   }
 
   @action.bound closeTagMergePanel(): void {
     this.tagToMerge = undefined;
-    this.dialogOwners.delete('tag-merge');
+    this.openDialogs.delete('tag-merge');
   }
 
-  @action.bound openTagMovePanel(tag: ClientTag, ownerToken: string = DIALOG_MAIN_OWNER): void {
-    this.registerMainDialogOwner('tags-move-to', ownerToken);
+  @action.bound openTagMovePanel(tag: ClientTag): void {
+    this.registerOpenDialog('tags-move-to');
     this.tagToMove = tag;
   }
 
   @action.bound closeTagMovePanel(): void {
     this.tagToMove = undefined;
-    this.dialogOwners.delete('tags-move-to');
+    this.openDialogs.delete('tags-move-to');
   }
 
-  @action.bound openTagRemoval(tag: ClientTag, ownerToken: string = DIALOG_MAIN_OWNER): void {
-    this.registerMainDialogOwner('tag-removal', ownerToken);
+  @action.bound openTagRemoval(tag: ClientTag): void {
+    this.registerOpenDialog('tag-removal');
     this.tagToDelete = tag;
   }
 
   @action.bound closeTagRemoval(): void {
     this.tagToDelete = undefined;
-    this.dialogOwners.delete('tag-removal');
+    this.openDialogs.delete('tag-removal');
   }
 
-  @action.bound toggleTagPaletteEditor(ownerToken: string = DIALOG_MAIN_OWNER): void {
+  @action.bound toggleTagPaletteEditor(): void {
     if (this.isTagPaletteEditorOpen) {
       this.closeTagPaletteEditor();
     } else {
-      this.openTagPaletteEditor(ownerToken);
+      this.openTagPaletteEditor();
     }
   }
 
-  @action.bound openTagPaletteEditor(ownerToken: string = DIALOG_MAIN_OWNER): void {
-    this.registerMainDialogOwner('tag-palette-editor', ownerToken);
+  @action.bound openTagPaletteEditor(): void {
+    this.registerOpenDialog('tag-palette-editor');
     this.isTagPaletteEditorOpen = true;
   }
 
   @action.bound closeTagPaletteEditor(): void {
     this.isTagPaletteEditorOpen = false;
-    this.dialogOwners.delete('tag-palette-editor');
+    this.openDialogs.delete('tag-palette-editor');
   }
 
   // Locations
-  @action.bound openLocationRecovery(locationId: ID, ownerToken: string = DIALOG_MAIN_OWNER): void {
-    this.registerMainDialogOwner('location-recovery', ownerToken);
+  @action.bound openLocationRecovery(locationId: ID): void {
+    this.registerOpenDialog('location-recovery');
     this.isLocationRecoveryOpen = locationId;
   }
 
   @action.bound closeLocationRecovery(): void {
     this.isLocationRecoveryOpen = null;
-    this.dialogOwners.delete('location-recovery');
+    this.openDialogs.delete('location-recovery');
   }
 
-  @action.bound openLocationCreation(
-    location: ClientLocation,
-    ownerToken: string = DIALOG_MAIN_OWNER,
-  ): void {
-    this.registerMainDialogOwner('location-creation', ownerToken);
+  @action.bound openLocationCreation(location: ClientLocation): void {
+    this.registerOpenDialog('location-creation');
     this.locationToCreate = location;
   }
 
   @action.bound closeLocationCreation(): void {
     this.locationToCreate = undefined;
-    this.dialogOwners.delete('location-creation');
+    this.openDialogs.delete('location-creation');
   }
 
-  @action.bound openLocationRemoval(
-    location: ClientLocation,
-    ownerToken: string = DIALOG_MAIN_OWNER,
-  ): void {
-    this.registerMainDialogOwner('location-removal', ownerToken);
+  @action.bound openLocationRemoval(location: ClientLocation): void {
+    this.registerOpenDialog('location-removal');
     this.locationToDelete = location;
   }
 
   @action.bound closeLocationRemoval(): void {
     this.locationToDelete = undefined;
-    this.dialogOwners.delete('location-removal');
+    this.openDialogs.delete('location-removal');
   }
 
-  @action.bound openSubLocationExclusion(
-    subLocation: ClientSubLocation,
-    ownerToken: string = DIALOG_MAIN_OWNER,
-  ): void {
-    this.registerMainDialogOwner('sub-location-exclusion', ownerToken);
+  @action.bound openSubLocationExclusion(subLocation: ClientSubLocation): void {
+    this.registerOpenDialog('sub-location-exclusion');
     this.subLocationToExclude = subLocation;
   }
 
   @action.bound closeSubLocationExclusion(): void {
     this.subLocationToExclude = undefined;
-    this.dialogOwners.delete('sub-location-exclusion');
+    this.openDialogs.delete('sub-location-exclusion');
   }
 
-  @action.bound openLocationPropertiesEditor(
-    location: ClientLocation | ClientSubLocation,
-    ownerToken: string = DIALOG_MAIN_OWNER,
-  ): void {
-    this.registerMainDialogOwner('location-properties-editor', ownerToken);
+  @action.bound openLocationPropertiesEditor(location: ClientLocation | ClientSubLocation): void {
+    this.registerOpenDialog('location-properties-editor');
     this.locationToEdit = location;
   }
 
   @action.bound closeLocationPropertiesEditor(): void {
     this.locationToEdit = undefined;
-    this.dialogOwners.delete('location-properties-editor');
+    this.openDialogs.delete('location-properties-editor');
   }
 
   // Saved searches
-  @action.bound openSavedSearchEditor(
-    searchItem: ClientFileSearchItem,
-    ownerToken: string = DIALOG_MAIN_OWNER,
-  ): void {
-    this.registerMainDialogOwner('saved-search-editor', ownerToken);
+  @action.bound openSavedSearchEditor(searchItem: ClientFileSearchItem): void {
+    this.registerOpenDialog('saved-search-editor');
     this.savedSearchToEdit = searchItem;
   }
 
   @action.bound closeSavedSearchEditor(): void {
     this.savedSearchToEdit = undefined;
-    this.dialogOwners.delete('saved-search-editor');
+    this.openDialogs.delete('saved-search-editor');
   }
 
-  @action.bound openSavedSearchRemoval(
-    searchItem: ClientFileSearchItem,
-    ownerToken: string = DIALOG_MAIN_OWNER,
-  ): void {
-    this.registerMainDialogOwner('saved-search-removal', ownerToken);
+  @action.bound openSavedSearchRemoval(searchItem: ClientFileSearchItem): void {
+    this.registerOpenDialog('saved-search-removal');
     this.savedSearchToDelete = searchItem;
   }
 
   @action.bound closeSavedSearchRemoval(): void {
     this.savedSearchToDelete = undefined;
-    this.dialogOwners.delete('saved-search-removal');
+    this.openDialogs.delete('saved-search-removal');
   }
 
   // Extra properties
-  @action.bound openExtraPropertyRemoval(
-    extraProperty: ClientExtraProperty,
-    ownerToken: string = DIALOG_MAIN_OWNER,
-  ): void {
-    this.registerMainDialogOwner('extra-property-removal', ownerToken);
+  @action.bound openExtraPropertyRemoval(extraProperty: ClientExtraProperty): void {
+    this.registerOpenDialog('extra-property-removal');
     this.extraPropertyToDelete = extraProperty;
   }
 
   @action.bound closeExtraPropertyRemoval(): void {
     this.extraPropertyToDelete = undefined;
-    this.dialogOwners.delete('extra-property-removal');
+    this.openDialogs.delete('extra-property-removal');
   }
 
   @action.bound openExtraPropertyUnassign(
     files: ClientFile[],
     extraProperty: ClientExtraProperty,
-    ownerToken: string = DIALOG_MAIN_OWNER,
   ): void {
-    this.registerMainDialogOwner('extra-property-unassign', ownerToken);
+    this.registerOpenDialog('extra-property-unassign');
     this.extraPropertyToUnassign = { files, extraProperty };
   }
 
   @action.bound closeExtraPropertyUnassign(): void {
     this.extraPropertyToUnassign = undefined;
-    this.dialogOwners.delete('extra-property-unassign');
+    this.openDialogs.delete('extra-property-unassign');
   }
 
   @action.bound openExtraPropertyOverwrite(
     files: ClientFile[],
     extraProperty: ClientExtraProperty,
     value: ExtraPropertyValue,
-    ownerToken: string = DIALOG_MAIN_OWNER,
   ): void {
-    this.registerMainDialogOwner('extra-property-overwrite', ownerToken);
+    this.registerOpenDialog('extra-property-overwrite');
     this.extraPropertyToOverwrite = { files, extraProperty, value };
   }
 
   @action.bound closeExtraPropertyOverwrite(): void {
     this.extraPropertyToOverwrite = undefined;
-    this.dialogOwners.delete('extra-property-overwrite');
+    this.openDialogs.delete('extra-property-overwrite');
   }
 
   // Promoted markdown detail surface (explicit user intent from a tooltip card)
-  @action.bound openMarkdownDetail(
-    content: string,
-    title: string = 'Details',
-    ownerToken: string = DIALOG_MAIN_OWNER,
-  ): void {
-    this.registerMainDialogOwner('markdown-detail', ownerToken);
+  @action.bound openMarkdownDetail(content: string, title: string = 'Details'): void {
+    this.registerOpenDialog('markdown-detail');
     this.markdownDetail = { title, content };
   }
 
   @action.bound closeMarkdownDetail(): void {
     this.markdownDetail = undefined;
-    this.dialogOwners.delete('markdown-detail');
+    this.openDialogs.delete('markdown-detail');
   }
 
   @action.bound setFocusTagEditor(value: boolean): void {

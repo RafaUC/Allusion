@@ -3,7 +3,6 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ContextMenuLayer } from 'widgets/menus';
 
-import { type DialogKey } from 'common/dialogWindow';
 import { MarkdownDetailDialog } from '../components/MarkdownDetailDialog';
 import {
   ExtraPropertyOverwrite,
@@ -17,7 +16,6 @@ import {
   TagRemoval,
 } from '../components/RemovalAlert';
 import { ManyOpenExternal } from '../components/WarningAlert';
-import { DialogOwnerContext } from '../contexts/DialogOwnerContext';
 import { PanelDocumentContext } from '../contexts/PanelDocumentContext';
 import { useStore } from '../contexts/StoreContext';
 import type UiStore from '../stores/UiStore';
@@ -41,57 +39,41 @@ interface HostedDialog extends DialogWindowDescriptor {
 }
 
 /**
- * Every dialog, editor and alert of the app, hosted in the borderless child
- * window of the owner that opened it (the main window or a float).
+ * Every dialog, editor and alert of the app, hosted in the main window's
+ * borderless dialog child window regardless of which panel opened it.
  *
  * The components stay declared in the main React tree: they are portalled into
- * their owner's dialog document, so they keep sharing the stores and context
- * while the window sits above every float. Panels and toolbars only open them
- * through `UiStore` actions, passing their owner token. Each owner keeps one
- * window alive, so later dialogs reuse it instead of building another one.
+ * the dialog document, so they keep sharing the stores and context while the
+ * window sits above every float. Panels and toolbars only open them through
+ * `UiStore` actions. The window stays alive, so later dialogs reuse it instead
+ * of building another one.
  */
 const MainWindowDialogs = observer(() => {
-  const { uiStore, layoutStore } = useStore();
+  const { uiStore } = useStore();
   const descriptors = buildDialogDescriptors(uiStore);
-  const manager = getDialogWindowManager(layoutStore);
-  const descriptorKey = descriptors
-    .map((descriptor) => `${descriptor.key}\u0000${descriptor.ownerToken}`)
-    .join('\u0001');
+  const manager = getDialogWindowManager();
+  const descriptorKey = descriptors.map((descriptor) => descriptor.key).join('\u0001');
   const descriptorsRef = useRef(descriptors);
   descriptorsRef.current = descriptors;
   useEffect(() => {
     manager.sync(descriptorsRef.current);
   }, [manager, descriptorKey]);
 
-  return (
-    <>
-      {manager.dialogHandles.map((handle) => {
-        const owned = descriptors.filter(
-          (descriptor) => descriptor.ownerToken === handle.ownerToken,
-        );
-        if (owned.length === 0) {
-          return null;
-        }
-        return createPortal(
-          <DialogWindowHost descriptors={owned} handle={handle} />,
-          handle.root,
-          handle.ownerToken,
-        );
-      })}
-    </>
-  );
+  const handle = manager.dialogHandle;
+  if (handle === null || descriptors.length === 0) {
+    return null;
+  }
+  return createPortal(<DialogWindowHost descriptors={descriptors} handle={handle} />, handle.root);
 });
 
 /** Enumerates the dialogs that should currently have a window open. */
 function buildDialogDescriptors(uiStore: UiStore): HostedDialog[] {
   const dialogs: HostedDialog[] = [];
-  const owner = (key: DialogKey) => uiStore.dialogOwner(key);
 
   // Search
   if (uiStore.isAdvancedSearchOpen) {
     dialogs.push({
       key: 'advanced-search',
-      ownerToken: owner('advanced-search'),
       onClose: uiStore.closeAdvancedSearch,
       element: <AdvancedSearchDialog />,
     });
@@ -99,7 +81,6 @@ function buildDialogDescriptors(uiStore: UiStore): HostedDialog[] {
   if (uiStore.savedSearchToEdit) {
     dialogs.push({
       key: 'saved-search-editor',
-      ownerToken: owner('saved-search-editor'),
       onClose: uiStore.closeSavedSearchEditor,
       element: (
         <SearchItemDialog
@@ -113,7 +94,6 @@ function buildDialogDescriptors(uiStore: UiStore): HostedDialog[] {
   if (uiStore.savedSearchToDelete) {
     dialogs.push({
       key: 'saved-search-removal',
-      ownerToken: owner('saved-search-removal'),
       onClose: uiStore.closeSavedSearchRemoval,
       element: (
         <SavedSearchRemoval
@@ -128,7 +108,6 @@ function buildDialogDescriptors(uiStore: UiStore): HostedDialog[] {
   if (uiStore.tagToEdit) {
     dialogs.push({
       key: 'tag-properties-editor',
-      ownerToken: owner('tag-properties-editor'),
       onClose: uiStore.closeTagPropertiesEditor,
       element: <TagPropertiesEditor />,
     });
@@ -136,7 +115,6 @@ function buildDialogDescriptors(uiStore: UiStore): HostedDialog[] {
   if (uiStore.tagToMerge) {
     dialogs.push({
       key: 'tag-merge',
-      ownerToken: owner('tag-merge'),
       onClose: uiStore.closeTagMergePanel,
       element: <TagMerge />,
     });
@@ -144,7 +122,6 @@ function buildDialogDescriptors(uiStore: UiStore): HostedDialog[] {
   if (uiStore.tagToMove) {
     dialogs.push({
       key: 'tags-move-to',
-      ownerToken: owner('tags-move-to'),
       onClose: uiStore.closeTagMovePanel,
       element: <TagsMoveTo />,
     });
@@ -152,7 +129,6 @@ function buildDialogDescriptors(uiStore: UiStore): HostedDialog[] {
   if (uiStore.isTagPaletteEditorOpen) {
     dialogs.push({
       key: 'tag-palette-editor',
-      ownerToken: owner('tag-palette-editor'),
       onClose: uiStore.closeTagPaletteEditor,
       element: <TagPaletteEditor />,
     });
@@ -160,7 +136,6 @@ function buildDialogDescriptors(uiStore: UiStore): HostedDialog[] {
   if (uiStore.tagToDelete) {
     dialogs.push({
       key: 'tag-removal',
-      ownerToken: owner('tag-removal'),
       onClose: uiStore.closeTagRemoval,
       element: <TagRemoval object={uiStore.tagToDelete} onClose={uiStore.closeTagRemoval} />,
     });
@@ -170,7 +145,6 @@ function buildDialogDescriptors(uiStore: UiStore): HostedDialog[] {
   if (uiStore.isLocationRecoveryOpen !== null) {
     dialogs.push({
       key: 'location-recovery',
-      ownerToken: owner('location-recovery'),
       onClose: uiStore.closeLocationRecovery,
       element: <LocationRecoveryDialog />,
     });
@@ -178,7 +152,6 @@ function buildDialogDescriptors(uiStore: UiStore): HostedDialog[] {
   if (uiStore.locationToCreate) {
     dialogs.push({
       key: 'location-creation',
-      ownerToken: owner('location-creation'),
       onClose: uiStore.closeLocationCreation,
       element: (
         <LocationCreationDialog
@@ -191,7 +164,6 @@ function buildDialogDescriptors(uiStore: UiStore): HostedDialog[] {
   if (uiStore.locationToDelete) {
     dialogs.push({
       key: 'location-removal',
-      ownerToken: owner('location-removal'),
       onClose: uiStore.closeLocationRemoval,
       element: (
         <LocationRemoval object={uiStore.locationToDelete} onClose={uiStore.closeLocationRemoval} />
@@ -201,7 +173,6 @@ function buildDialogDescriptors(uiStore: UiStore): HostedDialog[] {
   if (uiStore.subLocationToExclude) {
     dialogs.push({
       key: 'sub-location-exclusion',
-      ownerToken: owner('sub-location-exclusion'),
       onClose: uiStore.closeSubLocationExclusion,
       element: (
         <SubLocationExclusion
@@ -214,7 +185,6 @@ function buildDialogDescriptors(uiStore: UiStore): HostedDialog[] {
   if (uiStore.locationToEdit) {
     dialogs.push({
       key: 'location-properties-editor',
-      ownerToken: owner('location-properties-editor'),
       onClose: uiStore.closeLocationPropertiesEditor,
       element: (
         <LocationPropertiesEditor
@@ -229,7 +199,6 @@ function buildDialogDescriptors(uiStore: UiStore): HostedDialog[] {
   if (uiStore.extraPropertyToDelete) {
     dialogs.push({
       key: 'extra-property-removal',
-      ownerToken: owner('extra-property-removal'),
       onClose: uiStore.closeExtraPropertyRemoval,
       element: (
         <ExtraPropertyRemoval
@@ -242,7 +211,6 @@ function buildDialogDescriptors(uiStore: UiStore): HostedDialog[] {
   if (uiStore.extraPropertyToUnassign) {
     dialogs.push({
       key: 'extra-property-unassign',
-      ownerToken: owner('extra-property-unassign'),
       onClose: uiStore.closeExtraPropertyUnassign,
       element: (
         <ExtraPropertyUnAssign
@@ -255,7 +223,6 @@ function buildDialogDescriptors(uiStore: UiStore): HostedDialog[] {
   if (uiStore.extraPropertyToOverwrite) {
     dialogs.push({
       key: 'extra-property-overwrite',
-      ownerToken: owner('extra-property-overwrite'),
       onClose: uiStore.closeExtraPropertyOverwrite,
       element: (
         <ExtraPropertyOverwrite
@@ -270,7 +237,6 @@ function buildDialogDescriptors(uiStore: UiStore): HostedDialog[] {
   if (uiStore.isToolbarFileRemoverOpen) {
     dialogs.push({
       key: 'file-removal',
-      ownerToken: owner('file-removal'),
       onClose: uiStore.closeToolbarFileRemover,
       element: <FileRemoval />,
     });
@@ -278,7 +244,6 @@ function buildDialogDescriptors(uiStore: UiStore): HostedDialog[] {
   if (uiStore.isMoveFilesToTrashOpen) {
     dialogs.push({
       key: 'move-files-to-trash',
-      ownerToken: owner('move-files-to-trash'),
       onClose: uiStore.closeMoveFilesToTrash,
       element: <MoveFilesToTrashBin />,
     });
@@ -286,7 +251,6 @@ function buildDialogDescriptors(uiStore: UiStore): HostedDialog[] {
   if (uiStore.isManyExternalFilesOpen) {
     dialogs.push({
       key: 'many-open-external',
-      ownerToken: owner('many-open-external'),
       onClose: uiStore.closeManyExternalFiles,
       element: <ManyOpenExternal />,
     });
@@ -296,17 +260,14 @@ function buildDialogDescriptors(uiStore: UiStore): HostedDialog[] {
   if (uiStore.markdownDetail) {
     dialogs.push({
       key: 'markdown-detail',
-      ownerToken: owner('markdown-detail'),
       onClose: uiStore.closeMarkdownDetail,
       element: <MarkdownDetailDialog />,
     });
   }
 
-  // Newest dialog last (store order of open actions): when an owner hosts
-  // nested dialogs, the last one is the top dialog to measure and close.
-  const openOrder = new Map(
-    Array.from(uiStore.dialogOwners.keys()).map((key, index) => [key, index]),
-  );
+  // Newest dialog last (store order of open actions): when dialogs are nested,
+  // the last one is the top dialog to measure and close.
+  const openOrder = new Map(Array.from(uiStore.openDialogs).map((key, index) => [key, index]));
   dialogs.sort((a, b) => (openOrder.get(a.key) ?? 0) - (openOrder.get(b.key) ?? 0));
   return dialogs;
 }
@@ -317,7 +278,7 @@ interface DialogWindowHostProps {
 }
 
 /**
- * Mounts an owner's dialogs into its window document, sizes the window to the
+ * Mounts the dialogs into the dialog window document, sizes the window to the
  * measured native dialog and renders the tooltip overlay in the same document.
  *
  * Deliberately not an observer: everything it shows comes from its props and
@@ -339,7 +300,7 @@ const DialogWindowHost = ({ descriptors, handle }: DialogWindowHostProps) => {
 
   useEffect(() => {
     let cancelled = false;
-    RendererMessenger.getDialogWindowOwnerLayout({ ownerToken: handle.ownerToken })
+    RendererMessenger.getDialogWindowOwnerLayout()
       .then((ownerLayout) => {
         if (!cancelled) {
           setLayout(ownerLayout);
@@ -365,7 +326,7 @@ const DialogWindowHost = ({ descriptors, handle }: DialogWindowHostProps) => {
     return () => {
       cancelled = true;
     };
-  }, [handle.ownerToken]);
+  }, [handle]);
 
   useEffect(() => {
     const root = handle.root;
@@ -433,7 +394,6 @@ const DialogWindowHost = ({ descriptors, handle }: DialogWindowHostProps) => {
         return;
       }
       const message = {
-        ownerToken: handle.ownerToken,
         width,
         height,
       };
@@ -500,16 +460,14 @@ const DialogWindowHost = ({ descriptors, handle }: DialogWindowHostProps) => {
 
   return (
     <PanelDocumentContext.Provider value={handle.document}>
-      <DialogOwnerContext.Provider value={handle.ownerToken}>
-        <ContextMenuLayer portalContainer={dialogSurface}>
-          {descriptors.map((descriptor) => (
-            <div className="dock-dialog-host" key={descriptor.key}>
-              {descriptor.element}
-            </div>
-          ))}
-        </ContextMenuLayer>
-        <Overlay document={handle.document} container={dialogSurface} />
-      </DialogOwnerContext.Provider>
+      <ContextMenuLayer portalContainer={dialogSurface}>
+        {descriptors.map((descriptor) => (
+          <div className="dock-dialog-host" key={descriptor.key}>
+            {descriptor.element}
+          </div>
+        ))}
+      </ContextMenuLayer>
+      <Overlay document={handle.document} container={dialogSurface} />
     </PanelDocumentContext.Provider>
   );
 };

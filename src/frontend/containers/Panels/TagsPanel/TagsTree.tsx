@@ -17,7 +17,6 @@ import {
 } from 'widgets/tree';
 import { ROOT_TAG_ID } from '../../../../api/tag';
 import { useStore } from '../../../contexts/StoreContext';
-import { useDialogOwner } from '../../../contexts/DialogOwnerContext';
 import { DnDTagType, useTagDnD } from '../../../contexts/TagDnDContext';
 import { ClientTagSearchCriteria } from '../../../entities/SearchCriteria';
 import { ClientTag } from '../../../entities/Tag';
@@ -430,7 +429,6 @@ const triggerContextMenuEvent = (event: React.KeyboardEvent<HTMLLIElement>) => {
 const customKeys = (
   uiStore: UiStore,
   tagStore: TagStore,
-  ownerToken: string,
   event: React.KeyboardEvent<HTMLLIElement>,
   nodeData: ClientTag,
   treeData: ITreeData,
@@ -453,7 +451,7 @@ const customKeys = (
       break;
 
     case 'Delete':
-      uiStore.openTagRemoval(nodeData, ownerToken);
+      uiStore.openTagRemoval(nodeData);
       break;
 
     case 'ContextMenu':
@@ -567,7 +565,6 @@ const useStableMappedTagTreeNodes = (root: ClientTag) => {
 
 const TagsTree = observer((props: Partial<MultiSplitPaneProps>) => {
   const { tagStore, uiStore } = useStore();
-  const ownerToken = useDialogOwner();
   const root = tagStore.root;
   const [state, dispatchFn] = useReducer(reducer, {
     expansion: {},
@@ -770,7 +767,7 @@ const TagsTree = observer((props: Partial<MultiSplitPaneProps>) => {
         isExpanded,
         toggleSelection.bind(null, uiStore),
         toggleExpansion,
-        customKeys.bind(null, uiStore, tagStore, ownerToken),
+        customKeys.bind(null, uiStore, tagStore),
       );
     },
   );
@@ -783,7 +780,7 @@ const TagsTree = observer((props: Partial<MultiSplitPaneProps>) => {
         nodeData,
         treeData,
         toggleSelection.bind(null, uiStore),
-        customKeys.bind(null, uiStore, tagStore, ownerToken),
+        customKeys.bind(null, uiStore, tagStore),
       );
     },
   );
