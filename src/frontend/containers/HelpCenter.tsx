@@ -221,6 +221,241 @@ const PAGE_DATA: () => IPageData[] = () => [
     ],
   },
   {
+    title: 'Interface and Panels',
+    icon: IconSet.CHROME_RESTORE,
+    sections: [
+      {
+        title: 'Workspace Overview',
+        content: (
+          <>
+            <p>
+              The main window is a flexible workspace built from panels around the Content area,
+              where your images are shown. The Content area is always present and cannot be closed,
+              hidden, collapsed, or moved into another window. Every other panel (Locations, Tags,
+              Saved Searches, Inspector, File Tags Editor, Extra File Properties Editor and File
+              Info) can be shown when needed, moved around, grouped into tabs, collapsed, or opened
+              in its own floating window.
+            </p>
+            <p>
+              In the default arrangement, Locations, Tags and Saved Searches are on the left side of
+              the window, and the Content area is in the center. Inspector, File Tags Editor, Extra
+              File Properties Editor and File Info are closed on the right side by default; open
+              them with their toolbar buttons or shortcuts and they return to their place on the
+              right.
+            </p>
+            <p>
+              Allusion remembers your layout between sessions, including panel positions and sizes,
+              tab groups, collapsed panels, floating window positions, and the arrangement of the
+              toolbar.
+            </p>
+          </>
+        ),
+      },
+      {
+        title: 'Showing and Hiding Panels',
+        content: (
+          <>
+            <p>
+              Each panel has a toggle button in the toolbar with the panel's icon. The button is
+              highlighted while that panel is open, whether the panel is attached to the main window
+              or shown in a floating window. Click the button to show or hide the panel.
+            </p>
+            <p>
+              You can also close a panel with the close (X) button in its tab bar. When you reopen
+              it, it returns to where it was closed.
+            </p>
+            <p>
+              Press <code>1</code> to hide every panel and leave only the Content area. Press{' '}
+              <code>1</code> again to restore the exact arrangement you had before.
+            </p>
+            <p>
+              The full-size image view (opened with "View at Full Size" in the image context menu,
+              or by pressing <code>Enter</code>) uses its own layout. By default it shows only the
+              Content area and a compact toolbar with a Back button and the panel buttons. Panels
+              you open there are remembered separately, and leaving the full-size view restores your
+              normal layout.
+            </p>
+          </>
+        ),
+      },
+      {
+        title: 'Arranging Panels',
+        content: (
+          <>
+            <p>Drag the divider between two panels to resize them.</p>
+            <p>
+              To move a panel, drag it by its title tab and drop it where you want it. While you
+              drag, a preview highlights the area that will receive the panel. Depending on where
+              you drop it, a panel can be placed:
+            </p>
+            <ul>
+              <li>
+                Near the left, right, top, or bottom edge of another panel, to place it beside that
+                panel.
+              </li>
+              <li>
+                On the body of another panel other than the Content area, or between tabs in a tab
+                bar, to combine it with that panel as a tab.
+              </li>
+              <li>
+                Along an outer edge of the main window, to attach it along that side of the entire
+                workspace.
+              </li>
+              <li>
+                Over the middle of the Content area or outside the main window, to detach it into
+                its own floating window.
+              </li>
+              <li>Over another floating window, to add it to that window's tabs.</li>
+            </ul>
+            <p>
+              Pressing <code>Escape</code> while dragging cancels the move and leaves the layout
+              unchanged.
+            </p>
+            <p>
+              Panels placed together share a tab bar. Click a tab to switch to that panel. Drag a
+              tab to reorder it or move only that panel. To move a whole tab group at once, drag the
+              empty space of its tab bar. Each tab has its own close button, and a tab bar with more
+              tabs than fit shows left and right scroll buttons.
+            </p>
+          </>
+        ),
+      },
+      {
+        title: 'Collapsing Panels',
+        content: (
+          <>
+            <p>
+              When you hover over a panel or the area around it, small arrow buttons appear in its
+              header and near the top-right corner of the area it belongs to. Hovering over a
+              collapse button highlights the panel or group of panels it will affect.
+            </p>
+            <p>
+              Click a collapse button to shrink that panel or group toward its nearest edge, leaving
+              a thin bar or rail and giving the freed space to neighboring panels. Click the arrow
+              again to expand it back to its previous size.
+            </p>
+            <p>
+              Collapsed panels stay open and keep their contents and position; they simply take up
+              less space. A side section that contains several panels can be collapsed as a whole,
+              in addition to collapsing its individual panels. The Content area cannot be collapsed.
+            </p>
+          </>
+        ),
+      },
+      {
+        title: 'Floating Panels',
+        content: (
+          <>
+            <p>
+              Any panel other than the Content area can be detached into its own floating window. To
+              do this, drag the panel out of the main window, drop it over the middle of the Content
+              area, or drag a whole tab group out together. A floating window keeps the same tab bar
+              and panel contents as a panel in the main window.
+            </p>
+            <p>
+              Drag a floating window by its header to move it, and drag any of its edges or corners
+              to resize it.
+            </p>
+            <p>Floating windows work together with the main window:</p>
+            <ul>
+              <li>Drag a tab onto another floating window to group it there.</li>
+              <li>
+                Drag a tab/group from a floating window onto the desktop to split it into its own
+                new floating window.
+              </li>
+              <li>
+                Drag a floating window by its header/tab bar onto another floating window to combine
+                all of its tabs into that window.
+              </li>
+              <li>
+                Drag a floating window's header/tabs or one of its tabs over the main window and
+                release it where the preview highlights, to attach it back to the workspace.
+              </li>
+              <li>
+                Drag a panel from the main window onto a floating window to add it to that window's
+                tabs.
+              </li>
+            </ul>
+            <p>
+              Hover over a floating window's header to reveal its collapse and close controls.
+              Collapsing shrinks the window into its header bar; click the arrow again to expand it.
+              The close button on a tab closes just that panel, while the close button at the right
+              end of the header closes the entire floating window. Reopening a panel that was closed
+              while floating brings it back in a floating window at its previous position.
+            </p>
+            <p>
+              Pressing <code>Escape</code> while moving, resizing, or dragging a floating window
+              cancels the action and restores its original position.
+            </p>
+          </>
+        ),
+      },
+      {
+        title: 'Toolbar and Layout',
+        content: (
+          <>
+            <p>
+              The toolbar can be customized to keep the controls you use most. To show or hide
+              toolbar items, open the More menu (three dots) and expand "Toolbar items", or go to
+              Settings &gt; Appearance &gt; Toolbar Items. The More menu itself always remains
+              visible.
+            </p>
+            <p>
+              To rearrange the toolbar, open the More menu and choose "Rearrange toolbar". Drag
+              items and separators to new positions, click "Add separator" to insert a new
+              separator, or click the X on a separator to remove it. Click "Done" to finish;{' '}
+              <code>Escape</code> also leaves rearranging mode.
+            </p>
+            <p>
+              To start over, go to Settings &gt; Appearance &gt; Layout and click "Reset layout and
+              toolbar". This restores the default panel arrangement and panel visibility, closes
+              floating panels, and restores the default toolbar order and toolbar items.
+            </p>
+          </>
+        ),
+      },
+      {
+        title: 'Workspace Shortcuts',
+        content: (
+          <>
+            <p>
+              These default shortcuts cover panels and workspace views. You can change any of them
+              in Settings &gt; Keyboard Shortcuts.
+            </p>
+            <ul>
+              <li>
+                <code>1</code>: Hide all panels and show only the Content area; press again to
+                restore the previous layout.
+              </li>
+              <li>
+                <code>2</code>: Show or hide the Inspector panel.
+              </li>
+              <li>
+                <code>3</code>: Open the File Tags Editor and focus the tag input; press again while
+                typing in the tag input to close it.
+              </li>
+              <li>
+                <code>4</code>: Open the properties editor for the selected tag.
+              </li>
+              <li>
+                <code>5</code>: Show or hide the Extra File Properties Editor panel.
+              </li>
+              <li>
+                <code>6</code>: Show or hide the File Info panel.
+              </li>
+              <li>
+                <code>7</code>: Open the Tag Palettes manager.
+              </li>
+              <li>
+                <code>Enter</code>: Switch to or from the full-size image view.
+              </li>
+            </ul>
+          </>
+        ),
+      },
+    ],
+  },
+  {
     title: 'Library Setup',
     icon: IconSet.META_INFO,
     sections: [
@@ -614,7 +849,7 @@ const PAGE_DATA: () => IPageData[] = () => [
           <>
             <p>
               You can define extra properties and add values to files using the Extra File
-              Properties Editor panel (shortcut key 4) or the Inspector. Extra properties allow you
+              Properties Editor panel (shortcut key 5) or the Inspector. Extra properties allow you
               to store additional information alongside your files and potentially use it to curate
               and organize your library even further.
             </p>
@@ -756,8 +991,10 @@ const PAGE_DATA: () => IPageData[] = () => [
               is a panel that is shown when viewing the image at full size, which can be performed
               by choosing said option in the context menu of an image, or simply by double clicking
               on it. This panel will allow you to see relevant meta-data of the file as well as the
-              list of tags and scores assigned to the image. If the inspector is not visible in the
-              full size view, find the information icon in the toolbar.
+              list of tags and scores assigned to the image. You can open or close it at any time
+              with the Inspector shortcut (<code>2</code>) or the information button in the toolbar.
+              Like every panel other than the Content area, the Inspector can be moved, tabbed,
+              collapsed, floated, or closed; see the "Interface and Panels" page.
             </p>
             <p>
               The image description is rendered as Markdown. Use the edit control in the inspector
