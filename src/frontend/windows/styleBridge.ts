@@ -30,6 +30,65 @@ export function cloneStyles(source: Document, target: Document): void {
   }
 }
 
+/**
+ * Theme classes/attributes the bridge applied to a target root.
+ *
+ * Remembering what was copied lets the next sync remove theme state the source
+ * no longer has (switching dark -> light and back kept stale classes before)
+ * without touching unrelated classes on the child `<html>`.
+ */
+export interface ThemeMirror {
+  classes: Set<string>;
+  attributes: Set<string>;
+}
+
+/** Per-root mirror state, so repeated syncs of one float document stay exact. */
+const themeMirrors = new WeakMap<Element, ThemeMirror>();
+
+/** Returns the mirror state for a target root, creating it on first use. */
+export function getThemeMirror(root: Element): ThemeMirror {
+  let mirror = themeMirrors.get(root);
+  if (mirror === undefined) {
+    mirror = { classes: new Set<string>(), attributes: new Set<string>() };
+    themeMirrors.set(root, mirror);
+  }
+  return mirror;
+}
+
+/** Mirrors the source container's classes and attributes onto the target root. */
+export function mirrorTheme(container: Element, root: Element, mirror: ThemeMirror): void {
+  const classes = new Set(Array.from(container.classList));
+  for (const name of Array.from(mirror.classes)) {
+    if (!classes.has(name)) {
+      root.classList.remove(name);
+    }
+  }
+  for (const name of classes) {
+    if (!root.classList.contains(name)) {
+      root.classList.add(name);
+    }
+  }
+  mirror.classes = classes;
+
+  const attributes = new Map<string, string>();
+  for (const attribute of Array.from(container.attributes)) {
+    if (attribute.name !== 'id' && attribute.name !== 'class') {
+      attributes.set(attribute.name, attribute.value);
+    }
+  }
+  for (const name of Array.from(mirror.attributes)) {
+    if (!attributes.has(name)) {
+      root.removeAttribute(name);
+    }
+  }
+  for (const [name, value] of attributes) {
+    if (root.getAttribute(name) !== value) {
+      root.setAttribute(name, value);
+    }
+  }
+  mirror.attributes = new Set(attributes.keys());
+}
+
 /** Copies the theme classes/attributes from `#layout-container` to the target root. */
 export function syncTheme(source: Document, targetDocument: Document): void {
   const container = source.getElementById(THEME_CONTAINER_ID);
@@ -37,21 +96,14 @@ export function syncTheme(source: Document, targetDocument: Document): void {
     return;
   }
   const root = targetDocument.documentElement;
-  for (const name of Array.from(container.classList)) {
-    root.classList.add(name);
-  }
-  for (const attribute of Array.from(container.attributes)) {
-    if (attribute.name !== 'id' && attribute.name !== 'class') {
-      root.setAttribute(attribute.name, attribute.value);
-    }
-  }
+  mirrorTheme(container, root, getThemeMirror(root));
 }
 
 /**
  * Keeps a float document in sync until `dispose` is called: style/theme
  * mutations in the parent (HMR, custom theme load, dark/light switch) are
- * re-cloned. Theme class changes are cheap attribute copies; style node
- * changes are rare enough to re-clone wholesale.
+ * re-cloned. Theme changes are cheap attribute mirrors; style node changes are
+ * rare enough to re-clone wholesale.
  */
 export function createStyleSync(source: Document, target: Document): () => void {
   cloneStyles(source, target);
@@ -63,8 +115,9 @@ export function createStyleSync(source: Document, target: Document): () => void 
   if (container === null) {
     return () => headObserver.disconnect();
   }
+  // Theme and scrollbar flags live on the container; mirror every attribute.
   const themeObserver = new MutationObserver(() => syncTheme(source, target));
-  themeObserver.observe(container, { attributes: true, attributeFilter: ['class'] });
+  themeObserver.observe(container, { attributes: true });
   return () => {
     headObserver.disconnect();
     themeObserver.disconnect();
