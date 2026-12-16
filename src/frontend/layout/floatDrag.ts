@@ -61,6 +61,12 @@ import { getDockWindowManager } from '../windows/DockWindowManager';
 const DRAG_DIM_OPACITY = 0.45;
 /** No DOM pointermove for this long means the document stopped reporting. */
 const CURSOR_FALLBACK_STALE_MS = 120;
+/**
+ * Gives up a drag whose DOM pointer events stopped arriving for this long: the
+ * cursor fallback only sees positions, not the button state, so an unreleased
+ * session could otherwise follow the cursor until Escape.
+ */
+const CURSOR_FALLBACK_MAX_MS = 60_000;
 
 interface MainBounds {
   x: number;
@@ -888,7 +894,13 @@ class FloatDragCoordinatorImpl implements FloatDragCoordinator {
         return;
       }
       session.fallbackRaf = requestAnimationFrame(tick);
-      if (performance.now() - session.lastMoveAt < CURSOR_FALLBACK_STALE_MS) {
+      const idleFor = performance.now() - session.lastMoveAt;
+      if (idleFor > CURSOR_FALLBACK_MAX_MS) {
+        // Pointer events never came back; cancel instead of tracking forever.
+        this.finish(session, null, false);
+        return;
+      }
+      if (idleFor < CURSOR_FALLBACK_STALE_MS) {
         return;
       }
       void RendererMessenger.getDockFloatCursor()

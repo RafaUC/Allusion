@@ -294,19 +294,21 @@ const ExtraPropertyContextMenu = ({
   onRemoveExtraProperty,
   onRenameExtraProperty,
 }: IExtraPropertyContextMenu) => {
+  // The popover and the context menu live in the panel's own document in floats.
+  const ownerDocument = usePanelDocument();
   const getFocusableElement = useCallback(() => {
-    return document
-      .getElementById(parentPopoverId)
-      ?.querySelector('input, textarea, button, a, select, [tabindex]') as HTMLElement | null;
-  }, [parentPopoverId]);
+    return (
+      ownerDocument
+        .getElementById(parentPopoverId)
+        ?.querySelector<HTMLElement>('input, textarea, button, a, select, [tabindex]') ?? null
+    );
+  }, [ownerDocument, parentPopoverId]);
   const handleMenuBlur = useCallback(
     (e: React.FocusEvent) => {
       if (!e.relatedTarget?.closest('[data-popover="true"]')) {
         const element = getFocusableElement();
-        if (element && element instanceof HTMLElement) {
-          element.focus();
-          element.blur();
-        }
+        element?.focus();
+        element?.blur();
       }
     },
     [getFocusableElement],
@@ -316,10 +318,8 @@ const ExtraPropertyContextMenu = ({
       if (e.key === 'Escape') {
         const element = getFocusableElement();
         e.stopPropagation();
-        if (element && element instanceof HTMLElement) {
-          element.focus();
-          element.blur();
-        }
+        element?.focus();
+        element?.blur();
       }
     },
     [getFocusableElement],
@@ -327,19 +327,13 @@ const ExtraPropertyContextMenu = ({
   const handleOnRemove = useCallback(
     (extraProperty: ClientExtraProperty) => {
       onRemoveExtraProperty(extraProperty);
-      const element = getFocusableElement();
-      if (element && element instanceof HTMLElement) {
-        element.focus();
-      }
+      getFocusableElement()?.focus();
     },
     [getFocusableElement, onRemoveExtraProperty],
   );
   const handleOnRename = useCallback(
     (extraProperty: ClientExtraProperty) => {
-      const element = getFocusableElement();
-      if (element && element instanceof HTMLElement) {
-        element.focus();
-      }
+      getFocusableElement()?.focus();
       onRenameExtraProperty(extraProperty);
     },
     [getFocusableElement, onRenameExtraProperty],
@@ -347,10 +341,7 @@ const ExtraPropertyContextMenu = ({
   const handleOnDelete = useCallback(
     (extraProperty: ClientExtraProperty) => {
       onDeleteExtraProperty(extraProperty);
-      const element = getFocusableElement();
-      if (element && element instanceof HTMLElement) {
-        element.focus();
-      }
+      getFocusableElement()?.focus();
     },
     [getFocusableElement, onDeleteExtraProperty],
   );

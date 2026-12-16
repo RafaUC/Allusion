@@ -36,16 +36,20 @@ export function useObservedSync(
       return;
     }
     sync();
-    const observer = new ResizeObserver(sync);
+    // Floats portal their dock into a child document: measure and listen in
+    // that window, because observers from the main realm are not reliably
+    // notified for elements of another document.
+    const view = targets[0].ownerDocument.defaultView ?? window;
+    const observer = new view.ResizeObserver(sync);
     targets.forEach((target) => observer.observe(target));
-    window.addEventListener('resize', sync);
+    view.addEventListener('resize', sync);
     const primary = targets[0];
     if (scroll) {
       primary.addEventListener('scroll', sync, { passive: true });
     }
     return () => {
       observer.disconnect();
-      window.removeEventListener('resize', sync);
+      view.removeEventListener('resize', sync);
       if (scroll) {
         primary.removeEventListener('scroll', sync);
       }

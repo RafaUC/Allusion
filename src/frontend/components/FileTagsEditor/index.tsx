@@ -202,7 +202,11 @@ export const FileTagsEditor = observer((props: FileTagsEditorProps) => {
     } else if (typeof ResizeObserver !== 'undefined') {
       // In a dock panel the height changes with the split/window, not via an
       // inline style mutation, so keep the summary cap in sync with the panel.
-      resizeObserver = new ResizeObserver(() => updateMaxSummaryHeight());
+      // Floats live in a child document; use its observer so notifications are
+      // delivered for elements of that document.
+      const view = panelRef.current.ownerDocument.defaultView;
+      const ResizeObserverImpl = view?.ResizeObserver ?? ResizeObserver;
+      resizeObserver = new ResizeObserverImpl(() => updateMaxSummaryHeight());
       resizeObserver.observe(panelRef.current);
     }
     const summaryObserver = new MutationObserver((mutations) => {

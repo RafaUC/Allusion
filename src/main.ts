@@ -26,7 +26,7 @@ import TrayIconMac from '../resources/logo/png/black/allusionTemplate@2x.png?ass
 import ClipServer, { IImportItem } from './clipper/server';
 import { createBugReport, githubUrl } from '../common/config';
 import { DIALOG_MAIN_OWNER, parseDialogFrameName } from '../common/dialogWindow';
-import { IS_DEV, IS_MAC } from '../common/process';
+import { IS_DEV, IS_MAC, IS_WIN } from '../common/process';
 import { TagDTO, ROOT_TAG_ID } from './api/tag';
 import { MainMessenger } from './ipc/main';
 import { WindowSystemButtonPress } from './ipc/messages';
@@ -386,7 +386,7 @@ interface DialogWindowRecord {
  * Hiding a modal window is only reliable on Windows; other platforms keep the
  * create/destroy lifecycle and pay for a new window on every open.
  */
-const POOL_DIALOG_WINDOWS = process.platform === 'win32';
+const POOL_DIALOG_WINDOWS = IS_WIN;
 
 /**
  * Open dialog windows, keyed by owner. Insertion order is the open order (a
@@ -1598,7 +1598,7 @@ function shapeCollapsedFloat(floatId: string, floatWindow: BrowserWindow): void 
 }
 
 function refreshCollapsedFloatShape(floatId: string): void {
-  if (!collapsedFloatWindows.has(floatId) || process.platform === 'darwin') {
+  if (!collapsedFloatWindows.has(floatId) || IS_MAC) {
     return;
   }
   const floatWindow = floatWindows.get(floatId);
@@ -1616,7 +1616,7 @@ function applyFloatWindowShape(
   floatWindow: BrowserWindow,
   bounds: Rectangle,
 ): void {
-  if (process.platform === 'darwin') {
+  if (IS_MAC) {
     return;
   }
   if (bounds.height <= FLOAT_COLLAPSED_HEIGHT) {
