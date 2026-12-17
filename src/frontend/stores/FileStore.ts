@@ -1849,11 +1849,16 @@ class FileStore {
       return;
     }
     const { uiStore } = this.rootStore;
+    // Capture the view this request belongs to. If the content changes while the
+    // count query is in flight, the result must not be applied to the new view or
+    // clear a dirty flag for a count that was never fetched.
+    const isAllContent = this.showsAllContent;
+    const isUntaggedContent = this.showsUntaggedContent;
     // determine what counts to fetch based con content view.
-    const withCriteria = !this.showsAllContent;
-    const withFiles = !this.showsAllContent || this.dirtyTotalFiles;
-    const withUntagged = this.showsAllContent && this.dirtyUntaggedFiles;
-    const withMissing = this.showsAllContent && this.dirtyMissingFiles;
+    const withCriteria = !isAllContent;
+    const withFiles = !isAllContent || this.dirtyTotalFiles;
+    const withUntagged = isAllContent && this.dirtyUntaggedFiles;
+    const withMissing = isAllContent && this.dirtyMissingFiles;
 
     const criteria = withCriteria ? uiStore.searchRootGroup.toCondition(this.rootStore) : undefined;
     const options = {
@@ -1863,19 +1868,29 @@ class FileStore {
 
     const [files, untagged] = await this.backend.countFiles(options, criteria);
     runInAction(async () => {
-      if (this.showsAllContent) {
-        this.numTotalFiles = files ?? this.numTotalFiles;
-        this.numFilteredFiles = files ?? this.numTotalFiles;
-        this.dirtyTotalFiles = false;
+      if (isAllContent) {
+        if (files !== undefined) {
+          this.numTotalFiles = files;
+          this.numFilteredFiles = files;
+          this.dirtyTotalFiles = false;
+        } else {
+          // The total was already clean; showing all files means the filtered
+          // count is the known total, not the count from the previous view.
+          this.numFilteredFiles = this.numTotalFiles;
+        }
       } else {
         this.numFilteredFiles = files ?? 0;
       }
-      if (this.showsUntaggedContent) {
-        this.numUntaggedFiles = files ?? this.numUntaggedFiles;
-      } else {
-        this.numUntaggedFiles = untagged ?? this.numUntaggedFiles;
+      if (isUntaggedContent) {
+        // In the untagged view the filtered file count is the untagged count.
+        if (files !== undefined) {
+          this.numUntaggedFiles = files;
+          this.dirtyUntaggedFiles = false;
+        }
+      } else if (untagged !== undefined) {
+        this.numUntaggedFiles = untagged;
+        this.dirtyUntaggedFiles = false;
       }
-      this.dirtyUntaggedFiles = false;
       if (withMissing) {
         const currentMissing = runInAction(() => this.numMissingFiles);
         const missingCount = await this._fetchMissingFiles(true).catch((e) => {
