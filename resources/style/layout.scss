@@ -14,12 +14,17 @@ body {
   --toolbar-height: 2.5625rem;
 }
 
+// Tree indentation tokens are document-level so floating panel windows (which
+// render under #dock-float-root instead of #app) resolve them as well.
+:root {
+  --treeitem-identation: 0.8rem;
+  --treeitem-offset: 0.75rem;
+}
+
 // Global specific styles for the main window
 #app {
   --mac-system-buttons-width: 5rem;
   --window-titlebar-height: 24px;
-  --treeitem-identation: 0.8rem;
-  --treeitem-offset: 0.75rem;
 }
 
 // Preview window layout definition
