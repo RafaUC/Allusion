@@ -1,19 +1,53 @@
-import Backend from '../src/backend/_deprecated/backend';
-import { dbInit } from '../src/backend/_deprecated/config';
+import { ROOT_LOCATIONS_TAG_ID, ROOT_TAG_ID, TagDTO } from '../src/api/tag';
 import TagStore from '../src/frontend/stores/TagStore';
 
-describe('TagStore', () => {
-  let TEST_DATABASE_ID_COUNTER = 0;
+function createRootTag(id: string, name: string): TagDTO {
+  return {
+    id,
+    name,
+    dateAdded: new Date(0),
+    color: '',
+    subTags: [],
+    impliedTags: [],
+    isHidden: false,
+    isVisibleInherited: false,
+    isHeader: false,
+    aliases: [],
+    description: '',
+    fileCount: 0,
+    isFileCountDirty: false,
+  };
+}
 
+/**
+ * Minimal in-memory backend: TagStore only needs fetchTags/createTag/saveTag for these tests.
+ * This keeps the tag-tree logic covered without the retired Dexie/IndexedDB backend.
+ */
+function createStubBackend() {
+  const tags: TagDTO[] = [
+    createRootTag(ROOT_TAG_ID, 'Root'),
+    createRootTag(ROOT_LOCATIONS_TAG_ID, 'Locations'),
+  ];
+
+  return {
+    fetchTags: async (): Promise<TagDTO[]> => tags.map((tag) => ({ ...tag })),
+    createTag: async (tag: TagDTO): Promise<void> => {
+      tags.push(tag);
+    },
+    saveTag: async (): Promise<void> => {},
+  };
+}
+
+describe('TagStore', () => {
   function test(name: string, test: (store: TagStore) => Promise<void>) {
     it(name, async () => {
-      const db = dbInit(`Test_${TEST_DATABASE_ID_COUNTER++}`);
-      const backend = await Backend.init(db, () => {});
+      const backend = createStubBackend();
       const store = new TagStore(backend as any, {} as any);
+      // Tag errors are surfaced through a UI toast; the tag-tree logic under test does not need it.
+      jest.spyOn(store, 'showTagToast').mockImplementation(() => {});
       await store.init();
       await test(store);
-      // FIXME: That is kind of our fault for automatically making backend calls in MobX reactions.
-      // The delay is 500ms, so twice should hopefully suffice.
+      // ClientTag saves through a 500ms MobX reaction; wait for it to settle between tests.
       await new Promise((resolve) => setTimeout(resolve, 1000));
     });
   }

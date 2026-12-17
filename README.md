@@ -44,16 +44,46 @@ Find the latest version of Allusion on the [Releases](https://github.com/RafaUC/
 
 ### Quick Start
 
-You need to have [NodeJS](https://nodejs.org/en/download/) and a package manager such as [Yarn](https://yarnpkg.com/lang/en/docs/install/) installed.
+You need to have [NodeJS](https://nodejs.org/en/download/) and [pnpm](https://pnpm.io/installation) installed.
 Then run the following commands to get started:
 
-1. Run `yarn install` to install or update all necessary dependencies.
-2. Run `yarn dev` to build the project files to the `/build` directory. This will keep running to immediately build changed files when they are updated.
-3. In a second terminal, run `yarn start` to start the application. Refresh the window (Ctrl/Cmd + R) after modifying a file to load the updated build files.
+1. Run `pnpm install` to install or update all necessary dependencies.
+2. Run `pnpm dev` to start the electron-vite dev server and launch the application. Main and preload changes rebuild and restart Electron automatically because the dev script uses `electron-vite dev --watch`.
+
+### Development Workflow
+
+`pnpm dev` runs with `electron-vite dev --watch`, but reload behavior depends on what you changed:
+
+- **Renderer/UI** (components, styles): hot-reload in place.
+- **Anything else** (stores, entities, classes, `*.worker.ts`, `src/backend/*`): Vite cannot hot-swap these, so a save recreates the renderer window in a fresh process. UI state resets, but the Vite dev server keeps running. In development `Ctrl+R` (**View → Reload**) does the same recreate; `F5` (**View → Refresh**) is the normal in-place reload.
+- **Main/preload** (`src/main.ts`, preload): rebuild and restart Electron automatically.
+
+### Application Logs
+
+During development the terminal is reserved for build output, so application logs from the main, renderer and worker processes are written to the development profile log file instead. Follow them in a second terminal with:
+
+```bash
+pnpm logs
+```
+
+The script resolves the log path for Windows, macOS and Linux, prints the latest lines and keeps following the file as it grows, including log rotation. Pass a different file with `pnpm logs -- <path>`, or open the folder from **Settings → Logging → logs directory**.
+
+If you want the application logs echoed to the dev terminal again, set `ALLUSION_TERMINAL_LOGS=1` when starting the app (`$env:ALLUSION_TERMINAL_LOGS = '1'; pnpm dev` in PowerShell).
 
 ### Release Build
 
-An installable executable can be built using `yarn package` for your platform in the `/dist` folder. The building is performed using the [electron-builder](https://www.electron.build/) package, and is configured by a section in the `package.json` file.
+An installable executable can be built using `pnpm package` for your platform in the `/dist` folder. The building is performed using the [electron-builder](https://www.electron.build/) package, and is configured by a section in the `package.json` file.
+
+### Common Commands
+
+- `pnpm install` — install or update all dependencies.
+- `pnpm dev` — start the electron-vite dev server and launch the application.
+- `pnpm logs` — show and follow the application logs in the terminal.
+- `pnpm test` — run the Jest test suite.
+- `pnpm lint` — run ESLint with `--fix` over `src/**` and `widgets/**`.
+- `pnpm build` — clean previous output and compile the application into `/build`.
+- `pnpm preview` — launch the compiled application from `/build` without packaging.
+- `pnpm package` — build and create an installable package for the current platform in `/dist`.
 
 ## Further Information
 

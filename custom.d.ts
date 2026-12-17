@@ -1,3 +1,11 @@
+/// <reference types="vite-plugin-svgr/client" />
+/// <reference types="electron-vite/node" />
+
+// Injected by Vite's `define` in electron.vite.config.ts (main and renderer builds)
+declare const __PROJECT_ROOT__: string;
+declare const __COMMIT_SHA__: string;
+declare const __BUILD_TIME__: string;
+
 declare module '*.scss';
 declare module '*.svg' {
   import React = require('react');
@@ -28,15 +36,6 @@ declare module '*.wasm' {
 declare module '*?file' {
   const content: string;
   export default content;
-}
-
-// Web worker support
-declare module 'worker-loader!*' {
-  class WebpackWorker extends Worker {
-    constructor();
-  }
-
-  export default WebpackWorker;
 }
 
 declare module 'node-exiftool' {

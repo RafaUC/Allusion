@@ -1,3 +1,4 @@
+import './app-paths';
 import {
   app,
   BrowserWindow,
@@ -6,6 +7,7 @@ import {
   Menu,
   nativeImage,
   nativeTheme,
+  protocol,
   screen,
   session,
   shell,
@@ -13,11 +15,13 @@ import {
   Tray,
 } from 'electron';
 import path from 'path';
+import fs from 'fs';
 import fse from 'fs-extra';
+import log from 'electron-log/main';
 import { autoUpdater, UpdateInfo } from 'electron-updater';
-import TrayIcon from '../resources/logo/png/full-color/allusion-logomark-fc-256x256.png';
-import AppIcon from '../resources/logo/png/full-color/allusion-logomark-fc-512x512.png';
-import TrayIconMac from '../resources/logo/png/black/allusionTemplate@2x.png'; // filename convention: https://www.electronjs.org/docs/api/native-image#template-image
+import TrayIcon from '../resources/logo/png/full-color/allusion-logomark-fc-256x256.png?asset';
+import AppIcon from '../resources/logo/png/full-color/allusion-logomark-fc-512x512.png?asset';
+import TrayIconMac from '../resources/logo/png/black/allusionTemplate@2x.png?asset'; // filename convention: https://www.electronjs.org/docs/api/native-image#template-image
 import ClipServer, { IImportItem } from './clipper/server';
 import { createBugReport, githubUrl } from '../common/config';
 import { IS_DEV, IS_MAC } from '../common/process';
@@ -27,12 +31,120 @@ import { WindowSystemButtonPress } from './ipc/messages';
 import './logger/logger-main';
 import { MainLoggerController } from './logger/logger-main';
 import { LoggerConfig } from './logger/logger-utils';
+import {
+  APP_HOST,
+  APP_PROTOCOL,
+  getContentType,
+  getRendererFilePath,
+  isAllowedAppProtocolMethod,
+} from './protocol';
 
-// sets the userData path to the executables directory if the installation is portable
-const portablePath = process.env.PORTABLE_EXECUTABLE_DIR as string;
-portablePath && app.setPath('userData', path.join(portablePath, 'Allusion'));
+const RENDERER_DIR = path.join(__dirname, '..', 'renderer');
+
+function getRendererUrl(pathname: string, search = ''): string {
+  const rendererUrl = process.env['ELECTRON_RENDERER_URL'];
+  if (rendererUrl) {
+    const url = new URL(rendererUrl);
+    url.pathname = pathname;
+    url.search = search;
+    url.hash = '';
+    return url.toString();
+  }
+  return `${APP_PROTOCOL}://${APP_HOST}${pathname}${search}`;
+}
+
+let rendererProtocolRegistered = false;
+
+function registerRendererProtocol(): void {
+  if (rendererProtocolRegistered) {
+    return;
+  }
+  rendererProtocolRegistered = true;
+  protocol.handle(APP_PROTOCOL, async (request) => {
+    if (!isAllowedAppProtocolMethod(request.method)) {
+      return new Response('Method Not Allowed', { status: 405 });
+    }
+
+    const filePath = getRendererFilePath(request.url, RENDERER_DIR);
+    if (filePath === null) {
+      return new Response('Forbidden', { status: 403 });
+    }
+
+    try {
+      const data = await fs.promises.readFile(filePath);
+      return new Response(data, {
+        headers: {
+          'Content-Type': getContentType(filePath),
+          'Cross-Origin-Opener-Policy': 'same-origin',
+          'Cross-Origin-Embedder-Policy': 'credentialless',
+        },
+      });
+    } catch {
+      return new Response('Not Found', { status: 404 });
+    }
+  });
+}
+
+protocol.registerSchemesAsPrivileged([
+  { scheme: APP_PROTOCOL, privileges: { secure: true, standard: true, supportFetchAPI: true } },
+]);
 
 const basePath = app.getPath('userData');
+
+// True when `copyDir` holds every file of `sourceDir` with the same relative
+// path and size. Used to verify a database copy before deleting the legacy
+// directory.
+function databaseCopyIsComplete(sourceDir: string, copyDir: string): boolean {
+  if (!fse.pathExistsSync(sourceDir) || !fse.pathExistsSync(copyDir)) {
+    return false;
+  }
+  const listFiles = (dir: string, prefix = ''): string[] =>
+    fse.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const relative = prefix ? path.join(prefix, entry.name) : entry.name;
+      if (entry.isDirectory()) {
+        return listFiles(path.join(dir, entry.name), relative);
+      }
+      return entry.isFile() ? [relative] : [];
+    });
+  const sourceFiles = listFiles(sourceDir).sort();
+  const copyFiles = listFiles(copyDir).sort();
+  return (
+    sourceFiles.length === copyFiles.length &&
+    sourceFiles.every(
+      (file, index) =>
+        file === copyFiles[index] &&
+        fse.statSync(path.join(sourceDir, file)).size ===
+          fse.statSync(path.join(copyDir, file)).size,
+    )
+  );
+}
+
+// Migrate database from old 'databases/' directory to 'db/'.
+// Must run before BrowserWindow creation: Chromium (Electron 32+) auto-deletes
+// any 'databases' directory inside userData on startup (leftover from removed WebSQL).
+{
+  const OLD_DB_DIR = path.join(basePath, 'databases');
+  const NEW_DB_DIR = path.join(basePath, 'db');
+  if (fse.pathExistsSync(OLD_DB_DIR) && !fse.pathExistsSync(NEW_DB_DIR)) {
+    // Copy first and delete the legacy directory only after the copy is verified,
+    // so an interrupted migration never loses the original database.
+    try {
+      fse.copySync(OLD_DB_DIR, NEW_DB_DIR);
+      if (databaseCopyIsComplete(OLD_DB_DIR, NEW_DB_DIR)) {
+        fse.removeSync(OLD_DB_DIR);
+      } else {
+        fse.removeSync(NEW_DB_DIR);
+        console.warn('Database migration copy could not be verified; keeping databases/.');
+      }
+    } catch (error) {
+      fse.removeSync(NEW_DB_DIR);
+      console.warn('Database migration failed; keeping databases/.', error);
+    }
+  } else if (fse.pathExistsSync(OLD_DB_DIR) && databaseCopyIsComplete(OLD_DB_DIR, NEW_DB_DIR)) {
+    // Both directories exist: only drop the legacy one when db/ is a complete copy.
+    fse.removeSync(OLD_DB_DIR);
+  }
+}
 const preferencesFilePath = path.join(basePath, 'preferences.json');
 const windowStateFilePath = path.join(basePath, 'windowState.json');
 
@@ -51,9 +163,14 @@ let mainWindow: BrowserWindow | null = null;
 let previewWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let clipServer: ClipServer | null = null;
+// True while the main window is being torn down and recreated (dev full reload).
+// Prevents window-all-closed from quitting and the old window's 'closed' handler
+// from dereferencing the replacement window.
+let isRecreatingWindow = false;
 
 function initialize() {
   console.log('Initializing Allusion...');
+  log.info(`Build stamp: ${__COMMIT_SHA__} (built ${__BUILD_TIME__})`);
 
   // Disable spellchecker languages and block any download requests for spellcheck dictionaries *.bdic
   // TODO: Currently there are no spellchecker enhanced features implemented, like contextual menu
@@ -75,11 +192,17 @@ function initialize() {
         responseHeaders: {
           ...details.responseHeaders,
           'Cross-Origin-Opener-Policy': ['same-origin'],
-          'Cross-Origin-Embedder-Policy': ['require-corp'],
+          'Cross-Origin-Embedder-Policy': ['credentialless'],
         },
       });
     }
   });
+
+  // The app:// handler must be registered before any window is created. In
+  // packaged builds it serves the renderer; in development the renderer is
+  // loaded from ELECTRON_RENDERER_URL, but the handler stays active so preview
+  // windows and security checks remain consistent.
+  registerRendererProtocol();
 
   createWindow();
   // TODO: During DB backup import, initializing a second window at the same time
@@ -134,10 +257,11 @@ function createWindow() {
       nodeIntegrationInSubFrames: true,
       contextIsolation: false,
       spellcheck: false,
+      webSecurity: false, // TODO(task follow-up): remove when backend/file access no longer needs it; tracked in Phase 2.3 notes.
     },
     minWidth: MIN_WINDOW_WIDTH,
     minHeight: MIN_WINDOW_HEIGHT,
-    icon: `${__dirname}/${AppIcon}`,
+    icon: AppIcon,
     // Should be same as body background: Only for split second before css is loaded
     backgroundColor: '#1c1e23',
     title: 'Allusion',
@@ -147,6 +271,15 @@ function createWindow() {
 
   // Create the browser window.
   mainWindow = new BrowserWindow(mainOptions);
+  mainWindow.webContents.session.webRequest.onHeadersReceived((details, callback) => {
+    callback({
+      responseHeaders: {
+        ...details.responseHeaders,
+        'Cross-Origin-Opener-Policy': ['same-origin'],
+        'Cross-Origin-Embedder-Policy': ['credentialless'],
+      },
+    });
+  });
   mainWindow.on('ready-to-show', () => mainWindow?.show());
 
   // Customize new window opening
@@ -176,7 +309,7 @@ function createWindow() {
       action: 'allow',
       overrideBrowserWindowOptions: {
         ...bounds,
-        icon: `${__dirname}/${AppIcon}`,
+        icon: AppIcon,
         // Should be same as body background: Only for split second before css is loaded
         backgroundColor: '#1c1e23',
         parent: mainWindow,
@@ -261,12 +394,26 @@ function createWindow() {
       {
         label: 'Reload',
         accelerator: 'CommandOrControl+R',
-        click: forceRelaunch,
+        click: (_, win) => {
+          // In development, Ctrl+R recreates the window through the same pipeline
+          // Vite uses for a full reload (the renderer closes its stores, then main
+          // tears down and rebuilds the window). A full app.relaunch() would tear
+          // down the electron-vite process and leave the next launch with
+          // ERR_CONNECTION_REFUSED. Packaged builds keep the relaunch.
+          if (IS_DEV) {
+            if (win instanceof BrowserWindow) {
+              MainMessenger.recreateRenderer(win.webContents);
+            }
+            return;
+          }
+          forceRelaunch();
+        },
       },
       {
         label: 'Refresh',
         accelerator: 'F5',
-        click: (_, win) => (win ? MainMessenger.f5Reload(win.webContents, true) : undefined),
+        click: (_, win) =>
+          win instanceof BrowserWindow ? MainMessenger.f5Reload(win.webContents, true) : undefined,
       },
       { role: 'toggleDevTools' },
       { type: 'separator' },
@@ -274,7 +421,7 @@ function createWindow() {
         label: 'Actual Size',
         accelerator: 'CommandOrControl+0',
         click: (_, browserWindow) => {
-          if (browserWindow) {
+          if (browserWindow instanceof BrowserWindow) {
             MainMessenger.setZoomFactor(browserWindow.webContents, 1);
           }
         },
@@ -284,7 +431,7 @@ function createWindow() {
         // TODO: Fix by using custom solution...
         accelerator: 'CommandOrControl+=',
         click: (_, browserWindow) => {
-          if (browserWindow !== undefined) {
+          if (browserWindow instanceof BrowserWindow) {
             MainMessenger.setZoomFactor(
               browserWindow.webContents,
               Math.min(browserWindow.webContents.zoomFactor + 0.1, MAX_ZOOM_FACTOR),
@@ -296,7 +443,7 @@ function createWindow() {
         label: 'Zoom Out',
         accelerator: 'CommandOrControl+-',
         click: (_, browserWindow) => {
-          if (browserWindow !== undefined) {
+          if (browserWindow instanceof BrowserWindow) {
             MainMessenger.setZoomFactor(
               browserWindow.webContents,
               Math.max(browserWindow.webContents.zoomFactor - 0.1, MIN_ZOOM_FACTOR),
@@ -314,8 +461,7 @@ function createWindow() {
   Menu.setApplicationMenu(menu);
 
   // and load the index.html of the app.
-  mainWindow.loadURL(`file://${__dirname}/index.html`);
-
+  mainWindow.loadURL(getRendererUrl('/index.html'));
   // then maximize the window if it was previously
   if (previousWindowState.isMaximized) {
     mainWindow.maximize();
@@ -326,12 +472,18 @@ function createWindow() {
     mainWindow.webContents.openDevTools();
   }
 
+  const window = mainWindow;
+
   // Emitted when the window is closed.
-  mainWindow.on('closed', () => {
+  window.on('closed', () => {
     // Dereference the window object, usually you would store windows
     // in an array if your app supports multi windows, this is the time
-    // when you should delete the corresponding element.
-    mainWindow = null;
+    // when you should delete the corresponding element. Only clear the global
+    // if it still points at this window: during a dev reload a replacement
+    // window is created before this old window's 'closed' event fires.
+    if (mainWindow === window) {
+      mainWindow = null;
+    }
     if (previewWindow !== null && !previewWindow.isDestroyed()) {
       previewWindow.close();
     }
@@ -396,19 +548,22 @@ function createPreviewWindow() {
     webPreferences: {
       nodeIntegration: true,
       nodeIntegrationInWorker: true,
+      nodeIntegrationInSubFrames: true,
       contextIsolation: false,
+      spellcheck: false,
+      webSecurity: false, // TODO(task follow-up): remove when backend/file access no longer needs it; tracked in Phase 2.3 notes.
     },
     minWidth: 224,
     minHeight: 224,
     ...bounds,
-    icon: `${__dirname}/${AppIcon}`,
+    icon: AppIcon,
     // Should be same as body background: Only for split second before css is loaded
     backgroundColor: '#14181a',
     title: 'Allusion Quick View',
     show: false, // invis by default
   });
   previewWindow.setMenuBarVisibility(false);
-  previewWindow.loadURL(`file://${__dirname}/index.html?preview=true`);
+  previewWindow.loadURL(getRendererUrl('/index.html', '?preview=true'));
   previewWindow.on('close', (e) => {
     // Prevent close, hide the window instead, for faster launch next time
     if (mainWindow !== null) {
@@ -428,7 +583,7 @@ function createTrayMenu() {
     const onTrayClick = () =>
       mainWindow === null || mainWindow.isDestroyed() ? initialize() : mainWindow.focus();
 
-    tray = new Tray(`${__dirname}/${IS_MAC ? TrayIconMac : TrayIcon}`);
+    tray = new Tray(IS_MAC ? TrayIconMac : TrayIcon);
     const trayMenu = Menu.buildFromTemplate([
       {
         label: 'Open',
@@ -448,6 +603,9 @@ function createTrayMenu() {
 
 // Quit when all windows are closed.
 app.on('window-all-closed', () => {
+  if (isRecreatingWindow) {
+    return;
+  }
   if (clipServer === null || !clipServer.isRunInBackgroundEnabled()) {
     // On OS X it is common for applications and their menu bar
     // to stay active until the user quits explicitly with Cmd + Q
@@ -478,6 +636,7 @@ if (!HAS_INSTANCE_LOCK) {
   });
   // Enable manual garbage collector
   app.commandLine.appendSwitch('js-flags', '--expose-gc');
+  app.commandLine.appendSwitch('enable-features', 'SharedArrayBuffer');
 
   // Only initialize window if no other instance is already running:
   // This method will be called when Electron has finished
@@ -716,8 +875,7 @@ async function getPreviewIcon(absolutePath: string) {
     icon = await tryCreateIcon(absolutePath, 'FromPath', 'fallback resized icon');
   }
   if (!icon) {
-    const fallbackIconPath = path.join(__dirname, TrayIcon);
-    icon = await tryCreateIcon(fallbackIconPath, 'FromPath', 'fallback tray icon');
+    icon = await tryCreateIcon(TrayIcon, 'FromPath', 'fallback tray icon');
   }
   return icon || nativeImage.createEmpty();
 }
@@ -741,9 +899,27 @@ MainMessenger.onClearDatabase(forceRelaunch);
 
 MainMessenger.onToggleDevTools(() => mainWindow?.webContents.toggleDevTools());
 
-MainMessenger.onReload((frontEndOnly) =>
-  frontEndOnly ? mainWindow?.webContents.reload() : forceRelaunch(),
-);
+MainMessenger.onReload((frontEndOnly) => {
+  if (frontEndOnly) {
+    // F5 / View → Refresh: the normal in-place renderer reload (with the
+    // beforeunload graceful close). Deliberate and occasional, so it does not
+    // hit the repeated-reload async-hooks corruption.
+    mainWindow?.webContents.reload();
+    return;
+  }
+  if (IS_DEV) {
+    // Renderer-requested reload with no flag (error boundary / settings buttons):
+    // recreate the window instead of relaunching, so the dev server stays alive.
+    recreateMainWindow();
+    return;
+  }
+  forceRelaunch();
+});
+
+// Development only: the renderer asks for a fresh BrowserWindow instead of an
+// in-process page reload. Reusing the renderer process with Node integration
+// corrupts Node's async-hooks state over repeated reloads.
+MainMessenger.onRecreateWindow(recreateMainWindow);
 
 MainMessenger.onOpenDialog(dialog);
 
@@ -899,6 +1075,28 @@ function saveWindowState() {
 function forceRelaunch() {
   app.relaunch();
   app.exit();
+}
+
+/**
+ * Tear down the current main window and create a fresh one in the same process.
+ * Used in development so a renderer full reload gets a brand-new renderer process
+ * (and Node state) while the Vite dev server and --watch keep running.
+ */
+function recreateMainWindow() {
+  if (!IS_DEV) {
+    return;
+  }
+  isRecreatingWindow = true;
+  const oldWindow = mainWindow;
+  if (oldWindow !== null && !oldWindow.isDestroyed()) {
+    // Detach the global first so the old window's 'closed' handler does not
+    // dereference the replacement window.
+    mainWindow = null;
+    // destroy() skips beforeunload: the renderer already cleaned up its stores.
+    oldWindow.destroy();
+  }
+  createWindow();
+  isRecreatingWindow = false;
 }
 
 function getVersion(): string {

@@ -5,21 +5,26 @@
     "paths": {
       "widgets/*": ["widgets/*"],
       "resources/*": ["resources/*"],
-      "src/*": ["src/*"]
+      "src/*": ["src/*"],
+      "common/*": ["common/*"],
+      "wasm/*": ["wasm/*"]
     },
     "downlevelIteration": true,
     "allowSyntheticDefaultImports": true,
     "jsx": "react",
     "module": "ESNext",
     "sourceMap": true,
+    "rootDir": ".",
     "outDir": "dist",
     "target": "ES2022",
     "lib": ["dom", "esnext", "webworker"],
     "moduleResolution": "node",
     "experimentalDecorators": true,
     "useUnknownInCatchVariables": false,
-    "strict": true, 
-    "isolatedModules": true
+    "strict": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "types": ["jest", "node"]
   },
   "include": ["widgets/**/*", "src/**/*", "custom.d.ts", "wasm/**/*", "common/**/*", "tests/**/*"],
   "exclude": ["**/node_modules", "**/.*/*", "dist", "resources", "build"]

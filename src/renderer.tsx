@@ -2,8 +2,7 @@
 // be executed in the renderer process for that window.
 // All of the Node.js APIs are available in this process.
 
-// Import the styles here to let Webpack know to include them
-// in the HTML file
+// Import the styles here so Vite includes them in the renderer bundle.
 import './style.scss';
 
 import { autorun, reaction, runInAction } from 'mobx';
@@ -47,7 +46,7 @@ async function main(): Promise<void> {
   root.render(<SplashScreen />);
 
   const basePath = await RendererMessenger.getPath('userData');
-  const databaseDirectory = path.join(basePath, 'databases');
+  const databaseDirectory = path.join(basePath, 'db');
   const databaseFilePath = path.join(databaseDirectory, `${DB_NAME}.sqlite`);
 
   if (!IS_PREVIEW_WINDOW) {
@@ -133,6 +132,50 @@ async function runMainApp(dbPath: string, dbDirectory: string, root: Root): Prom
   // Messaging with the main process
   // -------------------------------------------
   let f5Reload: boolean | undefined = undefined;
+  let isRecreatingWindow = false;
+
+  // In development a full reload must not reuse the renderer process: with Node
+  // integration enabled, reloading in place reuses Node's async-hooks bookkeeping
+  // and repeated reloads corrupt it ("async hook stack has become corrupted").
+  // Instead, close the native resources and ask main to recreate the window, which
+  // gives the renderer a fresh process while the Vite dev server keeps running.
+  async function recreateRendererWindow(): Promise<void> {
+    if (isRecreatingWindow) {
+      return;
+    }
+    isRecreatingWindow = true;
+    try {
+      // Close file watchers and the exiftool child process so the teardown below
+      // does not orphan them. Bounded so a stuck close cannot block the reload.
+      await Promise.race([
+        Promise.all([rootStore.locationStore.close(), rootStore.exifTool.close()]),
+        new Promise<void>((resolve) => setTimeout(resolve, 3000)),
+      ]);
+    } catch (error) {
+      console.error('Error while closing stores before recreating the window', error);
+    }
+    RendererMessenger.recreateWindow();
+  }
+
+  // The dev server emits this custom event (see electron.vite.config.ts) when a
+  // renderer module has no HMR boundary and Vite would otherwise reload the page
+  // in place. Recreate the window instead so the renderer gets a fresh process.
+  // (location.reload cannot be overridden here: the property is read-only.)
+  (
+    import.meta as ImportMeta & {
+      hot?: { on: (event: string, cb: (data: unknown) => void) => void };
+    }
+  ).hot?.on('allusion:recreate-window', () => {
+    void recreateRendererWindow();
+  });
+
+  // Ctrl+R / View → Reload in development routes here, through the same recreate
+  // pipeline as the Vite full reload above.
+  RendererMessenger.onRecreateRenderer(() => {
+    void recreateRendererWindow();
+  });
+
+  // F5 / View → Refresh keeps the normal in-place renderer reload.
   RendererMessenger.onf5Reload((frontendOnly?: boolean) => {
     f5Reload = frontendOnly;
     RendererMessenger.reload(frontendOnly);
@@ -149,6 +192,9 @@ async function runMainApp(dbPath: string, dbDirectory: string, root: Root): Prom
     await addTagsToFile(item.filePath, item.tagNames);
   });
 
+  // `backend` is initialized before this handler is registered, so the optional
+  // calls are defensive only: they keep the IPC safe if registration ever moves
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
   RendererMessenger.onGetTags(async () => ({ tags: (await backend?.fetchTags()) ?? [] }));
 
   RendererMessenger.onFullScreenChanged((val) => rootStore.uiStore.setFullScreen(val));
@@ -213,15 +259,19 @@ async function runMainApp(dbPath: string, dbDirectory: string, root: Root): Prom
 }
 
 async function runPreviewApp(dbPath: string, root: Root): Promise<void> {
-  //const backend = await Backend.init(dbPath, () => {});
-  // TODO: create an apropiated initPreview mode
-  const backend = new Backend();
-  await backend.init(
+  // Initialize the backend the same way the main window does (in a worker when
+  // USE_BACKEND_AS_WORKER is set). better-sqlite3 13 builds its row mapper with
+  // the Function constructor, which the renderer CSP (`script-src 'self'`)
+  // rejects; running the backend in a worker keeps it outside that CSP.
+  const backend = await initBackendOrWorker(
+    USE_BACKEND_AS_WORKER,
     dbPath,
     undefined,
     () => {},
     async () => {},
   );
+  // Keep the scheduler read-only and skip checkAndRestoreDB (undefined dirs):
+  // the preview must never delete/restore the DB the main window has open.
   const backupScheduler = new BackupScheduler();
   await backupScheduler.init(dbPath, undefined, undefined);
   const rootStore = await RootStore.preview(backend, backupScheduler);

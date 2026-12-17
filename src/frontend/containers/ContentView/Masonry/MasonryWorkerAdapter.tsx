@@ -1,7 +1,7 @@
 import { runInAction } from 'mobx';
 
 import { Dimensions } from '../../../entities/File';
-// Force Webpack to include worker and WASM file in the build folder!
+// Ensure Vite includes the worker and WASM file in the build output.
 import { MasonryType, MasonryWorker, default as init } from 'wasm/packages/masonry';
 import { ITransform, Layouter } from './layout-helpers';
 
@@ -34,7 +34,7 @@ export class MasonryWorkerAdapter implements Layouter {
     const wasm = await init();
     this.memory = wasm.memory;
 
-    const worker = new Worker(new URL('wasm/packages/masonry/worker.js', import.meta.url), {
+    const worker = new Worker(new URL('/wasm/packages/masonry/worker.js', import.meta.url), {
       type: 'module',
     });
     worker.postMessage(this.memory);
