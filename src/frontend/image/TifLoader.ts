@@ -41,7 +41,9 @@ class TifLoader implements Loader {
     (UTIF.decodeImage as any)(buffer, page);
     const rgba = UTIF.toRGBA8(page);
     const { width, height } = page;
-    return Promise.resolve(new ImageData(new Uint8ClampedArray(rgba.buffer as ArrayBuffer), width, height));
+    return Promise.resolve(
+      new ImageData(new Uint8ClampedArray(rgba.buffer as ArrayBuffer), width, height),
+    );
   }
 }
 
