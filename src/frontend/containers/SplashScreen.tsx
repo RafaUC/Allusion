@@ -28,7 +28,6 @@ const SplashScreen = () => {
     "Open Sans", "Helvetica Neue", "Icons16", sans-serif',
     WebkitFontSmoothing: 'antialiased',
   };
-  return <></>;
 
   return (
     <div style={splashScreenContainerStyles} id="splash-screen">
