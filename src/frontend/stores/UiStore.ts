@@ -62,6 +62,9 @@ export type Theme = (typeof Themes)[number];
 const ScrollbarsStyles = ['classic', 'hover'] as const;
 export type ScrollbarsStyle = (typeof ScrollbarsStyles)[number];
 
+const GalleryScrollbarPositions = ['left', 'right'] as const;
+export type GalleryScrollbarPosition = (typeof GalleryScrollbarPositions)[number];
+
 export interface IHotkeyMap {
   // Panel actions
   toggleAllPanels: string;
@@ -157,6 +160,7 @@ type PersistentPreferenceFields =
   | 'markdownTooltipZoomFactor'
   | 'theme'
   | 'scrollbarsStyle'
+  | 'galleryScrollbarPosition'
   | 'thumbnailDirectory'
   | 'taggingServiceURL'
   | 'taggingServiceParallelRequests'
@@ -203,6 +207,7 @@ class UiStore {
   // Theme
   @observable theme: Theme = 'dark';
   @observable scrollbarsStyle: ScrollbarsStyle = 'hover';
+  @observable galleryScrollbarPosition: GalleryScrollbarPosition = 'right';
 
   // UI
   @observable zoomFactor: number = 1;
@@ -1053,6 +1058,14 @@ class UiStore {
     this.scrollbarsStyle = style;
   }
 
+  @action.bound setGalleryScrollbarPosition(position: GalleryScrollbarPosition = 'right'): void {
+    if (!GalleryScrollbarPositions.includes(position)) {
+      console.warn(position, '- Invalid galleryScrollbarPosition value, keeping previous value');
+      return;
+    }
+    this.galleryScrollbarPosition = position;
+  }
+
   @action.bound toggleSearchMatchAny(): void {
     this.searchRootGroup.conjunction = this.searchRootGroup.conjunction === 'and' ? 'or' : 'and';
   }
@@ -1767,6 +1780,9 @@ class UiStore {
         if (prefs.scrollbarsStyle) {
           this.setScrollbarsStyle(prefs.scrollbarsStyle);
         }
+        if (prefs.galleryScrollbarPosition) {
+          this.setGalleryScrollbarPosition(prefs.galleryScrollbarPosition);
+        }
         if (prefs.thumbnailDirectory) {
           this.setThumbnailDirectory(prefs.thumbnailDirectory);
         }
@@ -1889,6 +1905,7 @@ class UiStore {
       markdownTooltipZoomFactor: this.markdownTooltipZoomFactor,
       theme: this.theme,
       scrollbarsStyle: this.scrollbarsStyle,
+      galleryScrollbarPosition: this.galleryScrollbarPosition,
       thumbnailDirectory: this.thumbnailDirectory,
       taggingServiceURL: this.taggingServiceURL,
       taggingServiceParallelRequests: this.taggingServiceParallelRequests,

@@ -95,6 +95,15 @@ export const Appearance = observer(() => {
           <Radio value="classic">Classic</Radio>
           <Radio value="hover">Hover</Radio>
         </RadioGroup>
+        <RadioGroup
+          orientation="horizontal"
+          name="Gallery Scrollbar Position"
+          value={uiStore.galleryScrollbarPosition}
+          onChange={uiStore.setGalleryScrollbarPosition}
+        >
+          <Radio value="right">Right</Radio>
+          <Radio value="left">Left</Radio>
+        </RadioGroup>
         <Toggle
           checked={uiStore.showTreeConnectorLines}
           onChange={uiStore.toggleShowTreeConnectorLines}

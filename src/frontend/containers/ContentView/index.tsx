@@ -118,6 +118,7 @@ const Content = observer(({ dockMode }: ContentViewProps) => {
         uiStore.isThumbnailFilenameOverlayEnabled || uiStore.isThumbnailResolutionOverlayEnabled
       }
       data-selected-file-dropping={isDroppingTagOnSelection}
+      data-gallery-scrollbar-position={uiStore.galleryScrollbarPosition}
       onContextMenu={handleContextMenu}
       // Clear selection when clicking on the background, unless in slide mode: always needs an active image
       onClick={clearFileSelection}

@@ -13,6 +13,31 @@
   }
 }
 
+#gallery-content[data-gallery-scrollbar-position='left'] {
+  // RTL places the vertical scrollbar on the left; restore LTR for content flow.
+  &.unmaximized {
+    padding-right: 0;
+    padding-left: 4px;
+  }
+
+  .masonry {
+    direction: rtl;
+
+    > div {
+      direction: ltr;
+    }
+  }
+
+  #list {
+    direction: rtl;
+
+    > #list-header,
+    > #list-body {
+      direction: ltr;
+    }
+  }
+}
+
 // WIP > better general thumbsize. See if we kind find better size ratio for different screensize.
 // We'll have less loss of space perhaps
 .thumbnail-small {
@@ -473,7 +498,7 @@
   scrollbar-gutter: stable;
   height: 100%;
   padding: 8px; // Note: keep in sync with MasonryRenderer PADDING
-  padding-right: max(0px, calc(8px - var(--scrollbar-width)));
+  padding-inline-end: max(0px, calc(8px - var(--scrollbar-width)));
 
   [data-masonrycell] {
     background-color: var(--background-color-alt);
