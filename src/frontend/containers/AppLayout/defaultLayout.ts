@@ -98,7 +98,7 @@ function createRightPanelsSplit(): DockSplitNode {
     axis: 'vertical',
     children: RIGHT_PANEL_IDS.map(leafNode),
     sizes: [0.3, 0.2, 0.15, 0.15, 0.2],
-    collapsed: true,
+    hidden: true,
   };
 }
 

@@ -17,10 +17,14 @@ export interface DockSplitSlot {
 export function getTopRightLeafKey(node: DockNode): string {
   let current = node;
   while (current.kind === 'split') {
+    const visibleChildren = current.children.filter((child) => !child.hidden);
+    if (visibleChildren.length === 0) {
+      return `split:${current.id}`;
+    }
     current =
       current.axis === 'horizontal'
-        ? current.children[current.children.length - 1]
-        : current.children[0];
+        ? visibleChildren[visibleChildren.length - 1]
+        : visibleChildren[0];
   }
   return `group:${current.id}`;
 }
@@ -40,7 +44,7 @@ export function getSplitCornerSlots(
 ): { slotBySplit: Map<string, DockSplitSlot>; slotsByLeaf: Map<string, number> } {
   const byLeaf = new Map<string, Array<{ id: string; depth: number }>>();
   const visit = (node: DockNode) => {
-    if (node.kind !== 'split') {
+    if (node.kind !== 'split' || node.hidden) {
       return;
     }
     const handle = collapseHandles.get(`split:${node.id}`);

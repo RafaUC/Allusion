@@ -608,8 +608,13 @@ export const DockRoot = (props: DockRootProps) => {
   // Memoized so a pointer move (drag position state) does not rebuild the tree
   // element and re-render every node. Reactivity still flows through the
   // consumer's observers, which read the nodes they render; `renderNode` must be
-  // referentially stable (see `DockRootProps.renderNode`).
-  const tree = useMemo(() => renderNode(root), [renderNode, root]);
+  // referentially stable (see `DockRootProps.renderNode`). Collapse/hidden
+  // metadata changes rebuild the element so panes can drop hidden subtrees.
+  const tree = useMemo(
+    () => renderNode(root),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [renderNode, root, collapseHandles, splitSlotsByLeaf, splitSlotByNode],
+  );
 
   const rootClassName = cx('dock-root', className);
   const dragLabel = activeDragSession

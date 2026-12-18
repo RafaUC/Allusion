@@ -90,6 +90,9 @@ export function getCollapseHandles<P extends string = string>(
     count: number,
     depth: number,
   ) => {
+    if (node.hidden) {
+      return;
+    }
     if (parentAxis && !holdsBase.get(node)) {
       addHandle(node, parentAxis, index, count, depth);
     }

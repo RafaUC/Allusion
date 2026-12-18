@@ -240,7 +240,7 @@ const PAGE_DATA: () => IPageData[] = () => [
               In the default arrangement, Locations, Tags and Saved Searches are on the left side of
               the window, and the Content area is in the center. Inspector, Tag Summary, File Tags
               Editor, Extra File Properties Editor and File Info share one collapsible section on
-              the right that starts collapsed; expand it with the Inspector button or shortcut.
+              the right that starts hidden; restore it with the Inspector button or shortcut.
             </p>
             <p>
               Allusion remembers your layout between sessions, including panel positions and sizes,
@@ -256,13 +256,16 @@ const PAGE_DATA: () => IPageData[] = () => [
           <>
             <p>
               Each panel has a toggle button in the toolbar with the panel's icon. The button is
-              highlighted while that panel is open, whether the panel is attached to the main window
-              or shown in a floating window. Click the button to show or hide the panel.
+              highlighted while that panel is open and visible, whether the panel is attached to the
+              main window or shown in a floating window. Buttons for panels inside a collapsed or
+              hidden section appear unchecked as if closed. Click a panel button to show or hide the
+              panel; if its section is collapsed or hidden, the click restores the section first to
+              reveal it, and a second click closes that panel.
             </p>
             <p>
               You can also close a panel with the close (X) button in its tab bar. When you reopen
-              it, it returns to where it was closed. While the Inspector is docked in a collapsible
-              section, its toolbar button and shortcut (<code>2</code>) collapse and expand that
+              it, it returns to where it was closed. While the Inspector is docked in its own
+              section, its toolbar button and shortcut (<code>2</code>) hide and restore that
               section instead of closing the panel; when the Inspector is floating, the same
               controls open and close its window.
             </p>
@@ -273,9 +276,9 @@ const PAGE_DATA: () => IPageData[] = () => [
             <p>
               The full-size image view (opened with "View at Full Size" in the image context menu,
               or by pressing <code>Enter</code>) uses its own layout. By default it shows the
-              Content area, the collapsed right-side panel section, and a compact toolbar with a
-              Back button and the panel buttons. Panels you open there are remembered separately,
-              and leaving the full-size view restores your normal layout.
+              Content area, the hidden right-side panel section, and a compact toolbar with a Back
+              button and the panel buttons. Panels you open there are remembered separately, and
+              leaving the full-size view restores your normal layout.
             </p>
           </>
         ),
@@ -342,11 +345,13 @@ const PAGE_DATA: () => IPageData[] = () => [
               in addition to collapsing its individual panels. The Content area cannot be collapsed.
             </p>
             <p>
-              The Inspector toolbar button and shortcut (<code>2</code>) collapse or expand the
-              docked section containing the Inspector when it is in its own split beside the Content
-              area. If that split also contains the Content area (or is the root split), the button
-              falls back to closing the panel. The close (X) button on the panel tab always closes
-              the panel normally.
+              The Inspector toolbar button and shortcut (<code>2</code>) hide or restore the docked
+              section containing the Inspector when it is in its own split beside the Content area.
+              If that split also contains the Content area (or is the root split), the button falls
+              back to closing the panel. The close (X) button on the panel tab always closes the
+              panel normally. While the section is hidden, the toolbar buttons of the panels inside
+              it appear unchecked; clicking one of those buttons restores the section to reveal that
+              panel instead of closing it.
             </p>
           </>
         ),

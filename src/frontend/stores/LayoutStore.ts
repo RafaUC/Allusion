@@ -359,6 +359,22 @@ export default class LayoutStore {
     this._applyGraph('setCollapsed', { target, collapsed });
   }
 
+  @action.bound setHidden(target: DockCollapseTarget, hidden: boolean): void {
+    const node = this.nodeRegistry.get(target.id);
+    if (!node || node.hidden === hidden) {
+      return;
+    }
+    node.hidden = hidden;
+    if (
+      hidden &&
+      this._focusedPanelId !== BASE_PANEL_ID &&
+      this._containsPanel(node, this._focusedPanelId)
+    ) {
+      this._focusedPanelId = BASE_PANEL_ID;
+    }
+    this._applyGraph('setHidden', { target, hidden });
+  }
+
   @action.bound movePanelToTabGroup(panelId: PanelId, targetGroupId: string, index: number): void {
     if (panelId === BASE_PANEL_ID) {
       return;
@@ -1115,6 +1131,7 @@ export default class LayoutStore {
     }
     const state = this.panelStateRegistry.get(panelId) ?? { open: false };
     if (state.open && this._isPanelPlaced(panelId)) {
+      this._expandPanelAncestors(panelId);
       return;
     }
 
@@ -1148,6 +1165,7 @@ export default class LayoutStore {
     this._setPanelState(panelId, true, placement);
     this._focusedPanelId = panelId;
     this._applyGraph('openPanel', { panelId });
+    this._expandPanelAncestors(panelId);
   }
 
   @action.bound closePanel(panelId: PanelId): void {
@@ -1172,11 +1190,12 @@ export default class LayoutStore {
     }
     // Describe the placement before detaching: the parent split, index and
     // share are needed to put the panel back and to return its space to the
-    // donor.
-    const placement = this._describePlacement(panelId, state.lastPlacement?.donorPanelId);
+    // donor. Only reuse the remembered donor while it still lives beside the
+    // panel; otherwise fall back to the current neighboring sibling.
+    const storedDonor = this._validSiblingDonor(panelId, state.lastPlacement?.donorPanelId);
+    const placement = this._describePlacement(panelId, storedDonor);
     const donorPanelId =
-      state.lastPlacement?.donorPanelId ??
-      (placement ? this._siblingDonorForPlacement(placement) : undefined);
+      storedDonor ?? (placement ? this._siblingDonorForPlacement(placement) : undefined);
     const nextPlacement = placement ? { ...placement, donorPanelId } : state.lastPlacement;
     this._detachPanel(panelId, donorPanelId);
     this._setPanelState(panelId, false, nextPlacement);
@@ -1187,8 +1206,17 @@ export default class LayoutStore {
   }
 
   @action.bound togglePanel(panelId: PanelId): void {
-    if (this.isPanelOpen(panelId)) {
+    if (panelId === BASE_PANEL_ID) {
+      return;
+    }
+    if (this.isPanelVisible(panelId)) {
       this.closePanel(panelId);
+      return;
+    }
+    if (this.isPanelOpen(panelId)) {
+      // Open but hidden inside a collapsed section: reveal it instead of closing.
+      this._expandPanelAncestors(panelId);
+      this._focusedPanelId = panelId;
       return;
     }
     this.openPanel(panelId);
@@ -1201,12 +1229,16 @@ export default class LayoutStore {
   }
 
   @action.bound setPanelOpen(panelId: PanelId, open: boolean): void {
-    if (panelId === BASE_PANEL_ID || this.isPanelOpen(panelId) === open) {
+    if (panelId === BASE_PANEL_ID) {
       return;
     }
     if (open) {
-      this.openPanel(panelId);
-    } else {
+      if (!this.isPanelVisible(panelId)) {
+        this.openPanel(panelId);
+      }
+      return;
+    }
+    if (this.isPanelOpen(panelId)) {
       this.closePanel(panelId);
     }
   }
@@ -1236,7 +1268,17 @@ export default class LayoutStore {
     }
     const split = this._inspectorCollapseTarget();
     if (split) {
-      this.setCollapsed({ kind: 'container', id: split.id }, !split.collapsed);
+      const target = { kind: 'container' as const, id: split.id };
+      if (split.hidden) {
+        if (split.collapsed) {
+          this.setCollapsed(target, false);
+        }
+        this.setHidden(target, false);
+      } else if (split.collapsed) {
+        this.setCollapsed(target, false);
+      } else {
+        this.setHidden(target, true);
+      }
       return;
     }
     this.closePanel('inspector');
@@ -1254,6 +1296,60 @@ export default class LayoutStore {
       return undefined;
     }
     return split;
+  }
+
+  /**
+   * Whether a panel is open and not hidden by a collapsed group or split.
+   * Toolbar buttons use this so a collapsed section reads as unchecked.
+   */
+  isPanelVisible(panelId: PanelId): boolean {
+    if (!this.isPanelOpen(panelId)) {
+      return false;
+    }
+    if (this._isFloating(panelId)) {
+      return true;
+    }
+    const owner = this._findOwningTabGroup(panelId);
+    if (!owner) {
+      return true;
+    }
+    if (owner.group.collapsed || owner.group.hidden) {
+      return false;
+    }
+    let split = owner.group.parent;
+    while (split) {
+      if (split.collapsed || split.hidden) {
+        return false;
+      }
+      split = split.parent;
+    }
+    return true;
+  }
+
+  /** Expands every collapsed or hidden dock container hiding a docked panel. */
+  private _expandPanelAncestors(panelId: PanelId): void {
+    const owner = this._findOwningTabGroup(panelId);
+    if (!owner) {
+      return;
+    }
+    if (owner.group.collapsed || owner.group.hidden) {
+      owner.group.activateTab(panelId);
+    }
+    const nodes: ClientDockNode[] = [];
+    let current: ClientDockNode | undefined = owner.group;
+    while (current) {
+      nodes.push(current);
+      current = current.parent;
+    }
+    for (const node of nodes.reverse()) {
+      const target = { kind: 'container' as const, id: node.id };
+      if (node.hidden) {
+        this.setHidden(target, false);
+      }
+      if (node.collapsed) {
+        this.setCollapsed(target, false);
+      }
+    }
   }
 
   @action.bound openInspector(): void {
@@ -1521,11 +1617,12 @@ export default class LayoutStore {
         dto.tabs.slice(),
         dto.activeTabId,
         !!dto.collapsed,
+        !!dto.hidden,
       );
       this.nodeRegistry.set(group.id, group);
       return group;
     }
-    const split = new ClientDockSplit(dto.id, dto.axis, !!dto.collapsed);
+    const split = new ClientDockSplit(dto.id, dto.axis, !!dto.collapsed, !!dto.hidden);
     this.nodeRegistry.set(split.id, split);
     split.setChildren(
       dto.children.map((child) => this._buildNode(child)),
@@ -1937,6 +2034,25 @@ export default class LayoutStore {
     };
   }
 
+  private _validSiblingDonor(
+    panelId: PanelId,
+    donorPanelId: PanelId | undefined,
+  ): PanelId | undefined {
+    if (!donorPanelId) {
+      return undefined;
+    }
+    const owner = this._findOwningTabGroup(panelId);
+    const parent = owner?.group.parent;
+    if (!owner || !parent) {
+      return undefined;
+    }
+    const index = parent.indexOf(owner.group);
+    const found = parent.children.some(
+      (child, childIndex) => childIndex !== index && this._containsPanel(child, donorPanelId),
+    );
+    return found ? donorPanelId : undefined;
+  }
+
   private _siblingDonorForPlacement(placement: LastPlacement): PanelId | undefined {
     if (placement.mode === 'tab' || placement.mode === 'replace') {
       return undefined;
@@ -2130,9 +2246,14 @@ export default class LayoutStore {
       // Keep the root split when it only wraps the base content panel: it anchors
       // the content pane at the same tree position in every layout mode, so a
       // mode switch reuses the content pane instead of remounting the gallery.
-      // Nested single-child splits are still flattened, so repeated open/close
-      // cycles cannot grow an unbounded chain of wrappers around the content.
       if (isRoot && this._containsPanel(children[0], BASE_PANEL_ID)) {
+        node.setChildren(children, [1]);
+        return node;
+      }
+      // Preserve a split that carries collapse state or is still the recorded
+      // home of a closed panel, so reopening that panel restores into the same
+      // container instead of splitting beside its former parent/sibling.
+      if (node.hidden || node.collapsed || this._isSplitReferencedByClosedPanel(node.id)) {
         node.setChildren(children, [1]);
         return node;
       }
@@ -2145,9 +2266,14 @@ export default class LayoutStore {
     for (let i = 0; i < children.length; i++) {
       const child = children[i];
       const size = sizes[i];
-      // A collapsed same-axis child stays its own node so its collapse state
+      // A collapsed or hidden same-axis child stays its own node so its state
       // survives normalization; flattening it would lose the flag.
-      if (isClientDockSplit(child) && child.axis === node.axis && !child.collapsed) {
+      if (
+        isClientDockSplit(child) &&
+        child.axis === node.axis &&
+        !child.collapsed &&
+        !child.hidden
+      ) {
         for (let j = 0; j < child.children.length; j++) {
           flatChildren.push(child.children[j]);
           flatSizes.push(size * child.sizes[j]);
@@ -2196,10 +2322,20 @@ export default class LayoutStore {
     return group;
   }
 
+  private _isSplitReferencedByClosedPanel(splitId: string): boolean {
+    for (const state of this.panelStateRegistry.values()) {
+      if (!state.open && state.lastPlacement?.containerId === splitId) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   private _clearCollapsedOnContent(node: ClientDockNode): void {
     for (const walked of this._walkNodes(node)) {
-      if (walked.collapsed && this._containsPanel(walked, BASE_PANEL_ID)) {
+      if ((walked.collapsed || walked.hidden) && this._containsPanel(walked, BASE_PANEL_ID)) {
         walked.collapsed = false;
+        walked.hidden = false;
       }
     }
   }

@@ -27,6 +27,8 @@ export interface DockTabGroupNode<P = string> {
   activeTabId: P;
   /** When true, the group is collapsed to its tab-bar thickness. */
   collapsed?: boolean;
+  /** When true, the group is fully hidden and takes no layout space. */
+  hidden?: boolean;
 }
 
 /** A split container. `sizes` are normalized ratios aligned with `children`. */
@@ -39,6 +41,8 @@ export interface DockSplitNode<P = string> {
   sizes: number[];
   /** When true, the whole split collapses to the thickness of its first bar. */
   collapsed?: boolean;
+  /** When true, the whole split is fully hidden and takes no layout space. */
+  hidden?: boolean;
 }
 
 export type DockNode<P = string> = DockSplitNode<P> | DockTabGroupNode<P>;

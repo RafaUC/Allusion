@@ -263,7 +263,7 @@ describe('layout reset and rollback', () => {
     const defaults = reference.getPersistentPreferences();
     expect(store.activeLayoutMode).toBe('slide');
     expect(store.getPersistentPreferences().layoutSnapshots).toEqual(defaults.layoutSnapshots);
-    expect(store.isPanelOpen('inspector')).toBe(false);
+    expect(store.isPanelOpen('inspector')).toBe(true);
     expect(store.isPanelOpen('locations')).toBe(false);
   });
 

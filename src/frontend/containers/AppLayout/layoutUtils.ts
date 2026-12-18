@@ -52,7 +52,9 @@ function isDockNode(value: unknown): value is DockNode {
       Array.isArray(value.tabs) &&
       value.tabs.length > 0 &&
       value.tabs.every(isPanelId) &&
-      isPanelId(value.activeTabId)
+      isPanelId(value.activeTabId) &&
+      (value.collapsed === undefined || typeof value.collapsed === 'boolean') &&
+      (value.hidden === undefined || typeof value.hidden === 'boolean')
     );
   }
   if (value.kind === 'split') {
@@ -62,7 +64,9 @@ function isDockNode(value: unknown): value is DockNode {
       Array.isArray(value.children) &&
       value.children.every(isDockNode) &&
       Array.isArray(value.sizes) &&
-      value.sizes.every(isNumber)
+      value.sizes.every(isNumber) &&
+      (value.collapsed === undefined || typeof value.collapsed === 'boolean') &&
+      (value.hidden === undefined || typeof value.hidden === 'boolean')
     );
   }
   return false;

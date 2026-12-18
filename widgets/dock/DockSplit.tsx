@@ -65,12 +65,19 @@ export const DockSplit = React.memo(({ id, axis, sizes, panes, renderNode }: Doc
   sizesRef.current = normalizedSizes;
 
   // Flexbox only distributes a fraction of the free space equal to the sum of
-  // the grow factors. Normalize the remaining panes to 1 so a collapsed
-  // sibling's space is fully reclaimed by the others instead of leaving a gap.
+  // the grow factors. Normalize the remaining panes to 1 so a collapsed or
+  // hidden sibling's space is fully reclaimed by the others instead of leaving
+  // a gap.
   const paneGrow = normalizePaneGrow(
-    panes.map((pane) => pane.collapsed),
+    panes.map((pane) => pane.collapsed || !!pane.node.hidden),
     normalizedSizes,
   );
+  let lastVisibleIndex = -1;
+  panes.forEach((pane, index) => {
+    if (!pane.node.hidden) {
+      lastVisibleIndex = index;
+    }
+  });
 
   const handleResizePaneStart = useCallback(
     (index: number) => {
@@ -145,15 +152,18 @@ export const DockSplit = React.memo(({ id, axis, sizes, panes, renderNode }: Doc
         // the rail width rule in dock.scss).
         const headerSplitSlots =
           pane.node.kind === 'tab-group' ? splitSlotsByLeaf.get(`group:${pane.node.id}`) ?? 0 : 0;
+        const hidden = !!pane.node.hidden;
+        const hasNextVisiblePane = index < panes.length - 1 && !panes[index + 1].node.hidden;
         return (
           <DockSplitPane
             key={key}
             node={pane.node}
             collapsed={pane.collapsed}
+            hidden={hidden}
             axis={axis}
             grow={grow}
             index={index}
-            isLast={index === panes.length - 1}
+            isLast={index === lastVisibleIndex || !hasNextVisiblePane}
             headerSplitSlots={headerSplitSlots}
             onResizePane={handleResizePane}
             onResizePaneStart={handleResizePaneStart}

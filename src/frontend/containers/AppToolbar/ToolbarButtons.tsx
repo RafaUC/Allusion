@@ -21,7 +21,7 @@ export const PanelToggleButton = observer(({ panelId }: { panelId: PanelId }) =>
           ? layoutStore.toggleInspectorVisibility()
           : layoutStore.togglePanel(panelId)
       }
-      checked={layoutStore.isPanelOpen(panelId)}
+      checked={layoutStore.isPanelVisible(panelId)}
       text={`Toggle ${title}`}
       tooltip={`Toggle the ${title} panel`}
     />

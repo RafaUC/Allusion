@@ -6,6 +6,8 @@ interface DockSplitPaneProps {
   node: DockNode;
   /** Collapsed flag of this pane, resolved by the consumer's node view. */
   collapsed: boolean;
+  /** Hidden panes take no layout space and render nothing. */
+  hidden?: boolean;
   axis: DockAxis;
   /**
    * Share of the space left after collapsed siblings, normalized to 1 across
@@ -37,6 +39,7 @@ export const DockSplitPane = React.memo(
   ({
     node,
     collapsed,
+    hidden = false,
     axis,
     grow,
     index,
@@ -75,6 +78,10 @@ export const DockSplitPane = React.memo(
     const handleResizeEnd = useCallback(() => {
       onResizePaneEnd(index);
     }, [index, onResizePaneEnd]);
+
+    if (hidden) {
+      return null;
+    }
 
     return (
       <>

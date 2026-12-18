@@ -8,6 +8,14 @@ import LayoutStore from '../src/frontend/stores/LayoutStore';
 import type RootStore from '../src/frontend/stores/RootStore';
 
 const NON_BASE_PANELS = PanelIds.filter((id) => id !== BASE_PANEL_ID);
+const LEFT_PANEL_IDS: PanelId[] = ['locations', 'tags', 'saved-searches'];
+const RIGHT_PANEL_IDS: PanelId[] = [
+  'inspector',
+  'tag-summary',
+  'file-tags-editor',
+  'file-extra-properties-editor',
+  'file-info',
+];
 
 function createStore(): LayoutStore {
   return new LayoutStore({} as RootStore);
@@ -129,22 +137,54 @@ describe('LayoutStore layout modes', () => {
 
   it('keeps a separate snapshot per mode', () => {
     const store = createStore();
-    store.openPanel('inspector');
+    store.closePanel('file-info');
     const normal = store.getPersistentPreferences().layoutSnapshots.normal;
 
     store.setLayoutMode('slide');
     expect(store.activeLayoutMode).toBe('slide');
-    expect(openPanels(store)).toEqual([]);
+    expect([...openPanels(store)].sort()).toEqual([...RIGHT_PANEL_IDS].sort());
 
     // Edits in slide mode stay in the slide snapshot.
-    store.openPanel('file-info');
+    store.closePanel('tag-summary');
     store.setLayoutMode('normal');
     expect(store.getPersistentPreferences().layoutSnapshots.normal).toEqual(normal);
     expect(store.isPanelOpen('inspector')).toBe(true);
     expect(store.isPanelOpen('file-info')).toBe(false);
+    expect(store.isPanelOpen('tag-summary')).toBe(true);
 
     store.setLayoutMode('slide');
+    expect(store.isPanelOpen('tag-summary')).toBe(false);
     expect(store.isPanelOpen('file-info')).toBe(true);
+  });
+
+  it('groups the right panels in one collapsed split by default', () => {
+    const store = createStore();
+
+    for (const id of [...LEFT_PANEL_IDS, ...RIGHT_PANEL_IDS]) {
+      expect(store.isPanelOpen(id)).toBe(true);
+    }
+    expect(store.nodes.get('split-inspector')?.hidden).toBe(true);
+  });
+
+  it('keeps the collapsed right split without left panels in the slide default', () => {
+    const store = createStore();
+    store.setLayoutMode('slide');
+
+    for (const id of LEFT_PANEL_IDS) {
+      expect(store.isPanelOpen(id)).toBe(false);
+    }
+    for (const id of RIGHT_PANEL_IDS) {
+      expect(store.isPanelOpen(id)).toBe(true);
+    }
+    expect(store.nodes.get('split-inspector')?.hidden).toBe(true);
+  });
+
+  it('keeps the all-closed default empty', () => {
+    const store = createStore();
+    store.setLayoutMode('all-closed');
+
+    expect(openPanels(store)).toEqual([]);
+    expect(store.nodes.get('split-inspector')).toBeUndefined();
   });
 
   it('returns to the previous mode through the all-closed snapshot', () => {

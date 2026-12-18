@@ -39,11 +39,16 @@ describe('toolbar item order', () => {
       'content-filters',
       'separator-2',
     ]);
-    expect(DEFAULT_TOOLBAR_ORDER.slice(8, 11)).toEqual([
+    expect(DEFAULT_TOOLBAR_ORDER.slice(9, 12)).toEqual([
       'panel-file-info',
       'separator-3',
       'selection',
     ]);
+  });
+
+  test('Tag Summary follows the File Tags Editor button by default', () => {
+    const fileTagsIndex = DEFAULT_TOOLBAR_ORDER.indexOf('panel-file-tags');
+    expect(DEFAULT_TOOLBAR_ORDER[fileTagsIndex + 1]).toBe('panel-tag-summary');
   });
 
   test('stored separators retain their order and removed defaults stay removed', () => {
@@ -82,6 +87,7 @@ describe('toolbar item order', () => {
       'panel-file-tags': 'file-tags-editor',
       'panel-extra-properties': 'file-extra-properties-editor',
       'panel-file-info': 'file-info',
+      'panel-tag-summary': 'tag-summary',
     });
     const panelItemIds = TOOLBAR_ITEM_IDS.filter((id) => id.startsWith('panel-'));
     expect(Object.keys(PANEL_TOGGLE_TOOLBAR_ITEMS).sort()).toEqual([...panelItemIds].sort());
@@ -94,6 +100,7 @@ describe('toolbar item order', () => {
     );
     expect(TOOLBAR_ITEM_LABELS['panel-file-info']).toBe(PANEL_METADATA['file-info'].title);
     expect(TOOLBAR_ITEM_LABELS['panel-inspector']).toBe(PANEL_METADATA.inspector.title);
+    expect(TOOLBAR_ITEM_LABELS['panel-tag-summary']).toBe(PANEL_METADATA['tag-summary'].title);
   });
 });
 

@@ -46,6 +46,10 @@ function toTabGroupView(leaf: DockTabGroupNode, collapsed: boolean): DockTabGrou
 export const DockNodeView = observer(({ node }: DockNodeViewProps) => {
   const { collapseHandles } = useDockRenderContext();
 
+  if (node.hidden) {
+    return null;
+  }
+
   if (node.kind === 'tab-group') {
     return <DockTabGroup {...toTabGroupView(node, !!node.collapsed)} />;
   }

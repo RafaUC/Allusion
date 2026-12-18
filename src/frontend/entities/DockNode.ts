@@ -56,11 +56,13 @@ export abstract class ClientDockNode {
 
   readonly id: string;
   @observable collapsed: boolean;
+  @observable hidden: boolean;
   @observable protected _parent: ClientDockSplit | undefined;
 
-  constructor(id: string, collapsed = false) {
+  constructor(id: string, collapsed = false, hidden = false) {
     this.id = id;
     this.collapsed = collapsed;
+    this.hidden = hidden;
     this._parent = undefined;
     makeObservable(this);
   }
@@ -107,8 +109,8 @@ export class ClientDockSplit extends ClientDockNode {
   readonly children = observable<ClientDockSplit | ClientDockTabGroup>([]);
   readonly sizes = observable<number>([]);
 
-  constructor(id: string, axis: DockAxis, collapsed = false) {
-    super(id, collapsed);
+  constructor(id: string, axis: DockAxis, collapsed = false, hidden = false) {
+    super(id, collapsed, hidden);
     this.axis = axis;
     makeObservable(this);
   }
@@ -219,6 +221,7 @@ export class ClientDockSplit extends ClientDockNode {
       children: this.children.map((child) => child.serialize()),
       sizes: this.sizes.slice(),
       ...(this.collapsed ? { collapsed: true as const } : {}),
+      ...(this.hidden ? { hidden: true as const } : {}),
     };
   }
 }
@@ -228,8 +231,14 @@ export class ClientDockTabGroup extends ClientDockNode {
   readonly tabs = observable<PanelId>([]);
   @observable activeTabId: PanelId;
 
-  constructor(id: string, tabs: PanelId[], activeTabId?: PanelId, collapsed = false) {
-    super(id, collapsed);
+  constructor(
+    id: string,
+    tabs: PanelId[],
+    activeTabId?: PanelId,
+    collapsed = false,
+    hidden = false,
+  ) {
+    super(id, collapsed, hidden);
     if (tabs.length === 0) {
       throw new Error(`ClientDockTabGroup requires at least one tab (${id})`);
     }
@@ -303,6 +312,7 @@ export class ClientDockTabGroup extends ClientDockNode {
       tabs: this.tabs.slice(),
       activeTabId: this.activeTabId,
       ...(this.collapsed ? { collapsed: true as const } : {}),
+      ...(this.hidden ? { hidden: true as const } : {}),
     };
   }
 }
