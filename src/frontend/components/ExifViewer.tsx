@@ -67,20 +67,22 @@ const ExifViewer = ({ file }: ExifViewerProps) => {
             ))}
         </MenuButton>
       </Toolbar>
-      {selectedGroup === defaultGroup ? (
-        <ImageInfo file={file} />
-      ) : (
-        <table id="exif-info">
-          <tbody>
-            {Object.entries(selectedData).map(([field, value]) => (
-              <tr key={field}>
-                <th scope="row">{field}</th>
-                <td>{value}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+      <div className="exif-viewer-content">
+        {selectedGroup === defaultGroup ? (
+          <ImageInfo file={file} />
+        ) : (
+          <table id="exif-info">
+            <tbody>
+              {Object.entries(selectedData).map(([field, value]) => (
+                <tr key={field}>
+                  <th scope="row">{field}</th>
+                  <td>{value}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
     </div>
   );
 };

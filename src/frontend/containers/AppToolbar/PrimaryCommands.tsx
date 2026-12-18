@@ -13,6 +13,7 @@ const SLIDE_MODE_PANEL_ITEMS: readonly PanelToggleToolbarItemId[] = [
   'panel-tags',
   'panel-saved-searches',
   'panel-file-tags',
+  'panel-tag-summary',
   'panel-extra-properties',
   'panel-file-info',
   'panel-inspector',

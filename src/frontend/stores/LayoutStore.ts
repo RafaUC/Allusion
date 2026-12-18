@@ -60,6 +60,7 @@ import {
 import {
   createContentOnlyLayout,
   createDefaultLayout,
+  createSlideDefaultLayout,
   defaultPanelState,
   getLeafNodeId,
   MAIN_SPLIT_ID,
@@ -69,6 +70,11 @@ import { findElementInActiveDocuments } from '../windows/documentBridge';
 
 export const LAYOUT_STORAGE_KEY = 'layout';
 const LOG_SCOPE = '[LayoutStore]';
+
+export interface LayoutStoreOptions {
+  /** Preview window keeps the legacy Inspector split instead of the dock Inspector. */
+  legacyInspectorHost?: boolean;
+}
 
 /**
  * Flip to `true` to trace layout mutations in the console. Off by default:
@@ -85,18 +91,6 @@ const ASSERT_LAYOUT_INTEGRITY: boolean = process.env.NODE_ENV !== 'production';
 
 /** Default ratio used when docking a panel/group to an outer layout edge. */
 const LAYOUT_EDGE_SIZE = 0.25;
-
-/**
- * Panels that the pre-dock app kept hidden until the user asked for them. The
- * initial layout starts from the full default arrangement and closes these so
- * their placement is recorded for reopening.
- */
-const INITIALLY_CLOSED_PANELS: readonly PanelId[] = [
-  'inspector',
-  'file-tags-editor',
-  'file-extra-properties-editor',
-  'file-info',
-];
 
 /** Insertion mode that places a leaf at `index` in a split with `axis`. */
 function splitModeForPosition(axis: DockAxis, index: number, count: number): DockDropMode {
@@ -134,6 +128,7 @@ function clampShare(share: number | undefined): number {
  */
 export default class LayoutStore {
   private readonly rootStore: RootStore;
+  private readonly legacyInspectorHost: boolean;
 
   /** Every live split and tab group, keyed by node id. Store-private; use `nodes` to read. */
   private readonly nodeRegistry = observable.map<string, ClientDockNode>();
@@ -176,10 +171,17 @@ export default class LayoutStore {
   /** Monotonic seed for generated split/float ids. */
   private idSeed = 1;
 
-  constructor(rootStore: RootStore) {
+  constructor(rootStore: RootStore, options: LayoutStoreOptions = {}) {
     this.rootStore = rootStore;
+    this.legacyInspectorHost = options.legacyInspectorHost ?? false;
     makeObservable(this);
-    this._installInitialLayout();
+    if (this.legacyInspectorHost) {
+      const contentOnly = createContentOnlyLayout();
+      this._installLayoutDTO(contentOnly);
+      this._defaultNormalLayout = contentOnly;
+    } else {
+      this._installInitialLayout();
+    }
     this._layoutSnapshots = this._defaultLayoutSnapshots();
   }
 
@@ -1038,19 +1040,32 @@ export default class LayoutStore {
 
   /** Restores a mode snapshot to its boot default; installs it when active. */
   @action.bound resetLayoutSnapshot(mode: LayoutMode): void {
-    const snapshot = mode === 'normal' ? this._defaultNormalLayout : createContentOnlyLayout();
+    const snapshot = this._defaultSnapshot(mode);
     this._layoutSnapshots = { ...this._layoutSnapshots, [mode]: snapshot };
     if (this._activeLayoutMode === mode) {
       this._installLayoutDTO(snapshot);
     }
   }
 
-  /** Boot snapshots: the normal default plus the content-only modes. */
+  private _defaultSnapshot(mode: LayoutMode): LayoutDTO {
+    if (this.legacyInspectorHost) {
+      return createContentOnlyLayout();
+    }
+    if (mode === 'normal') {
+      return this._defaultNormalLayout;
+    }
+    if (mode === 'slide') {
+      return createSlideDefaultLayout();
+    }
+    return createContentOnlyLayout();
+  }
+
+  /** Boot snapshots: the per-mode defaults, with all-closed always empty. */
   private _defaultLayoutSnapshots(): LayoutSnapshots {
     return {
-      normal: this._defaultNormalLayout,
-      slide: createContentOnlyLayout(),
-      'all-closed': createContentOnlyLayout(),
+      normal: this._defaultSnapshot('normal'),
+      slide: this._defaultSnapshot('slide'),
+      'all-closed': this._defaultSnapshot('all-closed'),
     };
   }
 
@@ -1202,8 +1217,43 @@ export default class LayoutStore {
     }
   }
 
+  /**
+   * Collapse-aware Inspector toggle used by the toolbar button and shortcut.
+   * Plain close actions (`closeTab`, `closeInspector`, `closePanel`) stay unchanged.
+   */
+  @action.bound toggleInspectorVisibility(): void {
+    if (this.legacyInspectorHost) {
+      this.togglePanel('inspector');
+      return;
+    }
+    if (!this.isPanelOpen('inspector')) {
+      this.openPanel('inspector');
+      return;
+    }
+    if (this._isFloating('inspector')) {
+      this.closePanel('inspector');
+      return;
+    }
+    const split = this._inspectorCollapseTarget();
+    if (split) {
+      this.setCollapsed({ kind: 'container', id: split.id }, !split.collapsed);
+      return;
+    }
+    this.closePanel('inspector');
+  }
+
   @action.bound toggleInspector(): void {
-    this.togglePanel('inspector');
+    this.toggleInspectorVisibility();
+  }
+
+  /** Parent split of the Inspector's tab group, when it can be collapsed visibly. */
+  private _inspectorCollapseTarget(): ClientDockSplit | undefined {
+    const owner = this._findOwningTabGroup('inspector');
+    const split = owner?.group.parent;
+    if (!split || split === this._root || this._containsPanel(split, BASE_PANEL_ID)) {
+      return undefined;
+    }
+    return split;
   }
 
   @action.bound openInspector(): void {
@@ -1401,10 +1451,9 @@ export default class LayoutStore {
   }
 
   /**
-   * Installs the production default: the full layout with the legacy hidden
-   * panels closed through the store's own close path, so their placement is
-   * recorded exactly like a user-driven close. The resulting graph is kept as
-   * the normal reset target.
+   * Installs the production default: left panels and content open, with the
+   * right-side panel family grouped in one collapsed split. The resulting graph
+   * is kept as the normal reset target.
    *
    * Runs as an action: this is the one place that serializes the graph without a
    * reactive context (nothing observes it yet), and the reads are a one-off
@@ -1413,9 +1462,6 @@ export default class LayoutStore {
   @action
   private _installInitialLayout(): void {
     this._installLayoutDTO(createDefaultLayout());
-    for (const panelId of INITIALLY_CLOSED_PANELS) {
-      this.closePanel(panelId);
-    }
     this._defaultNormalLayout = this._serializeLayout();
   }
 

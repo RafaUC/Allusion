@@ -1,15 +1,13 @@
-import React, { useId } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { observer } from 'mobx-react-lite';
-
-import { useStore } from '../../contexts/StoreContext';
-import FileTags from '../../components/FileTag';
-import { IconButton, IconSet } from 'widgets';
 import { shell } from 'electron';
-import { IS_PREVIEW_WINDOW } from 'common/window';
-import FileExtraPropertiesEditor from '../../components/FileExtraPropertiesEditor';
-import ExifViewer from 'src/frontend/components/ExifViewer';
+
+import { formatDateTime, humanFileSize } from 'common/fmt';
+import { IconButton, IconSet } from 'widgets';
+import { useStore } from '../../contexts/StoreContext';
 import { Thumbnail } from '../ContentView/GalleryItem';
-import TagSelectorSettingsButton from 'src/frontend/components/TagSelectorSettingsButton';
+
+const FILE_DETAILS_COLLAPSED_KEY = 'inspector-file-details-collapsed';
 
 interface InspectorProps {
   /** Presence is driven by the dock layout instead of the legacy UiStore flags. */
@@ -18,7 +16,16 @@ interface InspectorProps {
 
 const Inspector = observer(({ dockMode = false }: InspectorProps) => {
   const { uiStore, fileStore, layoutStore } = useStore();
-  const epSectionHeaderId = useId();
+  const [isFileDetailsCollapsed, setIsFileDetailsCollapsed] = useState(
+    () => localStorage.getItem(FILE_DETAILS_COLLAPSED_KEY) === 'true',
+  );
+  const toggleFileDetails = useCallback(
+    () => setIsFileDetailsCollapsed((collapsed) => !collapsed),
+    [],
+  );
+  useEffect(() => {
+    localStorage.setItem(FILE_DETAILS_COLLAPSED_KEY, String(isFileDetailsCollapsed));
+  }, [isFileDetailsCollapsed]);
 
   if (
     uiStore.firstItemIndex >= fileStore.fileList.length ||
@@ -46,7 +53,59 @@ const Inspector = observer(({ dockMode = false }: InspectorProps) => {
           />
         </section>
       )}
-      <section>{first && <ExifViewer file={first} />}</section>
+      {first && (
+        <section>
+          <header>
+            <h2>
+              <button
+                type="button"
+                className="inspector-section-toggle"
+                aria-expanded={!isFileDetailsCollapsed}
+                onClick={toggleFileDetails}
+              >
+                File details
+                <span
+                  className="dock-collapse__icon inspector-section-toggle-icon"
+                  style={{ transform: isFileDetailsCollapsed ? undefined : 'rotate(90deg)' }}
+                  aria-hidden="true"
+                >
+                  {IconSet.SMALL_ARROW_RIGHT}
+                </span>
+              </button>
+            </h2>
+          </header>
+          {!isFileDetailsCollapsed && (
+            <div className="file-info-grid">
+              <div className="file-info-row">
+                <span className="file-info-name">Filename</span>
+                <span className="file-info-value">{first.name}</span>
+              </div>
+              <div className="file-info-row">
+                <span className="file-info-name">Type</span>
+                <span className="file-info-value">{first.extension.toUpperCase()}</span>
+              </div>
+              <div className="file-info-row">
+                <span className="file-info-name">Dimensions</span>
+                <span className="file-info-value">
+                  {`${first.width || '?'} x ${first.height || '?'}`}
+                </span>
+              </div>
+              <div className="file-info-row">
+                <span className="file-info-name">Size</span>
+                <span className="file-info-value">{humanFileSize(first.size)}</span>
+              </div>
+              <div className="file-info-row">
+                <span className="file-info-name">Modified</span>
+                <span className="file-info-value">{formatDateTime(first.dateModified)}</span>
+              </div>
+              <div className="file-info-row">
+                <span className="file-info-name">Added</span>
+                <span className="file-info-value">{formatDateTime(first.dateAdded)}</span>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
       <section>
         <header>
           <h2>Path to file</h2>
@@ -60,29 +119,6 @@ const Inspector = observer(({ dockMode = false }: InspectorProps) => {
           />
         </div>
       </section>
-      {/* Modifying state in preview window is not supported (not in sync updated in main window) */}
-      {!IS_PREVIEW_WINDOW && (
-        <>
-          <section>
-            <header id={epSectionHeaderId} className="inspector-extra-porperties-header">
-              <h2>Extra properties</h2>
-            </header>
-            <FileExtraPropertiesEditor
-              id="inspector-extra-porperties"
-              file={first}
-              addButtonContainerID={epSectionHeaderId}
-              menuPlacement="left-start"
-            />
-          </section>
-          <section>
-            <header>
-              <TagSelectorSettingsButton />
-              <h2>Tags</h2>
-            </header>
-            <FileTags file={first} />
-          </section>
-        </>
-      )}
     </aside>
   );
 });

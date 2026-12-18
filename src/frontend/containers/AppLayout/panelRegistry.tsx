@@ -3,8 +3,13 @@ import React, { useId } from 'react';
 import { Toolbar } from 'widgets/toolbar';
 
 import ExifViewer from '../../components/ExifViewer';
-import { FileExtraPropertiesEditor } from '../../components/FileExtraPropertiesEditor';
+import {
+  FileExtraPropertiesEditor,
+  PortalButtonWrapper,
+} from '../../components/FileExtraPropertiesEditor';
 import { FileTagsEditor } from '../../components/FileTagsEditor';
+import FileTags from '../../components/FileTag';
+import TagSelectorSettingsButton from '../../components/TagSelectorSettingsButton';
 import ContentView from '../ContentView';
 import Inspector from '../Inspector';
 import LocationsPanel from '../Panels/LocationsPanel';
@@ -81,6 +86,29 @@ const DockFileInfo = observer(() => {
   return file ? <ExifViewer file={file} /> : null;
 });
 
+const DockTagSummary = observer(() => {
+  const { uiStore } = useStore();
+  const file = uiStore.focusedFile;
+  return (
+    <DockEditorHeaderSlot>
+      {(headerId) => (
+        <>
+          <PortalButtonWrapper containerId={headerId}>
+            <TagSelectorSettingsButton />
+          </PortalButtonWrapper>
+          <div className="tag-summary-panel config-scrollbar">
+            {file ? (
+              <FileTags file={file} />
+            ) : (
+              <span className="tag-summary-empty">No file selected</span>
+            )}
+          </div>
+        </>
+      )}
+    </DockEditorHeaderSlot>
+  );
+});
+
 // Main Gallery View
 const DockContentView = () => (
   <main id="main">
@@ -98,4 +126,5 @@ export const PANEL_REGISTRY: Record<PanelId, React.ComponentType> = {
   'file-tags-editor': DockFileTagsEditor,
   'file-extra-properties-editor': DockFileExtraPropertiesEditor,
   'file-info': DockFileInfo,
+  'tag-summary': DockTagSummary,
 };

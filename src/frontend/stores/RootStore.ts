@@ -6,7 +6,7 @@ import { DataBackup } from 'src/api/data-backup';
 import FileStore from './FileStore';
 import TagStore from './TagStore';
 import UiStore from './UiStore';
-import LayoutStore from './LayoutStore';
+import LayoutStore, { type LayoutStoreOptions } from './LayoutStore';
 import LocationStore from './LocationStore';
 import ExifIO from 'common/ExifIO';
 import ImageLoader from '../image/ImageLoader';
@@ -52,6 +52,7 @@ class RootStore {
     backend: DataStorage,
     backup: DataBackup,
     formatWindowTitle: (FileStore: FileStore, uiStore: UiStore) => string,
+    layoutOptions: LayoutStoreOptions = {},
   ) {
     this.tagStore = new TagStore(backend, this);
     this.extraPropertyStore = new ExtraPropertyStore(backend, this);
@@ -59,7 +60,7 @@ class RootStore {
     this.fileStore = new FileStore(backend, this);
     this.locationStore = new LocationStore(backend, this);
     this.uiStore = new UiStore(this);
-    this.layoutStore = new LayoutStore(this);
+    this.layoutStore = new LayoutStore(this, layoutOptions);
     this.searchStore = new SearchStore(backend, this);
     this.#backend = backend;
     this.#backup = backup;
@@ -135,16 +136,21 @@ class RootStore {
   }
 
   static async preview(backend: DataStorage, backup: DataBackup): Promise<RootStore> {
-    const rootStore = new RootStore(backend, backup, (fileStore, uiStore) => {
-      const PREVIEW_WINDOW_BASENAME = 'Allusion Quick View';
-      const index = uiStore.firstItemIndex;
-      if (index >= 0 && index < fileStore.fileList.length) {
-        const file = fileStore.fileList[index];
-        return `${file ? file.absolutePath : ''} • ${PREVIEW_WINDOW_BASENAME}`;
-      } else {
-        return PREVIEW_WINDOW_BASENAME;
-      }
-    });
+    const rootStore = new RootStore(
+      backend,
+      backup,
+      (fileStore, uiStore) => {
+        const PREVIEW_WINDOW_BASENAME = 'Allusion Quick View';
+        const index = uiStore.firstItemIndex;
+        if (index >= 0 && index < fileStore.fileList.length) {
+          const file = fileStore.fileList[index];
+          return `${file ? file.absolutePath : ''} • ${PREVIEW_WINDOW_BASENAME}`;
+        } else {
+          return PREVIEW_WINDOW_BASENAME;
+        }
+      },
+      { legacyInspectorHost: true },
+    );
 
     await Promise.all([
       // The location store must be initiated because the file entity constructor

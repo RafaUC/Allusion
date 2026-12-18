@@ -232,16 +232,15 @@ const PAGE_DATA: () => IPageData[] = () => [
               The main window is a flexible workspace built from panels around the Content area,
               where your images are shown. The Content area is always present and cannot be closed,
               hidden, collapsed, or moved into another window. Every other panel (Locations, Tags,
-              Saved Searches, Inspector, File Tags Editor, Extra File Properties Editor and File
-              Info) can be shown when needed, moved around, grouped into tabs, collapsed, or opened
-              in its own floating window.
+              Saved Searches, Inspector, Tag Summary, File Tags Editor, Extra File Properties Editor
+              and File Info) can be shown when needed, moved around, grouped into tabs, collapsed,
+              or opened in its own floating window.
             </p>
             <p>
               In the default arrangement, Locations, Tags and Saved Searches are on the left side of
-              the window, and the Content area is in the center. Inspector, File Tags Editor, Extra
-              File Properties Editor and File Info are closed on the right side by default; open
-              them with their toolbar buttons or shortcuts and they return to their place on the
-              right.
+              the window, and the Content area is in the center. Inspector, Tag Summary, File Tags
+              Editor, Extra File Properties Editor and File Info share one collapsible section on
+              the right that starts collapsed; expand it with the Inspector button or shortcut.
             </p>
             <p>
               Allusion remembers your layout between sessions, including panel positions and sizes,
@@ -262,7 +261,10 @@ const PAGE_DATA: () => IPageData[] = () => [
             </p>
             <p>
               You can also close a panel with the close (X) button in its tab bar. When you reopen
-              it, it returns to where it was closed.
+              it, it returns to where it was closed. While the Inspector is docked in a collapsible
+              section, its toolbar button and shortcut (<code>2</code>) collapse and expand that
+              section instead of closing the panel; when the Inspector is floating, the same
+              controls open and close its window.
             </p>
             <p>
               Press <code>1</code> to hide every panel and leave only the Content area. Press{' '}
@@ -270,10 +272,10 @@ const PAGE_DATA: () => IPageData[] = () => [
             </p>
             <p>
               The full-size image view (opened with "View at Full Size" in the image context menu,
-              or by pressing <code>Enter</code>) uses its own layout. By default it shows only the
-              Content area and a compact toolbar with a Back button and the panel buttons. Panels
-              you open there are remembered separately, and leaving the full-size view restores your
-              normal layout.
+              or by pressing <code>Enter</code>) uses its own layout. By default it shows the
+              Content area, the collapsed right-side panel section, and a compact toolbar with a
+              Back button and the panel buttons. Panels you open there are remembered separately,
+              and leaving the full-size view restores your normal layout.
             </p>
           </>
         ),
@@ -338,6 +340,13 @@ const PAGE_DATA: () => IPageData[] = () => [
               Collapsed panels stay open and keep their contents and position; they simply take up
               less space. A side section that contains several panels can be collapsed as a whole,
               in addition to collapsing its individual panels. The Content area cannot be collapsed.
+            </p>
+            <p>
+              The Inspector toolbar button and shortcut (<code>2</code>) collapse or expand the
+              docked section containing the Inspector when it is in its own split beside the Content
+              area. If that split also contains the Content area (or is the root split), the button
+              falls back to closing the panel. The close (X) button on the panel tab always closes
+              the panel normally.
             </p>
           </>
         ),
@@ -428,7 +437,8 @@ const PAGE_DATA: () => IPageData[] = () => [
                 restore the previous layout.
               </li>
               <li>
-                <code>2</code>: Show or hide the Inspector panel.
+                <code>2</code>: Show the Inspector panel, or collapse and expand its docked section;
+                when the Inspector is floating, open or close its window.
               </li>
               <li>
                 <code>3</code>: Open the File Tags Editor and focus the tag input; press again while
@@ -669,8 +679,8 @@ const PAGE_DATA: () => IPageData[] = () => [
                 open the Tag Editor, and assign or remove tags from the list.
               </li>
               <li>
-                <strong>The Inspector Panel:</strong> Add tags directly to the list in the sidebar
-                on the right when viewing images at full size.
+                <strong>The Tag Summary Panel:</strong> Add tags directly to the focused file's tag
+                list in the Tag Summary panel.
               </li>
               <li>
                 <strong>Tagging Locations:</strong> Right-click a location folder and choose{' '}
@@ -690,8 +700,8 @@ const PAGE_DATA: () => IPageData[] = () => [
             </ul>
 
             <p>
-              To remove tags from one or more images, you can use either the Tag Editor or the
-              Inspector. In both places, you will be able to remove individual tags or clear the
+              To remove tags from one or more images, you can use either the Tag Editor or the Tag
+              Summary panel. In both places, you will be able to remove individual tags or clear the
               entire set of tags on the selected image(s).
             </p>
             <p>
@@ -849,28 +859,28 @@ const PAGE_DATA: () => IPageData[] = () => [
           <>
             <p>
               You can define extra properties and add values to files using the Extra File
-              Properties Editor panel (shortcut key 5) or the Inspector. Extra properties allow you
-              to store additional information alongside your files and potentially use it to curate
-              and organize your library even further.
+              Properties Editor panel (shortcut key 5). Extra properties allow you to store
+              additional information alongside your files and potentially use it to curate and
+              organize your library even further.
             </p>
             <p>
-              To create a new extra property definition, go to the Extra File Properties Editor or
-              the Inspector and click the "+" plus icon button. Then enter a name for the new
-              property and select one of the available creation options: currently, you can define
-              properties of type number or text.
+              To create a new extra property definition, go to the Extra File Properties Editor and
+              click the "+" plus icon button. Then enter a name for the new property and select one
+              of the available creation options: currently, you can define properties of type number
+              or text.
             </p>
             <p>
               To add an extra property to a file or multiple files, first select the files you want
-              to edit. Then, go to the Extra File Properties Editor or the Inspector and click the
-              "+" button to open the Extra Property Selector. You can search for a specific property
-              using the text input and/or select the one you want to add.
+              to edit. Then, go to the Extra File Properties Editor and click the "+" button to open
+              the Extra Property Selector. You can search for a specific property using the text
+              input and/or select the one you want to add.
             </p>
             <p>
               To edit the value of an extra property for a file or group of selected files, use the
-              Extra File Properties Editor or the Inspector. Number-type properties support positive
-              decimal numbers. For text-type properties, double-click the value or click the pencil
-              icon to edit: press Enter to create a new line and Ctrl/Cmd+Enter to save. Text values
-              render as Markdown in the editor.
+              Extra File Properties Editor. Number-type properties support positive decimal numbers.
+              For text-type properties, double-click the value or click the pencil icon to edit:
+              press Enter to create a new line and Ctrl/Cmd+Enter to save. Text values render as
+              Markdown in the editor.
             </p>
             <p>
               To rename, remove from a file, or delete an extra property definition, right-click the
@@ -986,21 +996,18 @@ const PAGE_DATA: () => IPageData[] = () => [
         content: (
           <>
             <p>
-              Each image carries a lot of information with it such as the file name, url,
-              dimensions, etc. Such information can be viewed through the inspector. The inspector
-              is a panel that is shown when viewing the image at full size, which can be performed
-              by choosing said option in the context menu of an image, or simply by double clicking
-              on it. This panel will allow you to see relevant meta-data of the file as well as the
-              list of tags and scores assigned to the image. You can open or close it at any time
-              with the Inspector shortcut (<code>2</code>) or the information button in the toolbar.
-              Like every panel other than the Content area, the Inspector can be moved, tabbed,
-              collapsed, floated, or closed; see the "Interface and Panels" page.
+              The Inspector shows intrinsic details of the focused file: filename, type or
+              extension, dimensions, size and dates, plus its file path with an action to open it in
+              the file explorer. Outside the full-size slide view it also shows a thumbnail preview.
+              You can open or close it at any time with the Inspector shortcut (<code>2</code>) or
+              the information button in the toolbar. Like every panel other than the Content area,
+              the Inspector can be moved, tabbed, collapsed, floated, or closed; see the "Interface
+              and Panels" page.
             </p>
             <p>
-              The image description is rendered as Markdown. Use the edit control in the inspector
-              to change it; the editor has an edit/preview toggle, and you can drag the divider to
-              resize the rendered or edited area. Saving writes the value back to the file's EXIF
-              metadata.
+              EXIF metadata and the Markdown image description are available in the File Info panel
+              (shortcut <code>6</code>). Tags are managed in the Tag Summary panel or the Tag
+              Editor, and extra properties in the Extra File Properties Editor.
             </p>
           </>
         ),

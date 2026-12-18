@@ -43,12 +43,20 @@ function leafNode(panelId: PanelId): DockTabGroupNode {
   };
 }
 
+/** Panels that share the collapsible right-side section in the default layouts. */
+const RIGHT_PANEL_IDS: readonly PanelId[] = [
+  'inspector',
+  'tag-summary',
+  'file-tags-editor',
+  'file-extra-properties-editor',
+  'file-info',
+];
+
 /**
- * Snapshot used by the slide and all-closed modes: only the base content panel
- * stays open, wrapped in the stable main split so both modes render the content
- * leaf at the same tree position as the normal layout. That keeps the content
- * panel mounted across mode switches. Closed panels keep no placement, so
- * reopening them falls back to splitting beside the content panel.
+ * Snapshot used by the all-closed mode: only the base content panel stays open,
+ * wrapped in the stable main split so it keeps its tree position and stays
+ * mounted across mode switches. Closed panels keep no placement, so reopening
+ * them falls back to splitting beside the content panel.
  */
 export function createContentOnlyLayout(): LayoutDTO {
   const panelState = {} as Record<PanelId, PanelState>;
@@ -69,6 +77,31 @@ export function createContentOnlyLayout(): LayoutDTO {
   };
 }
 
+function createDefaultPanelState(openPanelIds: readonly PanelId[]): Record<PanelId, PanelState> {
+  const open = new Set<PanelId>([BASE_PANEL_ID, ...openPanelIds]);
+  const panelState = {} as Record<PanelId, PanelState>;
+  for (const id of PanelIds) {
+    panelState[id] = { open: open.has(id) };
+  }
+  return panelState;
+}
+
+/**
+ * The right-side panel family starts together in one collapsible section, like
+ * the pre-dock Inspector sidebar, and starts collapsed so the content area keeps
+ * the room until the user opens it.
+ */
+function createRightPanelsSplit(): DockSplitNode {
+  return {
+    kind: 'split',
+    id: 'split-inspector',
+    axis: 'vertical',
+    children: RIGHT_PANEL_IDS.map(leafNode),
+    sizes: [0.3, 0.2, 0.15, 0.15, 0.2],
+    collapsed: true,
+  };
+}
+
 export function createDefaultLayout(): LayoutDTO {
   const leftPanels: DockSplitNode = {
     kind: 'split',
@@ -78,36 +111,41 @@ export function createDefaultLayout(): LayoutDTO {
     sizes: [1 / 3, 1 / 3, 1 / 3],
   };
 
-  const rightInspector: DockSplitNode = {
-    kind: 'split',
-    id: 'split-inspector',
-    axis: 'vertical',
-    children: [
-      leafNode('inspector'),
-      leafNode('file-tags-editor'),
-      leafNode('file-extra-properties-editor'),
-      leafNode('file-info'),
-    ],
-    sizes: [0.4, 0.2, 0.2, 0.2],
-  };
-
   const root: DockSplitNode = {
     kind: 'split',
     id: MAIN_SPLIT_ID,
     axis: 'horizontal',
-    children: [leftPanels, leafNode(BASE_PANEL_ID), rightInspector],
+    children: [leftPanels, leafNode(BASE_PANEL_ID), createRightPanelsSplit()],
     sizes: [0.2, 0.6, 0.2],
   };
-
-  const panelState = {} as Record<PanelId, PanelState>;
-  for (const id of PanelIds) {
-    panelState[id] = { open: true };
-  }
 
   return {
     root,
     floatingPanels: [],
-    panelState,
+    panelState: createDefaultPanelState([
+      'locations',
+      'tags',
+      'saved-searches',
+      ...RIGHT_PANEL_IDS,
+    ]),
+    focusedPanelId: BASE_PANEL_ID,
+  };
+}
+
+/** Slide mode keeps the collapsed right-side section but starts without the left panels. */
+export function createSlideDefaultLayout(): LayoutDTO {
+  const root: DockSplitNode = {
+    kind: 'split',
+    id: MAIN_SPLIT_ID,
+    axis: 'horizontal',
+    children: [leafNode(BASE_PANEL_ID), createRightPanelsSplit()],
+    sizes: [0.8, 0.2],
+  };
+
+  return {
+    root,
+    floatingPanels: [],
+    panelState: createDefaultPanelState(RIGHT_PANEL_IDS),
     focusedPanelId: BASE_PANEL_ID,
   };
 }

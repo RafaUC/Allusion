@@ -20,6 +20,7 @@ export const PanelIds = [
   'file-tags-editor',
   'file-extra-properties-editor',
   'file-info',
+  'tag-summary',
 ] as const;
 
 export type PanelId = (typeof PanelIds)[number];
@@ -71,6 +72,7 @@ export const PANEL_CAPABILITIES: Readonly<Record<PanelId, PanelCapabilities>> = 
     canTab: true,
   },
   'file-info': { isBase: false, canFloat: true, canClose: true, canHide: true, canTab: true },
+  'tag-summary': { isBase: false, canFloat: true, canClose: true, canHide: true, canTab: true },
 };
 
 /** Display metadata for menus, tooltips and toolbar labels. */
@@ -84,6 +86,7 @@ export const PANEL_METADATA: Readonly<Record<PanelId, PanelMetadata>> = {
   'file-tags-editor':             { title: 'File Tags Editor',             icon: 'TAG_LINE' },
   'file-extra-properties-editor': { title: 'Extra File Properties Editor', icon: 'META_INFO' },
   'file-info':                    { title: 'File Info',                    icon: 'META_INFO_2' },
+  'tag-summary':                  { title: 'Tag Summary',                  icon: 'TAG_GROUP' },
 };
 
 export function isBasePanel(panelId: PanelId): boolean {
