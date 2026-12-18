@@ -309,6 +309,7 @@ export const ThumbnailTags = observer(
         <IncrementalTagItems
           tags={file.sortedInheritedTags}
           onContextMenu={eventManager.showTagContextMenu}
+          simpleTooltip
         />
       </span>
     );

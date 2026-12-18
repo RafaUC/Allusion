@@ -430,13 +430,15 @@ interface IncrementalTagItemsProps {
   removeTag?: (tag: ClientTag) => void;
   onContextMenu?: (e: React.MouseEvent<HTMLElement>, tag: ClientTag) => void;
   chunkSize?: number;
+  /** Show only the tag path tooltip, matching the tag labels in the tags tree. */
+  simpleTooltip?: boolean;
 }
 
 export const IncrementalTagItems = observer((props: IncrementalTagItemsProps) => {
   const { uiStore, fileStore } = useStore();
   const isMultiSelection = uiStore.fileSelection.size > 1;
   const isAllFilesSelected = uiStore.isAllFilesSelected;
-  const { tags, counter, removeTag, onContextMenu, chunkSize = 5 } = props;
+  const { tags, counter, removeTag, onContextMenu, chunkSize = 5, simpleTooltip } = props;
 
   const [visibleTags, setVisibleTags] = useState<ClientTag[]>([]);
 
@@ -481,15 +483,15 @@ export const IncrementalTagItems = observer((props: IncrementalTagItemsProps) =>
           }`}
           color={tag.viewColor}
           isHeader={tag.isHeader}
-          tooltip={tag.markdownPathWithDescription}
-          tooltipType="markdown"
+          tooltip={simpleTooltip ? tag.markdownPath : tag.markdownPathWithDescription}
+          tooltipType={simpleTooltip ? 'markdown-minimal' : 'markdown'}
           onRemove={
             counter && removeTag && counter.get().get(tag)?.[1] ? () => removeTag(tag) : undefined
           }
           onContextMenu={onContextMenu ? (e) => onContextMenu(e, tag) : undefined}
         />
       )),
-    [counter, isAllfilesText, isMultiText, onContextMenu, removeTag],
+    [counter, isAllfilesText, isMultiText, onContextMenu, removeTag, simpleTooltip],
   );
 
   return (

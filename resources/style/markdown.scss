@@ -207,6 +207,12 @@
   overflow: hidden;
   cursor: default;
 
+  // Simple tooltips are read-only: never let them intercept the pointer and
+  // steal :hover from the anchor or its ancestors while they are visible.
+  &:not([data-tooltip-kind='markdown']) {
+    pointer-events: none;
+  }
+
   &:has(.markdown) {
     padding: 0.1rem;
   }
