@@ -651,6 +651,12 @@ function closeAllDialogWindows(): void {
 function createWindow() {
   // Remember window size and position
   const previousWindowState = getPreviousWindowState();
+  const restoredBounds: Rectangle = {
+    x: previousWindowState.x,
+    y: previousWindowState.y,
+    width: previousWindowState.width,
+    height: previousWindowState.height,
+  };
 
   const mainOptions: BrowserWindowConstructorOptions = {
     titleBarStyle: 'hidden',
@@ -685,7 +691,20 @@ function createWindow() {
       },
     });
   });
-  mainWindow.on('ready-to-show', () => mainWindow?.show());
+  mainWindow.on('ready-to-show', () => {
+    if (mainWindow === null || mainWindow.isDestroyed()) {
+      return;
+    }
+    mainWindow.show();
+    // The BrowserWindow constructor scales bounds against the primary display's
+    // scale factor when the window belongs to a monitor with a different DPI.
+    // Reapplying the saved rectangle after showing restores the exact size on
+    // mixed-DPI multi-monitor setups.
+    mainWindow.setBounds(restoredBounds);
+    if (previousWindowState.isMaximized) {
+      mainWindow.maximize();
+    }
+  });
 
   // Customize new window opening
   // https://www.electronjs.org/docs/api/window-open
@@ -943,10 +962,6 @@ function createWindow() {
 
   // and load the index.html of the app.
   mainWindow.loadURL(getRendererUrl('/index.html'));
-  // then maximize the window if it was previously
-  if (previousWindowState.isMaximized) {
-    mainWindow.maximize();
-  }
 
   // Open the DevTools if in dev mode.
   if (IS_DEV) {
@@ -972,6 +987,10 @@ function createWindow() {
     closeAllDialogWindows();
     closeAllFloatWindows();
   });
+
+  // Flush the debounced save when closing so the last move or resize is not
+  // lost when the process exits right away.
+  window.on('close', flushWindowState);
 
   // Emitted when the window is closed.
   window.on('closed', () => {
@@ -1101,6 +1120,9 @@ function createTrayMenu() {
     tray.on('click', onTrayClick);
   }
 }
+
+// Persist the last window bounds before quitting (tray quit, shortcuts, updates).
+app.on('before-quit', flushWindowState);
 
 // Quit when all windows are closed.
 app.on('window-all-closed', () => {
@@ -1769,38 +1791,48 @@ function getMainWindowDisplay() {
 }
 
 // Based on https://github.com/electron/electron/issues/526
-function getPreviousWindowState(): Electron.Rectangle & { isMaximized?: boolean } {
-  const options: Electron.Rectangle & { isMaximized?: boolean } = {
+function getPreviousWindowState(): Electron.Rectangle & { isMaximized: boolean } {
+  const options: Electron.Rectangle & { isMaximized: boolean } = {
     x: 0,
     y: 0,
     width: MIN_WINDOW_WIDTH,
     height: MIN_WINDOW_HEIGHT,
+    isMaximized: false,
   };
   try {
     const state = fse.readJSONSync(windowStateFilePath);
-    state.x = Number(state.x);
-    state.y = Number(state.y);
-    state.width = Number(state.width);
-    state.height = Number(state.height);
-    state.isMaximized = Boolean(state.isMaximized);
+    const saved: Electron.Rectangle = {
+      x: Number(state.x),
+      y: Number(state.y),
+      width: Number(state.width),
+      height: Number(state.height),
+    };
+    if (
+      !Number.isFinite(saved.x) ||
+      !Number.isFinite(saved.y) ||
+      !Number.isFinite(saved.width) ||
+      !Number.isFinite(saved.height) ||
+      saved.width <= 0 ||
+      saved.height <= 0
+    ) {
+      throw new Error('Saved window bounds are invalid');
+    }
 
-    const area = screen.getDisplayMatching(state).workArea;
+    const area = screen.getDisplayMatching(saved).workArea;
     // If the saved position still valid (the window is entirely inside the display area), use it.
     if (
-      state.x >= area.x &&
-      state.y >= area.y &&
-      state.x + state.width <= area.x + area.width &&
-      state.y + state.height <= area.y + area.height
+      saved.x >= area.x &&
+      saved.y >= area.y &&
+      saved.x + saved.width <= area.x + area.width &&
+      saved.y + saved.height <= area.y + area.height
     ) {
-      options.x = state.x;
-      options.y = state.y;
+      options.x = saved.x;
+      options.y = saved.y;
     }
-    // If the saved size is still valid, use it.
-    if (state.width <= area.width || state.height <= area.height) {
-      options.width = state.width;
-      options.height = state.height;
-    }
-    options.isMaximized = state.isMaximized;
+    // If the saved size fits the display, use it; otherwise clamp it to the work area.
+    options.width = Math.min(saved.width, area.width);
+    options.height = Math.min(saved.height, area.height);
+    options.isMaximized = Boolean(state.isMaximized);
   } catch (e) {
     console.error('Could not read window state file!', e);
     // Fallback to primary display screen size
@@ -1813,19 +1845,29 @@ function getPreviousWindowState(): Electron.Rectangle & { isMaximized?: boolean 
 
 // Save window position and bounds: https://github.com/electron/electron/issues/526
 let saveBoundsTimeout: ReturnType<typeof setTimeout> | null = null;
+function writeWindowState() {
+  if (mainWindow !== null && !mainWindow.isDestroyed()) {
+    const state = Object.assign(
+      { isMaximized: mainWindow.isMaximized() },
+      mainWindow.getNormalBounds(),
+    );
+    fse.writeFileSync(windowStateFilePath, JSON.stringify(state, null, 2));
+  }
+}
+function flushWindowState() {
+  if (saveBoundsTimeout) {
+    clearTimeout(saveBoundsTimeout);
+    saveBoundsTimeout = null;
+  }
+  writeWindowState();
+}
 function saveWindowState() {
   if (saveBoundsTimeout) {
     clearTimeout(saveBoundsTimeout);
   }
   saveBoundsTimeout = setTimeout(() => {
     saveBoundsTimeout = null;
-    if (mainWindow !== null) {
-      const state = Object.assign(
-        { isMaximized: mainWindow.isMaximized() },
-        mainWindow.getNormalBounds(),
-      );
-      fse.writeFileSync(windowStateFilePath, JSON.stringify(state, null, 2));
-    }
+    writeWindowState();
   }, 1000);
 }
 
