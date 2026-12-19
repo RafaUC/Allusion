@@ -201,11 +201,12 @@ const _TagSelector = forwardRef<HTMLInputElement, TagSelectorProps>(function Tar
 
   const handleBlur = useRef((e: React.FocusEvent<HTMLDivElement>) => {
     // If anything is blurred, and the new focus is not the input nor the flyout, close the flyout
+    // Duck typing: an option in a float panel belongs to another realm, so `instanceof` fails.
+    const related = e.relatedTarget as HTMLElement | null;
     const isFocusingOption =
-      e.relatedTarget instanceof HTMLElement &&
-      e.currentTarget.contains(e.relatedTarget) &&
-      (e.relatedTarget.matches('div[role="row"]') ||
-        e.relatedTarget.matches('div.virtualized-grid'));
+      typeof related?.matches === 'function' &&
+      e.currentTarget.contains(related) &&
+      (related.matches('div[role="row"]') || related.matches('div.virtualized-grid'));
     if (
       (ignoreOnBlur ? ignoreOnBlur(e) : false) ||
       isFocusingOption ||

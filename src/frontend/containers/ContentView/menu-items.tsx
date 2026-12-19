@@ -15,8 +15,8 @@ import {
   ClientTagSearchCriteria,
 } from '../../entities/SearchCriteria';
 import { ClientTag } from '../../entities/Tag';
-import { LocationTreeItemRevealer } from '../Outliner/LocationsPanel';
-import { TagsTreeItemRevealer } from '../Outliner/TagsPanel/TagsTree';
+import { LocationTreeItemRevealer } from '../Panels/LocationsPanel';
+import { TagsTreeItemRevealer } from '../Panels/TagsPanel/TagsTree';
 import { ClientExtraProperty } from 'src/frontend/entities/ExtraProperty';
 import { isFileExtensionVideo } from 'common/fs';
 import { runInAction } from 'mobx';
@@ -33,7 +33,7 @@ export const MissingFileMenuItems = observer(() => {
       />
       <MenuItem onClick={uiStore.copyTagsToClipboard} text="Copy Tags" icon={IconSet.TAG_GROUP} />
       <MenuItem
-        onClick={uiStore.openToolbarFileRemover}
+        onClick={() => uiStore.openToolbarFileRemover()}
         text="Delete Missing File Data"
         icon={IconSet.DELETE}
       />
@@ -53,7 +53,7 @@ export const JumpMenuItems = () => {
 };
 
 export const FileViewerMenuItems = ({ file }: { file: ClientFile }) => {
-  const { uiStore, locationStore, fileStore } = useStore();
+  const { uiStore, locationStore, fileStore, layoutStore } = useStore();
 
   const handleClearSelectedFileTags = () => {
     // Currently copy tags to clipboard as backup in case of error by the user
@@ -108,7 +108,7 @@ export const FileViewerMenuItems = ({ file }: { file: ClientFile }) => {
       />
       <MenuSubItem text="Tagging..." icon={IconSet.TAG_ADD}>
         <MenuItem
-          onClick={uiStore.openFileTagsEditor}
+          onClick={layoutStore.openFileTagsEditor}
           text="Open Tag Selector"
           icon={IconSet.TAG}
         />
@@ -316,7 +316,7 @@ export const ExternalAppMenuItems = observer(({ file }: { file: ClientFile }) =>
   return (
     <>
       <MenuItem
-        onClick={() => uiStore.openExternal()}
+        onClick={() => uiStore.openExternal(true)}
         text="Open External"
         icon={IconSet.OPEN_EXTERNAL}
         disabled={file.isBroken}
@@ -335,7 +335,7 @@ export const ExternalAppMenuItems = observer(({ file }: { file: ClientFile }) =>
         disabled={file.isBroken}
       />
       <MenuItem
-        onClick={uiStore.openMoveFilesToTrash}
+        onClick={() => uiStore.openMoveFilesToTrash()}
         text={`Delete file${uiStore.fileSelection.size > 1 ? 's' : ''}`}
         icon={IconSet.DELETE}
         disabled={file.isBroken}
@@ -380,47 +380,43 @@ export const FileTagMenuItems = observer(({ file, tag }: { file?: ClientFile; ta
   );
 });
 
-export const EditorTagSummaryItems = ({
-  tag,
-  beforeSelect,
-}: {
-  tag: ClientTag;
-  beforeSelect: () => void;
-}) => {
-  const { uiStore } = useStore();
-  const ctxTags = uiStore.getTagContextItems(tag.id);
-  return (
-    <>
-      <MenuItem
-        onClick={() => {
-          beforeSelect();
-          TagsTreeItemRevealer.instance.revealTag(tag);
-        }}
-        text="Reveal in Tags Panel"
-        icon={IconSet.TREE_LIST}
-      />
-      <MenuItem
-        onClick={() => {
-          beforeSelect();
-          uiStore.openTagPropertiesEditor(tag);
-        }}
-        text="Edit Tag"
-        icon={IconSet.EDIT}
-      />
-      <MenuItem
-        onClick={() => uiStore.openTagMovePanel(tag)}
-        text="Move To"
-        icon={IconSet.TAG_GROUP}
-      />
-      <MenuItem
-        onClick={() => uiStore.openTagMergePanel(tag)}
-        text="Merge With"
-        icon={IconSet.TAG_GROUP}
-        disabled={ctxTags.some((tag) => tag.subTags.length > 0)}
-      />
-    </>
-  );
-};
+export const EditorTagSummaryItems = observer(
+  ({ tag, beforeSelect }: { tag: ClientTag; beforeSelect: () => void }) => {
+    const { uiStore } = useStore();
+    const ctxTags = uiStore.getTagContextItems(tag.id);
+    return (
+      <>
+        <MenuItem
+          onClick={() => {
+            beforeSelect();
+            TagsTreeItemRevealer.instance.revealTag(tag);
+          }}
+          text="Reveal in Tags Panel"
+          icon={IconSet.TREE_LIST}
+        />
+        <MenuItem
+          onClick={() => {
+            beforeSelect();
+            uiStore.openTagPropertiesEditor(tag);
+          }}
+          text="Edit Tag"
+          icon={IconSet.EDIT}
+        />
+        <MenuItem
+          onClick={() => uiStore.openTagMovePanel(tag)}
+          text="Move To"
+          icon={IconSet.TAG_GROUP}
+        />
+        <MenuItem
+          onClick={() => uiStore.openTagMergePanel(tag)}
+          text="Merge With"
+          icon={IconSet.TAG_GROUP}
+          disabled={ctxTags.some((tag) => tag.subTags.length > 0)}
+        />
+      </>
+    );
+  },
+);
 
 export const FileExtraPropertyMenuItems = observer(
   ({

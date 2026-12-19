@@ -10,19 +10,8 @@ export const ALLOWED_DROP_TYPES = ['Files', 'text/html', 'text/plain'];
 const DropContext = React.createContext<DropState>({ isDropping: false });
 export default DropContext;
 
-export const DropContextProvider = ({
-  onDragEnter,
-  children,
-}: {
-  children: React.ReactNode;
-  onDragEnter: () => void;
-}) => {
+export const DropContextProvider = ({ children }: { children: React.ReactNode }) => {
   const dropState = useFileDropper();
-  useEffect(() => {
-    if (dropState.isDropping) {
-      onDragEnter();
-    }
-  }, [onDragEnter, dropState.isDropping]);
 
   return <DropContext.Provider value={dropState}>{children}</DropContext.Provider>;
 };

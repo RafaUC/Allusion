@@ -5,7 +5,34 @@ import {
   CHECK_FOR_UPDATES,
   CLEAR_DATABASE,
   CLOSED_PREVIEW_WINDOW,
+  DOCK_FLOAT_CLOSE,
+  DOCK_FLOAT_CLOSED,
+  DOCK_FLOAT_DISPLAYS_CHANGED,
+  DOCK_FLOAT_FOCUSED,
+  DOCK_FLOAT_GET_CURSOR,
+  DOCK_FLOAT_GET_DISPLAYS,
+  DOCK_FLOAT_GET_MAIN_BOUNDS,
+  DOCK_FLOAT_READY,
+  DOCK_FLOAT_SET_BOUNDS,
+  DOCK_FLOAT_SET_OPACITY,
+  DOCK_FLOAT_SET_VISIBLE,
+  DOCK_FLOAT_TOGGLE_DEVTOOLS,
+  DIALOG_WINDOW_CLOSE,
+  DIALOG_WINDOW_CLOSED,
+  DIALOG_WINDOW_GET_OWNER_LAYOUT,
+  DIALOG_WINDOW_READY,
+  DIALOG_WINDOW_RESIZE,
   DRAG_EXPORT,
+  DialogWindowOwnerLayoutMessage,
+  DialogWindowSizeMessage,
+  DisplayWorkAreaMessage,
+  DockFloatBoundsMessage,
+  DockFloatCursorMessage,
+  DockFloatFocusMessage,
+  DockFloatIdMessage,
+  DockFloatMainBoundsMessage,
+  DockFloatOpacityMessage,
+  DockFloatVisibilityMessage,
   FULL_SCREEN_CHANGED,
   GET_PATH,
   GET_TAGS,
@@ -214,4 +241,65 @@ export class RendererMessenger {
     type: 'log' | 'info' | 'error' | 'warn' | 'debug',
     message: string,
   ) => ipcRenderer.send(CONSOLE_MESSAGE, { type, message });
+
+  /** Announces a mounted float document; the main process applies bounds and shows it. */
+  static dockFloatReady = (msg: DockFloatBoundsMessage) => ipcRenderer.send(DOCK_FLOAT_READY, msg);
+
+  /** Asks the main process to move/resize a float window (DIP screen bounds). */
+  static dockFloatSetBounds = (msg: DockFloatBoundsMessage) =>
+    ipcRenderer.send(DOCK_FLOAT_SET_BOUNDS, msg);
+
+  /** Asks the main process to close a float window. */
+  static dockFloatClose = (msg: DockFloatIdMessage) => ipcRenderer.send(DOCK_FLOAT_CLOSE, msg);
+
+  static onDockFloatClosed = (cb: (msg: DockFloatIdMessage) => void) =>
+    ipcRenderer.on(DOCK_FLOAT_CLOSED, (_, msg: DockFloatIdMessage) => cb(msg));
+
+  static onDockFloatFocused = (cb: (msg: DockFloatFocusMessage) => void) =>
+    ipcRenderer.on(DOCK_FLOAT_FOCUSED, (_, msg: DockFloatFocusMessage) => cb(msg));
+
+  static onDockFloatDisplaysChanged = (cb: () => void) =>
+    ipcRenderer.on(DOCK_FLOAT_DISPLAYS_CHANGED, () => cb());
+
+  /** Every display work area in DIP screen coordinates. */
+  static getDisplayWorkAreas = (): Promise<DisplayWorkAreaMessage[]> =>
+    ipcRenderer.invoke(DOCK_FLOAT_GET_DISPLAYS);
+
+  /** Best-effort dim of a dragged float so the dock preview stays readable. */
+  static dockFloatSetOpacity = (msg: DockFloatOpacityMessage) =>
+    ipcRenderer.send(DOCK_FLOAT_SET_OPACITY, msg);
+
+  /** Main-window content bounds and zoom, for screen -> main client mapping. */
+  static getDockFloatMainBounds = (): Promise<DockFloatMainBoundsMessage> =>
+    ipcRenderer.invoke(DOCK_FLOAT_GET_MAIN_BOUNDS);
+
+  /** Desktop cursor position in DIP screen coordinates (drag fallback). */
+  static getDockFloatCursor = (): Promise<DockFloatCursorMessage> =>
+    ipcRenderer.invoke(DOCK_FLOAT_GET_CURSOR);
+
+  /** Shows or hides a provisional drag float in place. */
+  static dockFloatSetVisible = (msg: DockFloatVisibilityMessage) =>
+    ipcRenderer.send(DOCK_FLOAT_SET_VISIBLE, msg);
+
+  /** Toggles Chrome DevTools for one float window. */
+  static dockFloatToggleDevTools = (msg: DockFloatIdMessage) =>
+    ipcRenderer.send(DOCK_FLOAT_TOGGLE_DEVTOOLS, msg);
+
+  /** Main-window bounds, display work area and dialog zoom. */
+  static getDialogWindowOwnerLayout = (): Promise<DialogWindowOwnerLayoutMessage> =>
+    ipcRenderer.invoke(DIALOG_WINDOW_GET_OWNER_LAYOUT);
+
+  /** Announces a measured dialog; the main process sizes and shows its window. */
+  static dialogWindowReady = (msg: DialogWindowSizeMessage) =>
+    ipcRenderer.send(DIALOG_WINDOW_READY, msg);
+
+  /** Applies a new measured dialog content size. */
+  static dialogWindowResize = (msg: DialogWindowSizeMessage) =>
+    ipcRenderer.send(DIALOG_WINDOW_RESIZE, msg);
+
+  /** Asks the main process to close the dialog window. */
+  static dialogWindowClose = () => ipcRenderer.send(DIALOG_WINDOW_CLOSE);
+
+  static onDialogWindowClosed = (cb: () => void) =>
+    ipcRenderer.on(DIALOG_WINDOW_CLOSED, () => cb());
 }

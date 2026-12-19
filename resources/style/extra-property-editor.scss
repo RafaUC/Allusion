@@ -1,14 +1,9 @@
 .extra-property-editor {
-  max-height: calc(100vh - var(--toolbar-height) - 5rem);
+  max-height: calc(var(--dialog-max-height, 100vh) - var(--toolbar-height) - 5rem);
   min-height: 3rem;
   overflow: auto;
   resize: vertical;
   transition: height 0.05s ease-out;
-
-  .floating-panel & {
-    padding: 0.6rem;
-    padding-right: 0.3rem;
-  }
 
   .btn-content-text {
     position: unset !important;
@@ -29,9 +24,9 @@
 }
 
 .extra-property-selector-pane {
-  max-width: 70vw;
+  max-width: var(--dialog-max-width, 70vw);
   min-height: 7rem;
-  max-height: 50vh;
+  max-height: var(--dialog-max-height, 50vh);
   display: flex;
   flex-direction: column;
   overflow: auto;

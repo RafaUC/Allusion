@@ -14,14 +14,34 @@ import Inspector from '../../Inspector';
 import { CommandDispatcher } from '../Commands';
 import ZoomPan, { CONTAINER_DEFAULT_STYLE, SlideTransform } from '../SlideMode/ZoomPan';
 import { ContentRect } from '../utils';
+import { getContentWidth } from '../geometry';
+import { subscribeWindowKeyDown } from '../../../windows/documentBridge';
 import { Vec2, createDimension, createTransform } from './utils';
 
-const SlideMode = observer(({ contentRect }: { contentRect: ContentRect }) => {
-  const { uiStore } = useStore();
-  const isInspectorOpen = uiStore.isSlideInspectorOpen;
+interface SlideModeProps {
+  contentRect: ContentRect;
+  dockMode?: boolean;
+}
+
+const SlideMode = observer(({ contentRect, dockMode = false }: SlideModeProps) => {
+  const { uiStore, layoutStore } = useStore();
+  const isInspectorOpen = layoutStore.isPanelOpen('inspector');
   const inspectorWidth = uiStore.slideInspectorWidth;
-  const contentWidth = contentRect.width - (isInspectorOpen ? inspectorWidth : 0);
+  const contentWidth = getContentWidth(
+    contentRect.width,
+    inspectorWidth,
+    isInspectorOpen,
+    dockMode,
+  );
   const contentHeight = contentRect.height;
+
+  if (dockMode) {
+    return (
+      <div id="slide-mode" className={`split ${uiStore.isSlideMode ? 'fade-in' : 'fade-out'}`}>
+        <SlideView width={contentWidth} height={contentHeight} />
+      </div>
+    );
+  }
 
   return (
     <Split
@@ -104,17 +124,15 @@ const SlideView = observer(({ width, height }: SlideViewProps) => {
         incrImgIndex();
         event.stopPropagation();
       } else if (event.key === 'Escape' || event.key === 'Backspace') {
-        if (event.target instanceof HTMLInputElement) {
+        // Cross-realm safe: the event may come from a floating panel document.
+        if ((event.target as HTMLElement | null)?.tagName === 'INPUT') {
           return;
         }
         uiStore.disableSlideMode();
         event.stopPropagation();
       }
     };
-    window.addEventListener('keydown', handleUserKeyPress);
-    return () => {
-      window.removeEventListener('keydown', handleUserKeyPress);
-    };
+    return subscribeWindowKeyDown(handleUserKeyPress);
   }, [decrImgIndex, incrImgIndex, uiStore]);
 
   // Preload next and previous image for better UX

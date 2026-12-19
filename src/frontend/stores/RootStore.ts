@@ -6,6 +6,7 @@ import { DataBackup } from 'src/api/data-backup';
 import FileStore from './FileStore';
 import TagStore from './TagStore';
 import UiStore from './UiStore';
+import LayoutStore, { type LayoutStoreOptions } from './LayoutStore';
 import LocationStore from './LocationStore';
 import ExifIO from 'common/ExifIO';
 import ImageLoader from '../image/ImageLoader';
@@ -41,6 +42,7 @@ class RootStore {
   readonly fileStore: FileStore;
   readonly locationStore: LocationStore;
   readonly uiStore: UiStore;
+  readonly layoutStore: LayoutStore;
   readonly searchStore: SearchStore;
   readonly exifTool: ExifIO;
   readonly imageLoader: ImageLoader;
@@ -50,6 +52,7 @@ class RootStore {
     backend: DataStorage,
     backup: DataBackup,
     formatWindowTitle: (FileStore: FileStore, uiStore: UiStore) => string,
+    layoutOptions: LayoutStoreOptions = {},
   ) {
     this.tagStore = new TagStore(backend, this);
     this.extraPropertyStore = new ExtraPropertyStore(backend, this);
@@ -57,6 +60,7 @@ class RootStore {
     this.fileStore = new FileStore(backend, this);
     this.locationStore = new LocationStore(backend, this);
     this.uiStore = new UiStore(this);
+    this.layoutStore = new LayoutStore(this, layoutOptions);
     this.searchStore = new SearchStore(backend, this);
     this.#backend = backend;
     this.#backup = backup;
@@ -94,6 +98,7 @@ class RootStore {
     // Restore preferences, which affects how the file store initializes
     // It depends on tag store being initialized for reconstructing search criteria
     rootStore.uiStore.recoverPersistentPreferences();
+    rootStore.layoutStore.recoverPersistentPreferences();
     rootStore.fileStore.recoverPersistentPreferences();
     const isSlideMode = runInAction(() => rootStore.uiStore.isSlideMode);
 
@@ -131,16 +136,21 @@ class RootStore {
   }
 
   static async preview(backend: DataStorage, backup: DataBackup): Promise<RootStore> {
-    const rootStore = new RootStore(backend, backup, (fileStore, uiStore) => {
-      const PREVIEW_WINDOW_BASENAME = 'Allusion Quick View';
-      const index = uiStore.firstItemIndex;
-      if (index >= 0 && index < fileStore.fileList.length) {
-        const file = fileStore.fileList[index];
-        return `${file ? file.absolutePath : ''} • ${PREVIEW_WINDOW_BASENAME}`;
-      } else {
-        return PREVIEW_WINDOW_BASENAME;
-      }
-    });
+    const rootStore = new RootStore(
+      backend,
+      backup,
+      (fileStore, uiStore) => {
+        const PREVIEW_WINDOW_BASENAME = 'Allusion Quick View';
+        const index = uiStore.firstItemIndex;
+        if (index >= 0 && index < fileStore.fileList.length) {
+          const file = fileStore.fileList[index];
+          return `${file ? file.absolutePath : ''} • ${PREVIEW_WINDOW_BASENAME}`;
+        } else {
+          return PREVIEW_WINDOW_BASENAME;
+        }
+      },
+      { legacyInspectorHost: true },
+    );
 
     await Promise.all([
       // The location store must be initiated because the file entity constructor
@@ -196,6 +206,7 @@ class RootStore {
     await this.#backend.clear();
     RendererMessenger.clearDatabase();
     this.uiStore.clearPersistentPreferences();
+    this.layoutStore.clearPersistentPreferences();
     this.fileStore.clearPersistentPreferences();
   }
 

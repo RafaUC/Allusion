@@ -9,6 +9,7 @@ import { MasonryType } from 'wasm/packages/masonry';
 import { GalleryProps, getThumbnailSize, isTextFieldEvent } from '../utils';
 import { MasonryWorkerAdapter } from './MasonryWorkerAdapter';
 import VirtualizedRenderer from './VirtualizedRenderer';
+import { subscribeWindowKeyDown } from '../../../windows/documentBridge';
 
 type SupportedViewMethod =
   | ViewMethod.MasonryVertical
@@ -24,10 +25,26 @@ const ViewMethodLayoutDict: Record<SupportedViewMethod, MasonryType> = {
 const SCROLL_BAR_WIDTH = 8;
 const MASONRY_PADDING = 8; // Note: keep in sync with .masonry class padding
 
+/**
+ * Identity of one masonry layout computation: every input the worker reads.
+ * The content panel stays mounted across layout modes, so the worker keeps its
+ * layout through a mode switch. A switch alone therefore must not recompute;
+ * only a real change in this signature (a window resize while slide mode was
+ * open, a new thumbnail size or view method) does.
+ */
+function getMasonryEnvironmentKey(
+  containerWidth: number,
+  thumbnailSize: number,
+  masonryItemPadding: number,
+  viewMethod: SupportedViewMethod,
+): string {
+  return `${containerWidth}|${thumbnailSize}|${masonryItemPadding}|${viewMethod}`;
+}
+
 const worker = new MasonryWorkerAdapter();
 
 const MasonryRenderer = observer(({ contentRect, select, lastSelectionIndex }: GalleryProps) => {
-  const { fileStore, uiStore } = useStore();
+  const { fileStore, uiStore, layoutStore } = useStore();
   const [containerHeight, setContainerHeight] = useState<number>();
   // The timestamp from when the layout was last updated
   const [layoutTimestamp, setLayoutTimestamp] = useState<Date>(new Date());
@@ -36,10 +53,37 @@ const MasonryRenderer = observer(({ contentRect, select, lastSelectionIndex }: G
   const [forceRerenderObj, setForceRerenderObj] = useState<Date>(new Date());
   const thumbnailSize = getThumbnailSize(uiStore.thumbnailSize);
   const masonryItemPadding = uiStore.masonryItemPadding;
-  const containerWidth = contentRect.width - SCROLL_BAR_WIDTH - MASONRY_PADDING;
+  const containerWidth =
+    contentRect.width - SCROLL_BAR_WIDTH - MASONRY_PADDING + masonryItemPadding;
 
   const viewMethod = uiStore.method as SupportedViewMethod;
   const numImages = fileStore.fileDimensions.length;
+  const isSlideMode = uiStore.isSlideMode;
+  // Snapshot of the file list version: the item-order effect runs after commit,
+  // where reading the observable again would be an untracked read. The render
+  // read above is the tracked one; the effect only compares against this copy.
+  const lastRefetch = fileStore.fileListLastRefetch;
+  const environmentKey = getMasonryEnvironmentKey(
+    containerWidth,
+    thumbnailSize,
+    masonryItemPadding,
+    viewMethod,
+  );
+  /** Environment of the layout the worker currently holds. */
+  const computedEnvironment = useRef('');
+  /**
+   * Latest committed slide-mode state. Updated by the resize effect so the
+   * debounced resize callback (which runs outside React) can check it without
+   * reading the store outside a reactive context. It also detects the exit run.
+   */
+  const slideModeRef = useRef(isSlideMode);
+  /**
+   * File list the worker layout was last computed for. The item-order effect
+   * also re-runs on a slide-mode toggle; comparing against this tells that case
+   * apart from a real item change. Seeded on mount, where the mount effect
+   * already computes the first layout.
+   */
+  const computedItemOrder = useRef({ numImages, lastRefetch });
 
   // Vertical keyboard navigation with lastSelectionIndex
   // note: horizontal keyboard navigation is handled elsewhere: LayoutSwitcher
@@ -96,14 +140,13 @@ const MasonryRenderer = observer(({ contentRect, select, lastSelectionIndex }: G
       select(fileStore.fileList[index], e.ctrlKey || e.metaKey, e.shiftKey);
 
       // Don't change focus when TagEditor overlay is open: is closes onBlur
-      if (!uiStore.isFileTagsEditorOpen) {
+      if (!layoutStore.isPanelOpen('file-tags-editor')) {
         FocusManager.focusGallery();
       }
     });
 
     const throttledKeyDown = throttle(onKeyDown, 50);
-    window.addEventListener('keydown', throttledKeyDown);
-    return () => window.removeEventListener('keydown', throttledKeyDown);
+    return subscribeWindowKeyDown(throttledKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -176,6 +219,7 @@ const MasonryRenderer = observer(({ contentRect, select, lastSelectionIndex }: G
         setContainerHeight(containerHeight);
         setLayoutTimestamp(new Date());
         setForceRerenderObj(new Date());
+        computedEnvironment.current = environmentKey;
       } catch (e) {
         console.error(e);
       }
@@ -183,33 +227,44 @@ const MasonryRenderer = observer(({ contentRect, select, lastSelectionIndex }: G
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Compute new layout when content changes (new fileList, e.g. sorting, searching)
+  // Compute new layout when content changes (new fileList, e.g. sorting, searching).
+  // Paused in slide mode, and `isSlideMode` is a dependency so a change made while
+  // the overlay was open is picked up on exit. A plain mode toggle leaves the file
+  // list untouched and is skipped, so exiting slide mode does not recompute.
   useEffect(() => {
-    if (containerHeight !== undefined && containerWidth > 100) {
-      // todo: could debounce if needed. Or only recompute in increments?
-      console.debug('Masonry: Items changed. Computing new layout!');
-      (async function onItemOrderChange() {
-        try {
-          const containerHeight = await worker.compute(
-            fileStore.fileDimensions,
-            numImages,
-            containerWidth,
-            {
-              thumbSize: thumbnailSize,
-              type: ViewMethodLayoutDict[viewMethod],
-              padding: masonryItemPadding,
-            },
-          );
-          setContainerHeight(containerHeight);
-          setLayoutTimestamp(new Date());
-          // setForceRerenderObj(new Date()); // doesn't seem necessary anymore, which is nice, because it caused flickering when refetching
-        } catch (e) {
-          console.error(e);
-        }
-      })();
+    if (isSlideMode || containerHeight === undefined || containerWidth <= 100) {
+      return undefined;
     }
+    const previous = computedItemOrder.current;
+    if (previous.numImages === numImages && previous.lastRefetch === lastRefetch) {
+      return undefined;
+    }
+    computedItemOrder.current = { numImages, lastRefetch };
+    // todo: could debounce if needed. Or only recompute in increments?
+    console.debug('Masonry: Items changed. Computing new layout!');
+    (async function onItemOrderChange() {
+      try {
+        const containerHeight = await worker.compute(
+          fileStore.fileDimensions,
+          numImages,
+          containerWidth,
+          {
+            thumbSize: thumbnailSize,
+            type: ViewMethodLayoutDict[viewMethod],
+            padding: masonryItemPadding,
+          },
+        );
+        setContainerHeight(containerHeight);
+        setLayoutTimestamp(new Date());
+        computedEnvironment.current = environmentKey;
+        // setForceRerenderObj(new Date()); // doesn't seem necessary anymore, which is nice, because it caused flickering when refetching
+      } catch (e) {
+        console.error(e);
+      }
+    })();
+    return undefined;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [numImages, fileStore.fileListLastRefetch]);
+  }, [numImages, lastRefetch, isSlideMode]);
 
   const handleResize = useRef(
     (() => {
@@ -219,6 +274,12 @@ const MasonryRenderer = observer(({ contentRect, select, lastSelectionIndex }: G
         masonryItemPadding: number,
         viewMethod: SupportedViewMethod,
       ) {
+        // A debounced recompute scheduled just before entering slide mode must
+        // not run behind the slide overlay. Read the committed React state copy
+        // instead of the store: this callback runs outside a reactive context.
+        if (slideModeRef.current) {
+          return;
+        }
         console.debug('Masonry: Environment changed. Recomputing layout!');
         try {
           const containerHeight = await worker.recompute(containerWidth, {
@@ -228,6 +289,12 @@ const MasonryRenderer = observer(({ contentRect, select, lastSelectionIndex }: G
           });
           setContainerHeight(containerHeight);
           setLayoutTimestamp(new Date());
+          computedEnvironment.current = getMasonryEnvironmentKey(
+            containerWidth,
+            thumbnailSize,
+            masonryItemPadding,
+            viewMethod,
+          );
           // no need for force rerender: causes flickering. Rerender already happening due to container height update anyways
         } catch (e) {
           console.error(e);
@@ -240,13 +307,32 @@ const MasonryRenderer = observer(({ contentRect, select, lastSelectionIndex }: G
     })(),
   );
 
-  // Re-compute when the environment changes (container width, thumbnail size, view method)
+  // Re-compute when the environment changes (container width, thumbnail size, view method).
+  // The worker keeps its layout across layout-mode switches (the content panel stays
+  // mounted), and leaving slide mode restores the panel widths it had on entry, so
+  // its signature is usually unchanged: skip the recompute in that case and only
+  // run it when the environment really differs.
   useEffect(() => {
-    if (containerHeight !== undefined && containerWidth > 100) {
-      handleResize.current(containerWidth, thumbnailSize, masonryItemPadding, viewMethod);
+    const justLeftSlideMode = slideModeRef.current && !isSlideMode;
+    slideModeRef.current = isSlideMode;
+    if (isSlideMode || containerHeight === undefined || containerWidth <= 100) {
+      return undefined;
     }
+    // The first run after leaving slide mode can still see the wider slide-mode
+    // container because the resize observer has not reported the restored width
+    // yet. Scheduling a recompute here would lay the gallery out for a width it no
+    // longer has (and that stale call would then win over the settled run), so
+    // ignore this run: the settled width is handled by the signature check below.
+    if (justLeftSlideMode) {
+      return undefined;
+    }
+    if (computedEnvironment.current === environmentKey) {
+      return undefined;
+    }
+    handleResize.current(containerWidth, thumbnailSize, masonryItemPadding, viewMethod);
+    return undefined;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [containerWidth, handleResize, thumbnailSize, masonryItemPadding, viewMethod]);
+  }, [containerWidth, handleResize, thumbnailSize, masonryItemPadding, viewMethod, isSlideMode]);
 
   return !containerHeight ? (
     <></>

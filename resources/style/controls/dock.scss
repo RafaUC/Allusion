@@ -1,0 +1,1132 @@
+// Dock shell
+.dock-root {
+  // Header action metrics shared by every dock control. Narrow on purpose: the
+  // tab bar and the collapsed rails must give as much room as possible to the
+  // content. The split-overlay offset and every slot reservation are computed
+  // from these properties plus `--dock-header-split-slots` (published by the
+  // widget as a plain slot count), so this file is the only owner of the
+  // metrics. A collapsed rail widens by the same slots when split collapse
+  // overlays share its corner, so the overlays keep their positions beside the
+  // rail's own expand control instead of floating beside the rail.
+  --dock-action-size: 1rem;
+  --dock-action-gap: 0.0625rem;
+  --dock-header-padding: 0.25rem;
+  --dock-collapsed-rail-size: 1.25rem;
+  --dock-collapsed-bar-size: 1.5rem;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+
+// Split tree ---------------------------------------------------------------
+.dock-split {
+  display: flex;
+  // A positioned frame so the split's collapse overlay and its highlight
+  // (`::after`) can cover the whole split.
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+
+  &__pane {
+    // Non-collapsed panes grow by their split ratio from a zero basis, so the
+    // space freed by a collapsed sibling is redistributed instead of left empty.
+    flex-grow: var(--dock-pane-grow, 1);
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    overflow: hidden;
+  }
+
+  // A collapsed pane keeps a fixed thickness along its parent split axis:
+  // side-by-side splits leave a thin vertical rail, stacked splits leave a thin
+  // horizontal bar. Content stays mounted (hidden) so panel state survives.
+  &__pane--collapsed {
+    flex: 0 0 auto;
+  }
+
+  &--vertical > &__pane--collapsed {
+    height: var(--dock-collapsed-bar-size);
+  }
+
+  // Highlight the node a collapse control will act on. The tint is painted above
+  // child panels, so a split lights up as a whole instead of each contained
+  // panel being outlined separately.
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    pointer-events: none;
+    background: var(--accent-color-overlay);
+    opacity: 0;
+    transition: opacity 0.15s ease;
+  }
+
+  &:has(> .dock-split__header .dock-split__collapse:hover) {
+    outline: 1px solid var(--accent-color);
+    outline-offset: -1px;
+
+    &::after {
+      opacity: 1;
+    }
+  }
+}
+
+// Resize handles -----------------------------------------------------------
+.dock-resize-handle {
+  flex: 0 0 4px;
+  background-color: transparent;
+  position: relative;
+  z-index: 2;
+  touch-action: none;
+  transition: background-color 0.2s ease;
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
+
+  &:hover,
+  &.active {
+    transition-delay: 400ms;
+    background-color: var(--accent-color);
+  }
+
+  &:focus-visible {
+    outline: none;
+    transition-delay: 0s;
+    background-color: var(--accent-color);
+  }
+
+  // A horizontal split lays panes side by side, so its separator is vertical
+  // (same orientation/cursor as the app's existing `.split` separators).
+  &--horizontal {
+    cursor: w-resize;
+
+    &::before {
+      left: -3px;
+      right: -3px;
+    }
+  }
+
+  &--vertical {
+    cursor: s-resize;
+    border-bottom: 0.0625rem solid var(--border-color);
+
+    &::before {
+      top: -3px;
+      bottom: -3px;
+    }
+  }
+}
+
+// Tab strip ----------------------------------------------------------------
+.dock-tabs {
+  min-height: 1.5rem;
+  height: 1.5rem;
+  box-sizing: border-box;
+
+  // Insertion marker shown inside the viewport while dragging a tab.
+  &__insertion {
+    position: absolute;
+    top: 2px;
+    bottom: 2px;
+    width: 2px;
+    margin-left: -1px;
+    background: var(--accent-color);
+    border-radius: 1px;
+    pointer-events: none;
+    z-index: 3;
+  }
+}
+
+// Tab group ----------------------------------------------------------------
+// Owns the tab strip, the tabs and the content leaf of one dock panel group.
+.dock-tab-group {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  // A positioned frame so the group's highlight overlay (`::after`) can cover
+  // the tab bar and the content as one unit.
+  position: relative;
+  // Panel surface: a lighter body under a darker header strip, matching the
+  // tree panels.
+  background: var(--background-color-alt);
+  // Same panel border style as the rest of the app (`[data-docked='true']`
+  // floating panels and panel headers use a 1px --border-color outline).
+  outline: 0.0625rem solid var(--border-color);
+  outline-offset: -0.0625rem;
+
+  &__content {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    display: flex;
+  }
+
+  // The base content leaf has no strip; let its content paint outside the frame.
+  &--base > &__content {
+    overflow: visible;
+  }
+
+  // --- Strip and overflow controls ---
+  // Single horizontal strip: tabs sit on one shared baseline and the active
+  // tab is marked by an accent underline, not by boxed list items.
+  // Scoped under .dock-tab-group to override global [role='tablist']/[role='tab']
+  // styles defined for the settings sidebar (resources/style/settings.scss).
+  // The strip itself never scrolls: the inner viewport owns the scroll area so
+  // the overflow buttons and the actions rail stay pinned at the right edge.
+  .dock-tabs {
+    position: relative;
+    display: flex;
+    flex-direction: row;
+    align-items: stretch;
+    flex: 0 0 1.5rem;
+    min-width: 0;
+    height: 1.5rem;
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    border: 0.0625rem solid var(--border-color);
+    border-top: 0;
+
+
+    // Header strip uses the same base surface as the tree panel headers.
+    background: var(--background-color);
+    cursor: grab;
+    user-select: none;
+  }
+
+  .dock-tabs__viewport {
+    position: relative;
+    display: flex;
+    flex-direction: row;
+    align-items: stretch;
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    // Tabs that do not fit are reachable through the overflow buttons instead.
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      width: 0;
+      height: 0;
+    }
+  }
+
+  // Trailing grab area after the last tab. Only visible once the strip is
+  // scrolled to the end, where it gives the group drag handle some empty space
+  // even when the tabs fill the whole viewport.
+  .dock-tabs__grace {
+    flex: 0 0 auto;
+    width: 0.75rem;
+    min-width: 0.75rem;
+    height: 100%;
+  }
+
+  // Narrow overflow buttons replace the horizontal scrollbar.
+  .dock-tabs__scroll {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: stretch;
+    align-self: stretch;
+  }
+
+  .dock-tabs__scroll-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 0.75rem;
+    min-width: 0.75rem;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: var(--background-color);
+    color: var(--text-color-muted);
+    cursor: pointer;
+
+    .custom-icon {
+      width: 0.55rem;
+      height: 0.55rem;
+    }
+
+    &:hover:not(:disabled) {
+      background: var(--hover-color);
+      color: var(--text-color);
+    }
+
+    &:disabled {
+      opacity: 0.35;
+      cursor: default;
+    }
+  }
+
+  // The strip background is the group drag handle.
+  .dock-tabs--dragging {
+    cursor: grabbing;
+  }
+
+  .dock-tabs--drop-target {
+    background: var(--accent-color-overlay);
+  }
+
+  // --- Tab items ---
+  .dock-tab {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    flex: 0 0 auto;
+    min-width: 0;
+    max-width: 14rem;
+    border: 0;
+    //border-bottom: 2px solid transparent;
+    background: transparent;
+    color: var(--text-color-muted);
+
+    &:hover {
+      background: var(--hover-color);
+      color: var(--text-color);
+    }
+
+    &--active {
+      //margin-bottom: -1px;
+      color: var(--text-color-strong) !important;
+      border-color: var(--accent-color);
+      // The active tab shares the panel body surface, so it reads as connected.
+      background: var(--background-color-alt);
+      color: var(--text-color);
+    }
+
+    &--drop-target {
+      outline: 1px solid var(--accent-color);
+      outline-offset: -1px;
+    }
+  }
+
+  // A single-tab leaf reads as a plain panel: the tab fills the strip and the
+  // actions stay pinned at the right edge.
+  .dock-tabs--single {
+    .dock-tab {
+      flex: 1 1 auto;
+      max-width: none;
+    }
+
+    .dock-tab__drag-handle {
+      flex: 1 1 auto;
+      max-width: none;
+    }
+
+    .dock-tab__label {
+      // A single-tab leaf reads as a panel header: match the tree panel section title.
+      font-size: 0.8125rem;
+      font-weight: bold;
+    }
+
+    .dock-tab--active {
+      background: var(--background-color);
+    }
+  }
+
+  .dock-tabs .dock-tab__button {
+    border: 0;
+    background: transparent;
+    color: inherit;
+    padding: 0 0.5rem;
+    width: auto;
+    height: 100%;
+    text-align: left;
+    justify-content: flex-start;
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+
+    &:hover {
+      background: transparent;
+    }
+
+    &[aria-selected='true'] {
+      color: inherit;
+      background: transparent;
+    }
+  }
+
+  .dock-tabs .dock-tab__drag-handle {
+    cursor: pointer;
+    min-width: 0;
+    //max-width: 12rem;
+    display: inline-flex;
+    align-items: center;
+
+    &:active {
+      cursor: grabbing;
+    }
+  }
+
+  .dock-tab__label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    line-height: normal;
+  }
+
+  .dock-tabs .dock-tab__close {
+    padding: 0 0.1rem;
+    margin-right: 0.1rem;
+    // Header controls stay invisible until their owning panel is hovered.
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.15s ease;
+  }
+
+  // Hovering anywhere in the group reveals its tab actions, and keyboard focus
+  // always reveals the focused control.
+  &:hover .dock-tabs .dock-tab__close,
+  .dock-tabs .dock-tab__close:focus-visible {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  // --- Collapse control and actions rail ---
+  // A collapsed group drops the content and the strip border, but keeps the
+  // strip so the expand control stays reachable.
+  &--collapsed > &__content {
+    display: none;
+  }
+
+  &--collapsed > .dock-tabs {
+    border-bottom: 0;
+  }
+
+  // Collapsed controls stay visible so the node can always be expanded.
+  // Hovering the group reveals its own collapse control; the control keeps its
+  // slot (hidden by opacity) so the tab strip does not shift on hover.
+  &--collapsed .dock-tabs__collapse {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  &:hover .dock-tabs__collapse,
+  .dock-tabs__actions:focus-within .dock-tabs__collapse {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  // The actions rail sits outside the scrolling viewport, so it stays visible
+  // without sticky positioning.
+  .dock-tabs__actions {
+    //border-top: 2px solid transparent;
+    display: inline-flex;
+    align-items: center;
+    align-self: stretch;
+    gap: var(--dock-action-gap);
+    margin-left: auto;
+    padding: 0 0.125rem;
+    // Leave room for the split collapse overlay(s) to the right of this rail, one
+    // header slot per overlay (same slot math as `.dock-split__collapse`).
+    padding-right: max(
+      0.125rem,
+      calc(
+        var(--dock-header-padding) +
+          var(--dock-header-split-slots, 0) * (var(--dock-action-size) + var(--dock-action-gap))
+      )
+    );
+    background: var(--background-color);
+  }
+
+  .dock-tabs__collapse {
+    align-self: stretch;
+    background: transparent;
+  }
+
+  // Highlight the node a collapse control will act on. The tint is painted above
+  // the tabs, so the group lights up as a whole and includes its tab bar.
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    pointer-events: none;
+    background: var(--accent-color-overlay);
+    opacity: 0;
+    transition: opacity 0.15s ease;
+  }
+
+  &:has(> .dock-tabs .dock-tabs__collapse:hover) {
+    outline: 1px solid var(--accent-color);
+    outline-offset: -1px;
+
+    &::after {
+      opacity: 1;
+    }
+  }
+}
+
+// Tab panels ---------------------------------------------------------------
+// Inactive tab panels stay mounted (to preserve their local state) but are
+// hidden with a class so exactly one panel occupies the group content area.
+.dock-tab-panel {
+  display: none;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  flex: 1 1 auto;
+
+  &--active {
+    display: flex;
+  }
+
+  > * {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  // Panels whose content used to own its size (tag editor, extra properties)
+  // fill the dock panel instead: the layout owns the size, so no stored inline
+  // height and no inner resize handles.
+  > .dock-panel-fill {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+
+    > .dock-panel-toolbar {
+      flex: 0 0 auto;
+    }
+
+    > .extra-property-editor {
+      flex: 1 1 auto;
+      height: auto;
+      max-height: none;
+      min-height: 0;
+      resize: none;
+      transition: none;
+    }
+
+    > #tag-editor {
+      flex: 1 1 auto;
+      height: auto;
+      max-height: none;
+      min-height: 0;
+      resize: none;
+    }
+  }
+
+  // The base content fills its dock leaf rather than reserving space for the main
+  // toolbar. `#main` keeps the gallery wrapper the app expects.
+  > #main {
+    display: flex;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  > #main > #content-view,
+  > #content-view {
+    position: relative;
+    inset: auto;
+    width: 100%;
+    height: 100%;
+  }
+}
+
+.split.dock-content-splitter > * {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+// Tree panels --------------------------------------------------------------
+// Tree panels retain their controls while the dock tab owns the title and
+// collapse.
+.dock-tree-panel,
+.dock-tree-pane {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.dock-tree-pane {
+  &__body {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+
+    &:has(> .virtualized-tree) {
+      overflow: hidden;
+    }
+  }
+}
+
+// Panel toolbars -----------------------------------------------------------
+.dock-panel-toolbar,
+.dock-root #exif-viewer .exif-viewer-toolbar {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.25rem;
+  // Never inherit the generic `[role='toolbar']` height: common editor headers
+  // are themselves a toolbar, while tree panel headers wrap one. Both must end
+  // up with the same 2rem header.
+  height: auto;
+  min-height: 2rem;
+  min-width: 0;
+  padding: 0.25rem 0.375rem;
+  //background: var(--background-color);
+  border-bottom: 0.0625rem solid var(--border-color);
+
+  [role='toolbar'] {
+    height: 1.5rem;
+    flex: 1 1 auto;
+    min-width: 0;
+    justify-content: flex-end;
+    gap: 0.25rem;
+  }
+
+  .toolbar-button,
+  .btn-minimal {
+    min-height: 1.5rem;
+    min-width: 1.5rem;
+    border: 0.0625rem solid var(--border-color);
+    border-radius: 0.25rem;
+    background: var(--background-color-alt);
+    cursor: pointer;
+  }
+
+  .toolbar-button:hover,
+  .btn-minimal:hover,
+  .toolbar-button:focus-visible,
+  .toolbar-button[aria-expanded='true'],
+  .toolbar-button[aria-pressed='true'],
+  .toolbar-button[aria-checked='true'] {
+    background: var(--hover-color-alt);
+    color: var(--text-color-strong);
+  }
+
+  .toolbar-button:focus-visible,
+  .btn-minimal:focus-visible {
+    outline: 0.0625rem solid var(--accent-color);
+    outline-offset: 0.0625rem;
+  }
+}
+
+// EXIF panel toolbar: wraps its buttons and marks the active layout mode.
+.dock-root #exif-viewer {
+  .exif-viewer-toolbar {
+    width: 100%;
+    margin: 0;
+    flex-wrap: wrap;
+
+    .toolbar-button,
+    .btn-minimal {
+      flex: 0 0 auto;
+      padding: 0 0.5rem;
+    }
+
+    &.is-default .btn-minimal,
+    &.is-exif #exif-viewer-menu {
+      background: var(--hover-color-alt);
+      color: var(--text-color-strong);
+      border-color: var(--accent-color);
+    }
+  }
+
+  #exif-viewer-menu .menu-button-text-elem {
+    padding-inline: 0;
+  }
+}
+
+// Tab close button ---------------------------------------------------------
+.dock-tab__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: stretch;
+  width: var(--dock-action-size);
+  min-width: var(--dock-action-size);
+  min-height: 0;
+  height: 100%;
+  padding: 0;
+  line-height: 1;
+  border: 0;
+  border-radius: 0.125rem;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--background-color-alt);
+  }
+
+  .custom-icon {
+    width: 0.9rem;
+    height: 0.9rem;
+  }
+}
+
+// Drag layer and ghosts ----------------------------------------------------
+.dock-drag-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: var(--layer-drag-preview, 1000);
+}
+
+.dock-drop-preview {
+  position: fixed;
+  background: var(--accent-color-overlay);
+  border: 1px solid var(--accent-color);
+  border-radius: 4px;
+}
+
+.dock-drag-preview {
+  position: fixed;
+  padding: 0.25rem 0.5rem;
+  background: var(--background-color-alt);
+  color: var(--text-color);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  box-shadow: var(--box-shadow-surface);
+  font-size: 0.8rem;
+}
+
+// Collapse controls --------------------------------------------------------
+.dock-tabs__collapse,
+.dock-split__collapse {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  align-self: stretch;
+  width: var(--dock-action-size);
+  min-width: var(--dock-action-size);
+  min-height: 0;
+  height: 100%;
+  border: 0;
+  border-radius: 0.125rem;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 0;
+  line-height: 1;
+  // Collapse controls stay transparent until the split/group that owns them
+  // is hovered; they keep their layout slot so nothing shifts.
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease, background-color 0.15s ease;
+
+  &:hover {
+    background: var(--hover-color) !important;
+  }
+}
+
+// Narrow control row: a smaller glyph keeps the hit area from looking cramped.
+.dock-collapse__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.15s ease;
+
+  .custom-icon {
+    width: 0.9rem;
+  }
+}
+
+// Split collapse controls and collapsed panes ------------------------------
+// An invisible overlay owns the split's top-right corner. Only the control
+// accepts pointer events, so the panel handle underneath keeps working. The
+// overlay uses the same 1.5rem action row as panel headers and tab strips, so
+// every collapse control in a shared toolbar stays on one baseline; only its
+// width is narrowed (see `--dock-action-size`).
+.dock-split {
+  &__header {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    pointer-events: none;
+    align-items: flex-start;
+    justify-content: flex-end;
+  }
+
+  &__collapse {
+    position: absolute;
+    top: 0;
+    // The common collapse rule stretches to the parent's full height; the split
+    // overlay covers the whole split, so pin it to one header row explicitly.
+    height: 1.5rem;
+    // Slot 0 sits at the header padding; each further slot adds one action cell.
+    // The widget publishes the slot count plus one (1 = no extra slots), so the
+    // first slot resolves to the padding alone.
+    right: calc(
+      var(--dock-header-padding) +
+        (var(--dock-header-split-slots, 1) - 1) *
+          (var(--dock-action-size) + var(--dock-action-gap))
+    );
+
+    // Hovering any part of a split, including its nested splits and panels,
+    // reveals the split's own control; ancestor splits are hovered too, so a
+    // whole split family shows its controls at once.
+    .dock-split:hover > .dock-split__header > &,
+    .dock-split > .dock-split__header > &:focus-visible,
+    .dock-collapsed-node > .dock-split__header > & {
+      opacity: 1;
+      pointer-events: auto;
+    }
+  }
+
+  // Vertical rail (collapsed inside a horizontal split): keep only the control.
+  // The rail widens by the split-overlay slots sharing its corner, and its
+  // actions rail keeps the same slot padding as an expanded leaf, so the
+  // overlays and the expand control stay in one aligned row in the same order as
+  // when the leaf is expanded: [expand][split overlays]. One header slot per
+  // overlay keeps the overlays at the corner positions they have on an expanded
+  // leaf.
+  &--horizontal > &__pane--collapsed {
+    width: calc(
+      var(--dock-collapsed-rail-size) +
+        var(--dock-header-split-slots, 0) * (var(--dock-action-size) + var(--dock-action-gap))
+    );
+
+    .dock-tab-group {
+      .dock-tabs {
+        flex: 1 1 auto;
+        flex-direction: column;
+        height: 100%;
+        min-height: 0;
+        overflow: hidden;
+        border-right: 1px solid var(--border-color);
+      }
+
+      // The rail shows only the collapse control, so the tab viewport drops out.
+      .dock-tabs__viewport {
+        display: none;
+      }
+
+      .dock-tab {
+        display: none;
+      }
+    }
+
+    .dock-tabs__actions {
+      position: static;
+      margin-left: 0;
+      // Drop the left padding so the expand control starts flush with the rail's
+      // edge; the base rule's slot padding on the right reserves the overlay
+      // area. The 1.5rem row height keeps the control aligned with the overlay
+      // buttons (which are pinned to a 1.5rem header row).
+      padding-left: 0;
+      min-height: 1.5rem;
+      background: transparent;
+    }
+  }
+
+  // Horizontal bar (collapsed inside a vertical split): keep title + control.
+  // The bar keeps the actions rail's split-slot padding, so its expand control
+  // stays immediately left of the split overlays sharing its corner — same
+  // order and spacing as an expanded leaf ([expand][split overlays]).
+  &--vertical > &__pane--collapsed {
+    .dock-tab__close {
+      display: none;
+    }
+  }
+}
+
+// Collapsed node wrapper ---------------------------------------------------
+// A collapsed split renders only its first leaf. The wrapper keeps the split's
+// own expand control reachable without adding layout space.
+.dock-collapsed-node {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+
+  // A collapsed node only shows its first leaf. Keep the split's expand control
+  // at the visible end of the rail/bar.
+  &[data-dock-collapse-axis='horizontal'] > .dock-split__header > .dock-split__collapse {
+    top: 0;
+    right: auto;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+
+  &[data-dock-collapse-axis='vertical'] > .dock-split__header > .dock-split__collapse {
+    top: 0;
+    right: 0.125rem;
+    background-color: var(--background-color-alt);
+  }
+
+  // Highlight the node its collapse control will act on.
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    pointer-events: none;
+    background: var(--accent-color-overlay);
+    opacity: 0;
+    transition: opacity 0.15s ease;
+  }
+
+  &:has(> .dock-split__header .dock-split__collapse:hover) {
+    outline: 1px solid var(--accent-color);
+    outline-offset: -1px;
+
+    &::after {
+      opacity: 1;
+    }
+  }
+}
+
+// Floating panel windows -----------------------------------------------------
+// A float is a borderless child window owned by the main renderer.
+// The panel chrome reuses the dock tab-group classes so a float is visually
+// identical to a docked panel; only the document shell and the window-level
+// header/actions need their own rules. The header drag moves and re-docks the
+// window; the grips resize it.
+.dock-float-doc {
+  margin: 0;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--background-color);
+}
+
+// The portal root must fill the child window so the float surface (and a
+// collapsed bar) covers the whole viewport instead of leaving an empty strip
+// at the bottom when the OS enforces a larger minimum window height.
+#dock-float-root {
+  width: 100%;
+  height: 100%;
+}
+
+// Dialog windows --------------------------------------------------------------
+// A dialog is a borderless modal child owned by the window that opened it. Its
+// OS window is sized to the measured native dialog, so viewport units inside
+// this document would feed the window size back into its own layout: dialog
+// rules that size from the viewport read the owner-derived `--dialog-max-*`
+// limits instead (set by the dialog host in `MainWindowDialogs`).
+.dock-dialog-doc {
+  margin: 0;
+  overflow: hidden;
+  background: var(--background-color);
+}
+
+#dock-dialog-root,
+.dock-dialog-host {
+  height: 100%;
+}
+
+.dock-dialog-doc dialog {
+  // The window is the dialog: pin it to the top-left of the viewport so the
+  // measured box maps one-to-one onto the window bounds, and never let it grow
+  // past the owner-derived limits.
+  margin: 0;
+  inset: 0 auto auto 0;
+  max-width: var(--dialog-max-width, 90vw);
+  max-height: var(--dialog-max-height, 90vh);
+  // The OS window provides the shadow; a CSS one would be clipped by it.
+  box-shadow: none;
+  // Popovers are clamped to this document's body (see `usePopover`), so they
+  // stay inside the window; keep them unclipped by the dialog box itself.
+  overflow: visible;
+
+  &[open] {
+    // An entry animation would offset the box that is being measured.
+    animation: none;
+  }
+}
+
+.dock-float-window {
+  // `.dock-tab-group` owns the panel surface and its positioned frame; the float
+  // only overrides what a top-level window needs.
+  z-index: var(--layer-float-content, 1100);
+
+  // Another dragged float is over this header: the merge target hint. Paint it
+  // as an overlay so the border wraps the whole window above the header strip
+  // and resize grips instead of being hidden behind their backgrounds.
+  &--drop-target::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+    border: 2px solid var(--accent-color);
+    pointer-events: none;
+  }
+}
+
+// Eight custom resize grips: the OS window is not resizable. The negative
+// offsets keep the hit area over the window edge, matching native frames.
+.dock-float-window__resize {
+  position: absolute;
+  z-index: 2;
+  touch-action: none;
+
+  &--n,
+  &--s {
+    right: 8px;
+    left: 8px;
+    height: 6px;
+    cursor: ns-resize;
+  }
+
+  &--n {
+    top: -3px;
+  }
+
+  &--s {
+    bottom: -3px;
+  }
+
+  &--e,
+  &--w {
+    top: 8px;
+    bottom: 8px;
+    width: 6px;
+    cursor: ew-resize;
+  }
+
+  &--e {
+    right: -3px;
+  }
+
+  &--w {
+    left: -3px;
+  }
+
+  &--ne,
+  &--nw,
+  &--se,
+  &--sw {
+    width: 12px;
+    height: 12px;
+  }
+
+  &--ne {
+    top: -3px;
+    right: -3px;
+    cursor: nesw-resize;
+  }
+
+  &--nw {
+    top: -3px;
+    left: -3px;
+    cursor: nwse-resize;
+  }
+
+  &--se {
+    right: -3px;
+    bottom: -3px;
+    cursor: nwse-resize;
+  }
+
+  &--sw {
+    bottom: -3px;
+    left: -3px;
+    cursor: nesw-resize;
+  }
+}
+
+.dock-float-window__header {
+  // The close/collapse controls sit in their own rail, mirroring the docked
+  // actions.
+  .dock-float-window__actions {
+    display: inline-flex;
+    align-items: stretch;
+    flex: 0 0 auto;
+    padding: 0 0.25rem;
+    background: var(--background-color);
+
+    .dock-tab__close,
+    .dock-float-window__collapse {
+      width: 1.25rem;
+      min-width: 1.25rem;
+    }
+
+    .dock-float-window__collapse {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      align-self: stretch;
+      height: 100%;
+      padding: 0;
+      border: 0;
+      border-radius: 0.125rem;
+      background: transparent;
+      color: inherit;
+      cursor: pointer;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.15s ease;
+
+      &:hover {
+        background: var(--background-color-alt);
+      }
+    }
+  }
+}
+
+// Reveal the collapse control on hover/focus; a collapsed float keeps it
+// visible so the expand affordance is always reachable.
+.dock-float-window:hover .dock-float-window__collapse,
+.dock-float-window__collapse:focus-visible,
+.dock-float-window--collapsed .dock-float-window__collapse {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.dock-float-window--collapsed {
+  // The window becomes its 1.5rem header bar; the body and resize edges are
+  // hidden. The native window region is clipped to the same height in the
+  // main process, since Windows enforces a taller minimum window on frameless
+  // windows.
+  background: var(--background-color);
+
+  .dock-float-window__body,
+  .dock-float-window__resize {
+    display: none;
+  }
+}
+
+.dock-float-window__body {
+  // Same content surface as a docked leaf; panels keep every tab mounted.
+  background: var(--background-color-alt);
+}
+
+// A window opened mid-drag, before its layout record exists. It shows only the
+// tab labels; the real panels stay mounted in their dock/float home until the
+// drop commits and the window is adopted.
+.dock-float-window--provisional {
+  height: 100%;
+  overflow: hidden;
+
+  .dock-float-window__header {
+    cursor: grabbing;
+  }
+}

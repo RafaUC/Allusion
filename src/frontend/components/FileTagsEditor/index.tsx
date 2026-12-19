@@ -26,7 +26,6 @@ import { useAction, useAutorun, useComputed } from '../../hooks/mobx';
 import { Menu, useContextMenu } from 'widgets/menus';
 import { EditorTagSummaryItems } from '../../containers/ContentView/menu-items';
 import { useGalleryInputKeydownHandler } from 'src/frontend/hooks/useHandleInputKeydown';
-import useFocusEnforcer from '../../hooks/useFocusEnforcer';
 import { BULK_APPLY_OPTION, CREATE_OPTION } from './specialOptions';
 import useNormaltaggingMode from './useNormaltaggingMode';
 import useBulkTaggingMode, { BulkTag, isBulkText } from './useBulkTaggingMode';
@@ -34,7 +33,6 @@ import { useScopeInteraction } from 'src/frontend/hooks/useScopeInteraction';
 import FocusManager from 'src/frontend/FocusManager';
 import { PortalButtonWrapper } from '../FileExtraPropertiesEditor';
 import TagSelectorSettingsButton from '../TagSelectorSettingsButton';
-import { FILE_EDITOR_HEADER_ID } from 'src/frontend/containers/Outliner/FileEditorsPanel';
 
 const POPUP_ID = 'tag-editor-popup';
 const PANEL_SIZE_ID = 'tag-editor-height';
@@ -42,7 +40,14 @@ const PANEL_SUMMARY_SIZE_ID = 'tag-editor-summary-height';
 const REM_VALUE = parseFloat(getComputedStyle(document.documentElement).fontSize);
 const MIN_SUMMARY_THRESHOLD = REM_VALUE * 2.1;
 
-export const FileTagsEditor = observer(() => {
+interface FileTagsEditorProps {
+  headerContainerId: string;
+  /** Hosted in a dock panel: the layout owns the size, so no stored height or resize. */
+  fillPanel?: boolean;
+}
+
+export const FileTagsEditor = observer((props: FileTagsEditorProps) => {
+  const { headerContainerId, fillPanel = false } = props;
   const { uiStore } = useStore();
   const clearInputOnSelect = uiStore.isClearTagSelectorsOnSelectEnabled;
   const [inputText, setInputText] = useState('');
@@ -89,7 +94,18 @@ export const FileTagsEditor = observer(() => {
   // Autofocus
   useAutorun(() => {
     if (uiStore.focusTagEditor) {
-      requestAnimationFrame(() => requestAnimationFrame(() => inputRef.current?.focus()));
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          const input = inputRef.current;
+          if (!input) {
+            return;
+          }
+          // When the editor lives in a float, focusing its input alone does
+          // not necessarily raise that child window over another window.
+          input.ownerDocument.defaultView?.focus();
+          input.focus();
+        }),
+      );
       uiStore.setFocusTagEditor(false);
     }
   });
@@ -131,7 +147,9 @@ export const FileTagsEditor = observer(() => {
   // Remember the height when panels are resized
   const panelRef = useRef<HTMLDivElement>(null);
   const summaryRef = useRef<HTMLDivElement>(null);
-  const [storedHeight] = useState(localStorage.getItem(PANEL_SIZE_ID));
+  const [storedHeight] = useState(fillPanel ? null : localStorage.getItem(PANEL_SIZE_ID));
+  // The applied-tags summary keeps its own resizable height in every host; the
+  // layout only owns the panel height.
   const [storedSummaryHeight] = useState(localStorage.getItem(PANEL_SUMMARY_SIZE_ID));
   const [showSummary, setShowSummary] = useState(
     storedSummaryHeight ? parseFloat(storedSummaryHeight) > MIN_SUMMARY_THRESHOLD : true,
@@ -157,25 +175,40 @@ export const FileTagsEditor = observer(() => {
       }
     };
     let rafID = 0;
-    const observer = new MutationObserver((mutations) => {
-      mutations.forEach((mutation) => {
-        if (
-          mutation.type == 'attributes' &&
-          mutation.attributeName === 'style' &&
-          panelRef.current &&
-          inputRef.current
-        ) {
-          storeHeight(panelRef.current.style.height);
-          if (rafID) {
-            cancelAnimationFrame(rafID);
+    // Only the standalone panel remembers its own height; when hosted in a
+    // dock panel the layout owns that size.
+    let observer: MutationObserver | null = null;
+    let resizeObserver: ResizeObserver | null = null;
+    if (!fillPanel) {
+      observer = new MutationObserver((mutations) => {
+        mutations.forEach((mutation) => {
+          if (
+            mutation.type == 'attributes' &&
+            mutation.attributeName === 'style' &&
+            panelRef.current &&
+            inputRef.current
+          ) {
+            storeHeight(panelRef.current.style.height);
+            if (rafID) {
+              cancelAnimationFrame(rafID);
+            }
+            rafID = requestAnimationFrame(() => {
+              updateMaxSummaryHeight();
+            });
           }
-          rafID = requestAnimationFrame(() => {
-            updateMaxSummaryHeight();
-          });
-        }
+        });
       });
-    });
-    observer.observe(panelRef.current, { attributes: true });
+      observer.observe(panelRef.current, { attributes: true });
+    } else if (typeof ResizeObserver !== 'undefined') {
+      // In a dock panel the height changes with the split/window, not via an
+      // inline style mutation, so keep the summary cap in sync with the panel.
+      // Floats live in a child document; use its observer so notifications are
+      // delivered for elements of that document.
+      const view = panelRef.current.ownerDocument.defaultView;
+      const ResizeObserverImpl = view?.ResizeObserver ?? ResizeObserver;
+      resizeObserver = new ResizeObserverImpl(() => updateMaxSummaryHeight());
+      resizeObserver.observe(panelRef.current);
+    }
     const summaryObserver = new MutationObserver((mutations) => {
       mutations.forEach((mutation) => {
         if (
@@ -198,13 +231,14 @@ export const FileTagsEditor = observer(() => {
     updateMaxSummaryHeight();
 
     return () => {
-      observer.disconnect();
+      observer?.disconnect();
+      resizeObserver?.disconnect();
       summaryObserver.disconnect();
       if (rafID) {
         cancelAnimationFrame(rafID);
       }
     };
-  }, []);
+  }, [fillPanel]);
 
   const resetTextBox = useCallback(
     (force?: boolean) => {
@@ -224,25 +258,18 @@ export const FileTagsEditor = observer(() => {
     inputRef.current?.focus();
   });
 
-  useFocusEnforcer({
-    ref: panelRef,
-    isActive: !uiStore.areFileEditorsDocked,
-    onFocusLost: resetTextBox,
-  });
-
   const handleTagContextMenu = TagSummaryMenu();
 
   return (
     <>
-      <PortalButtonWrapper containerId={FILE_EDITOR_HEADER_ID}>
+      <PortalButtonWrapper containerId={headerContainerId}>
         <TagSelectorSettingsButton />
       </PortalButtonWrapper>
       <div
         ref={panelRef}
         id="tag-editor"
-        style={{ height: storedHeight ?? undefined }}
+        style={fillPanel ? undefined : { height: storedHeight ?? undefined }}
         role="combobox"
-        data-docked={uiStore.areFileEditorsDocked}
         aria-haspopup="grid"
         aria-expanded="true"
         aria-owns={POPUP_ID}
@@ -403,13 +430,15 @@ interface IncrementalTagItemsProps {
   removeTag?: (tag: ClientTag) => void;
   onContextMenu?: (e: React.MouseEvent<HTMLElement>, tag: ClientTag) => void;
   chunkSize?: number;
+  /** Show only the tag path tooltip, matching the tag labels in the tags tree. */
+  simpleTooltip?: boolean;
 }
 
 export const IncrementalTagItems = observer((props: IncrementalTagItemsProps) => {
   const { uiStore, fileStore } = useStore();
   const isMultiSelection = uiStore.fileSelection.size > 1;
   const isAllFilesSelected = uiStore.isAllFilesSelected;
-  const { tags, counter, removeTag, onContextMenu, chunkSize = 5 } = props;
+  const { tags, counter, removeTag, onContextMenu, chunkSize = 5, simpleTooltip } = props;
 
   const [visibleTags, setVisibleTags] = useState<ClientTag[]>([]);
 
@@ -454,15 +483,15 @@ export const IncrementalTagItems = observer((props: IncrementalTagItemsProps) =>
           }`}
           color={tag.viewColor}
           isHeader={tag.isHeader}
-          tooltip={tag.markdownPathWithDescription}
-          tooltipType="markdown"
+          tooltip={simpleTooltip ? tag.markdownPath : tag.markdownPathWithDescription}
+          tooltipType={simpleTooltip ? 'markdown-minimal' : 'markdown'}
           onRemove={
             counter && removeTag && counter.get().get(tag)?.[1] ? () => removeTag(tag) : undefined
           }
           onContextMenu={onContextMenu ? (e) => onContextMenu(e, tag) : undefined}
         />
       )),
-    [counter, isAllfilesText, isMultiText, onContextMenu, removeTag],
+    [counter, isAllfilesText, isMultiText, onContextMenu, removeTag, simpleTooltip],
   );
 
   return (

@@ -15,6 +15,8 @@ export type MultiSplitPaneProps = React.HTMLAttributes<HTMLDivElement> & {
   setHeight?: (height: number) => void;
   headerProps?: React.HTMLAttributes<HTMLDivElement>;
   headerToolbar?: ReactNode;
+  /** Let a dock leaf own collapse and resize while retaining the pane's controls. */
+  dockMode?: boolean;
   className?: string;
 };
 
@@ -81,9 +83,23 @@ const MultiSplitPane: React.FC<MultiSplitPaneProps> = ({
   className,
   headerToolbar,
   headerProps,
+  dockMode,
   ...props
 }) => {
   const ref = useRef<HTMLDivElement>(null);
+  if (dockMode) {
+    return (
+      <div className={`section dock-tree-pane ${className || ''}`} {...props} ref={ref}>
+        <header
+          {...headerProps}
+          className={`dock-tree-pane__toolbar ${headerProps?.className || ''} dock-panel-toolbar`}
+        >
+          {headerToolbar}
+        </header>
+        <div className="dock-tree-pane__body">{children}</div>
+      </div>
+    );
+  }
   return (
     <div className={`section ${className || ''}`} {...props} ref={ref}>
       <header {...(headerProps || {})}>

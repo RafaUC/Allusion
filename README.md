@@ -58,6 +58,8 @@ Then run the following commands to get started:
 - **Anything else** (stores, entities, classes, `*.worker.ts`, `src/backend/*`): Vite cannot hot-swap these, so a save recreates the renderer window in a fresh process. UI state resets, but the Vite dev server keeps running. In development `Ctrl+R` (**View → Reload**) does the same recreate; `F5` (**View → Refresh**) is the normal in-place reload.
 - **Main/preload** (`src/main.ts`, preload): rebuild and restart Electron automatically.
 
+Run `pnpm typecheck` in a separate terminal alongside `pnpm dev` to continuously check TypeScript errors without emitting files. The watcher preserves previous output as files change.
+
 ### Application Logs
 
 During development the terminal is reserved for build output, so application logs from the main, renderer and worker processes are written to the development profile log file instead. Follow them in a second terminal with:
@@ -66,7 +68,7 @@ During development the terminal is reserved for build output, so application log
 pnpm logs
 ```
 
-The script resolves the log path for Windows, macOS and Linux, prints the latest lines and keeps following the file as it grows, including log rotation. Pass a different file with `pnpm logs -- <path>`, or open the folder from **Settings → Logging → logs directory**.
+The script resolves the log path for Windows, macOS and Linux, prints the latest lines and keeps following the file as it grows, including log rotation. Pass a different file with `pnpm logs -- <path>`, or open the folder from **Settings → Advanced → Logging → logs directory**.
 
 If you want the application logs echoed to the dev terminal again, set `ALLUSION_TERMINAL_LOGS=1` when starting the app (`$env:ALLUSION_TERMINAL_LOGS = '1'; pnpm dev` in PowerShell).
 
@@ -78,6 +80,7 @@ An installable executable can be built using `pnpm package` for your platform in
 
 - `pnpm install` — install or update all dependencies.
 - `pnpm dev` — start the electron-vite dev server and launch the application.
+- `pnpm typecheck` — watch for TypeScript errors without emitting files.
 - `pnpm logs` — show and follow the application logs in the terminal.
 - `pnpm test` — run the Jest test suite.
 - `pnpm lint` — run ESLint with `--fix` over `src/**` and `widgets/**`.

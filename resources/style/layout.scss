@@ -14,12 +14,17 @@ body {
   --toolbar-height: 2.5625rem;
 }
 
+// Tree indentation tokens are document-level so floating panel windows (which
+// render under #dock-float-root instead of #app) resolve them as well.
+:root {
+  --treeitem-identation: 0.8rem;
+  --treeitem-offset: 0.75rem;
+}
+
 // Global specific styles for the main window
 #app {
   --mac-system-buttons-width: 5rem;
   --window-titlebar-height: 24px;
-  --treeitem-identation: 0.8rem;
-  --treeitem-offset: 0.75rem;
 }
 
 // Preview window layout definition
@@ -28,13 +33,44 @@ body {
 //   --window-titlebar-height: 0;
 // }
 
-#window-splitter {
+.app-workspace {
   position: absolute;
   top: var(--window-titlebar-height);
   bottom: 0;
   left: 0;
   right: 0;
+}
+
+#window-splitter {
+  position: absolute;
+  top: var(--toolbar-height);
+  bottom: 0;
+  left: 0;
+  right: 0;
   contain: strict;
+}
+
+// Main-window dock workspace. The fixed toolbar sits above it. No containment
+// is used here: layout/paint containment would both clip fixed drag previews,
+// popovers and floating panels and turn this element into their containing
+// block, offsetting viewport coordinates.
+#dock-workspace {
+  position: absolute;
+  top: var(--toolbar-height);
+  bottom: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+#dock-workspace > .dock-root {
+  flex: 1 1 auto;
+  height: auto;
+  min-width: 0;
+  min-height: 0;
 }
 
 #main {
@@ -54,16 +90,6 @@ body {
   border-bottom: 0.0625rem solid var(--border-color);
 }
 
-#outliner {
-  position: relative;
-  border-right: 0.0625rem solid var(--border-color);
-  background: var(--background-color-alt);
-
-  &[aria-expanded='false'] {
-    overflow: hidden;
-  }
-}
-
 #content-view {
   position: absolute;
   top: var(--toolbar-height);
@@ -71,6 +97,11 @@ body {
   right: 0;
   bottom: 0;
   background: var(--background-color);
+}
+
+// The main toolbar sits above the splitter; the preview keeps its own toolbar offset.
+#main > #content-view {
+  top: 0;
 }
 
 // Main window layout definition
@@ -83,4 +114,35 @@ body {
   position: absolute;
   right: 1rem;
   bottom: 0rem;
+  z-index: var(--layer-toast, 4000);
+  pointer-events: none;
+
+  > * {
+    pointer-events: auto;
+  }
+}
+
+// Per-window overlay roots ---------------------------------------------------
+// `Overlay` renders one fixed, click-through layer per token in the owning
+// document; only its floating content receives pointer events.
+.overlay-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+.overlay-layer > * {
+  pointer-events: auto;
+}
+
+.overlay-layer--toast > #toast-container {
+  pointer-events: none;
+}
+
+// The theme class on an overlay root only supplies CSS variables; `.dark` /
+// `.light` also paint an opaque page background, which must not cover the
+// owning window behind the click-through layer roots.
+.overlay-layer.dark,
+.overlay-layer.light {
+  background: transparent;
 }

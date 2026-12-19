@@ -308,7 +308,7 @@ const QuickSearchList = observer(() => {
               index={index}
               key="advanced-search"
               value="Advanced search"
-              onClick={uiStore.toggleAdvancedSearch}
+              onClick={() => uiStore.toggleAdvancedSearch()}
               icon={IconSet.SEARCH_EXTENDED}
             />
           ),
@@ -337,7 +337,7 @@ const QuickSearchList = observer(() => {
       selection={selection.get()}
       onSelect={handleSelect}
       onDeselect={handleDeselect}
-      onTagClick={uiStore.toggleAdvancedSearch}
+      onTagClick={() => uiStore.toggleAdvancedSearch()}
       onClear={uiStore.clearSearchCriteriaTree}
       ignoreOnBlur={ingnoreOnBlur}
       renderCreateOption={renderCreateOption}
@@ -441,7 +441,7 @@ const QuickExtraPropertySearchOption = (props: QuickEPOption) => {
                 onBlur={handleBlur}
                 data-popover
                 data-open={showExtraSelector}
-                style={{ ...popoverStyle, zIndex: 1000 }}
+                style={popoverStyle}
               >
                 <ExtraPropertySelector onSelect={handleExtraPropertySelect} />
               </div>
@@ -478,7 +478,7 @@ const SearchDefaultTypeButton = observer(
         <MenuItem
           text="Advanced search"
           key="advanced"
-          onClick={uiStore.toggleAdvancedSearch}
+          onClick={() => uiStore.toggleAdvancedSearch()}
           icon={IconSet.SEARCH_EXTENDED}
         />
       </MenuButton>
@@ -510,7 +510,7 @@ const CriteriaList = observer(() => {
   const rootStore = useStore();
   const { fileStore, uiStore } = rootStore;
   return (
-    <div className="input" onClick={uiStore.toggleAdvancedSearch}>
+    <div className="input" onClick={() => uiStore.toggleAdvancedSearch()}>
       <div className="multiautocomplete-input">
         <div className="input-wrapper">
           {uiStore.searchRootGroup.getLabels(CustomKeyDict, rootStore).map((label) => (

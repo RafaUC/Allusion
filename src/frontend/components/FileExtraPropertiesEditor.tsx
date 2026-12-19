@@ -11,11 +11,6 @@ import { ExtraPropertySelector } from './ExtraPropertySelector';
 import { ClientFile } from '../entities/File';
 import { IComputedValue, runInAction } from 'mobx';
 import { IconSet } from 'widgets/icons';
-import {
-  ExtraPropertyOverwrite,
-  ExtraPropertyRemoval,
-  ExtraPropertyUnAssign,
-} from './RemovalAlert';
 import { debounce } from 'common/timeout';
 import { IAction } from '../containers/types';
 import { ID } from 'src/api/id';
@@ -25,6 +20,7 @@ import { createPortal } from 'react-dom';
 import { Placement } from '@floating-ui/core';
 import useMountState from '../hooks/useMountState';
 import { MarkdownTextArea } from './MarkdownTextArea';
+import { usePanelDocument } from '../contexts/PanelDocumentContext';
 
 const PANEL_HEIGHT_ID = 'extra-properties-editor-height';
 
@@ -37,21 +33,18 @@ interface FileExtraPropertiesEditorProps {
   file?: ClientFile;
   addButtonContainerID?: string;
   menuPlacement?: Placement;
+  /** Hosted in a dock panel: the layout owns the size, so no stored height or resize. */
+  fillPanel?: boolean;
 }
 
 export const FileExtraPropertiesEditor = observer(
-  ({ id, addButtonContainerID, menuPlacement }: FileExtraPropertiesEditorProps) => {
+  ({
+    id,
+    addButtonContainerID,
+    menuPlacement,
+    fillPanel = false,
+  }: FileExtraPropertiesEditorProps) => {
     const { uiStore, fileStore, extraPropertyStore } = useStore();
-    const [deletableExtraProperty, setDeletableExtraProperty] = useState<ClientExtraProperty>();
-    const [removableExtraProperty, setRemovableExtraProperty] = useState<{
-      files: ClientFile[];
-      extraProperty: ClientExtraProperty;
-    }>();
-    const [assignableExtPropertyValue, setAssignableExtPropertyValue] = useState<{
-      files: ClientFile[];
-      extraProperty: ClientExtraProperty;
-      value: ExtraPropertyValue;
-    }>();
     const [editorState, dispatch] = useReducer(reducer, {
       editableNode: undefined,
     });
@@ -83,15 +76,15 @@ export const FileExtraPropertiesEditor = observer(
     );
     const onUpdate = useCallback(
       (extraProperty: ClientExtraProperty, value: ExtraPropertyValue) => {
-        setAssignableExtPropertyValue({ files: files, extraProperty: extraProperty, value: value });
+        uiStore.openExtraPropertyOverwrite(files, extraProperty, value);
       },
-      [files],
+      [files, uiStore],
     );
     const onRemove = useCallback(
       (extraProperty: ClientExtraProperty) => {
-        setRemovableExtraProperty({ files: files, extraProperty: extraProperty });
+        uiStore.openExtraPropertyUnassign(files, extraProperty);
       },
-      [files],
+      [files, uiStore],
     );
     const onRename = useCallback(
       (extraProperty: ClientExtraProperty) =>
@@ -130,7 +123,8 @@ export const FileExtraPropertiesEditor = observer(
     const extraPropertySelectorButtonMenuID = useId();
     const handleContextMenu = ExtraPropertyContextMenu({
       parentPopoverId: extraPropertySelectorButtonMenuID,
-      onDeleteExtraProperty: setDeletableExtraProperty,
+      onDeleteExtraProperty: (extraProperty: ClientExtraProperty) =>
+        uiStore.openExtraPropertyRemoval(extraProperty),
       onRemoveExtraProperty: onRemove,
       onRenameExtraProperty: onRename,
     });
@@ -150,9 +144,11 @@ export const FileExtraPropertiesEditor = observer(
 
     //resize
     const panelRef = useRef<HTMLDivElement>(null);
-    const [storedHeight] = useState(localStorage.getItem(`${PANEL_HEIGHT_ID}-${id}`));
+    const [storedHeight] = useState(
+      fillPanel ? null : localStorage.getItem(`${PANEL_HEIGHT_ID}-${id}`),
+    );
     useEffect(() => {
-      if (!panelRef.current) {
+      if (fillPanel || !panelRef.current) {
         return;
       }
       const storeHeight = debounce((val: string) =>
@@ -183,27 +179,9 @@ export const FileExtraPropertiesEditor = observer(
       <div
         id={id}
         ref={panelRef}
-        style={{ height: storedHeight ?? undefined }}
+        style={fillPanel ? undefined : { height: storedHeight ?? undefined }}
         className="extra-property-editor"
       >
-        {deletableExtraProperty && (
-          <ExtraPropertyRemoval
-            object={deletableExtraProperty}
-            onClose={() => setDeletableExtraProperty(undefined)}
-          />
-        )}
-        {removableExtraProperty && (
-          <ExtraPropertyUnAssign
-            object={removableExtraProperty}
-            onClose={() => setRemovableExtraProperty(undefined)}
-          />
-        )}
-        {assignableExtPropertyValue && (
-          <ExtraPropertyOverwrite
-            object={assignableExtPropertyValue}
-            onClose={() => setAssignableExtPropertyValue(undefined)}
-          />
-        )}
         <PortalButtonWrapper containerId={addButtonContainerID} onPortalCreation={focusButton}>
           <div tabIndex={-1} ref={buttonParentRef}>
             <MenuButton
@@ -258,27 +236,33 @@ export const PortalButtonWrapper = ({
   onPortalCreation,
 }: PortalButtonWrapperProps) => {
   const [container, setContainer] = useState<HTMLElement | null | undefined>(undefined);
+  // Floats portal their panels into a child window document; the toolbar slot
+  // lives there, not in the main document.
+  const ownerDocument = usePanelDocument();
 
   useEffect(() => {
     if (!containerId) {
       return;
     }
-    const element = document.getElementById(containerId);
+    setContainer(undefined);
+    const find = () => ownerDocument.getElementById(containerId);
+    const element = find();
     if (element) {
       setContainer(element);
       return;
     }
     // Fallback: observe DOM if container doesn't exist yet
-    const observer = new MutationObserver(() => {
-      const found = document.getElementById(containerId);
+    const Observer = ownerDocument.defaultView?.MutationObserver ?? MutationObserver;
+    const observer = new Observer(() => {
+      const found = find();
       if (found) {
         setContainer(found);
         observer.disconnect();
       }
     });
-    observer.observe(document.body, { childList: true, subtree: true });
+    observer.observe(ownerDocument.body, { childList: true, subtree: true });
     return () => observer.disconnect();
-  }, [containerId]);
+  }, [containerId, ownerDocument]);
 
   useEffect(() => {
     if (container && onPortalCreation) {
@@ -308,19 +292,21 @@ const ExtraPropertyContextMenu = ({
   onRemoveExtraProperty,
   onRenameExtraProperty,
 }: IExtraPropertyContextMenu) => {
+  // The popover and the context menu live in the panel's own document in floats.
+  const ownerDocument = usePanelDocument();
   const getFocusableElement = useCallback(() => {
-    return document
-      .getElementById(parentPopoverId)
-      ?.querySelector('input, textarea, button, a, select, [tabindex]') as HTMLElement | null;
-  }, [parentPopoverId]);
+    return (
+      ownerDocument
+        .getElementById(parentPopoverId)
+        ?.querySelector<HTMLElement>('input, textarea, button, a, select, [tabindex]') ?? null
+    );
+  }, [ownerDocument, parentPopoverId]);
   const handleMenuBlur = useCallback(
     (e: React.FocusEvent) => {
       if (!e.relatedTarget?.closest('[data-popover="true"]')) {
         const element = getFocusableElement();
-        if (element && element instanceof HTMLElement) {
-          element.focus();
-          element.blur();
-        }
+        element?.focus();
+        element?.blur();
       }
     },
     [getFocusableElement],
@@ -330,10 +316,8 @@ const ExtraPropertyContextMenu = ({
       if (e.key === 'Escape') {
         const element = getFocusableElement();
         e.stopPropagation();
-        if (element && element instanceof HTMLElement) {
-          element.focus();
-          element.blur();
-        }
+        element?.focus();
+        element?.blur();
       }
     },
     [getFocusableElement],
@@ -341,19 +325,13 @@ const ExtraPropertyContextMenu = ({
   const handleOnRemove = useCallback(
     (extraProperty: ClientExtraProperty) => {
       onRemoveExtraProperty(extraProperty);
-      const element = getFocusableElement();
-      if (element && element instanceof HTMLElement) {
-        element.focus();
-      }
+      getFocusableElement()?.focus();
     },
     [getFocusableElement, onRemoveExtraProperty],
   );
   const handleOnRename = useCallback(
     (extraProperty: ClientExtraProperty) => {
-      const element = getFocusableElement();
-      if (element && element instanceof HTMLElement) {
-        element.focus();
-      }
+      getFocusableElement()?.focus();
       onRenameExtraProperty(extraProperty);
     },
     [getFocusableElement, onRenameExtraProperty],
@@ -361,10 +339,7 @@ const ExtraPropertyContextMenu = ({
   const handleOnDelete = useCallback(
     (extraProperty: ClientExtraProperty) => {
       onDeleteExtraProperty(extraProperty);
-      const element = getFocusableElement();
-      if (element && element instanceof HTMLElement) {
-        element.focus();
-      }
+      getFocusableElement()?.focus();
     },
     [getFocusableElement, onDeleteExtraProperty],
   );

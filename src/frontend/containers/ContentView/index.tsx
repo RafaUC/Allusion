@@ -12,13 +12,16 @@ import { JumpMenuItems } from './menu-items';
 
 import { LayoutMenuItems, SortMenuItems } from '../AppToolbar/Menus';
 import { useTagDnD } from 'src/frontend/contexts/TagDnDContext';
-import { MoveFilesToTrashBin } from 'src/frontend/components/RemovalAlert';
 import { useAction } from 'src/frontend/hooks/mobx';
 import useIsWindowMaximized from 'src/frontend/hooks/useIsWindowMaximized';
-import { ManyOpenExternal } from 'src/frontend/components/WarningAlert';
 import ContentProgressBar from './ContentProgressBar';
 
-const ContentView = observer(() => {
+interface ContentViewProps {
+  /** The inspector is rendered separately by the dock instead of inside the gallery. */
+  dockMode?: boolean;
+}
+
+const ContentView = observer(({ dockMode = false }: ContentViewProps) => {
   const {
     uiStore,
     fileStore: { fileList, fileDimensions },
@@ -31,12 +34,16 @@ const ContentView = observer(() => {
       style={{ '--thumbnail-radius': `${uiStore.thumbnailRadius}%` } as React.CSSProperties}
     >
       <ContentProgressBar />
-      {fileList.length === 0 || fileDimensions.length === 0 ? <Placeholder /> : <Content />}
+      {fileList.length === 0 || fileDimensions.length === 0 ? (
+        <Placeholder />
+      ) : (
+        <Content dockMode={dockMode} />
+      )}
     </div>
   );
 });
 
-const Content = observer(() => {
+const Content = observer(({ dockMode }: ContentViewProps) => {
   const { fileStore, uiStore } = useStore();
   const dndData = useTagDnD();
   const { fileList } = fileStore;
@@ -111,14 +118,13 @@ const Content = observer(() => {
         uiStore.isThumbnailFilenameOverlayEnabled || uiStore.isThumbnailResolutionOverlayEnabled
       }
       data-selected-file-dropping={isDroppingTagOnSelection}
+      data-gallery-scrollbar-position={uiStore.galleryScrollbarPosition}
       onContextMenu={handleContextMenu}
       // Clear selection when clicking on the background, unless in slide mode: always needs an active image
       onClick={clearFileSelection}
       onKeyDown={handleKeyDown}
     >
-      <Layout contentRect={contentRect} />
-      <MoveFilesToTrashBin />
-      <ManyOpenExternal />
+      <Layout contentRect={contentRect} dockMode={dockMode} />
     </div>
   );
 });

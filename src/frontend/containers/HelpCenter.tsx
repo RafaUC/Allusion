@@ -221,6 +221,256 @@ const PAGE_DATA: () => IPageData[] = () => [
     ],
   },
   {
+    title: 'Interface and Panels',
+    icon: IconSet.CHROME_RESTORE,
+    sections: [
+      {
+        title: 'Workspace Overview',
+        content: (
+          <>
+            <p>
+              The main window is a flexible workspace built from panels around the Content area,
+              where your images are shown. The Content area is always present and cannot be closed,
+              hidden, collapsed, or moved into another window. Every other panel (Locations, Tags,
+              Saved Searches, Inspector, Tag Summary, File Tags Editor, Extra File Properties Editor
+              and File Info) can be shown when needed, moved around, grouped into tabs, collapsed,
+              or opened in its own floating window.
+            </p>
+            <p>
+              In the default arrangement, Locations, Tags and Saved Searches are on the left side of
+              the window, and the Content area is in the center. Inspector, Tag Summary, File Tags
+              Editor, Extra File Properties Editor and File Info share one collapsible section on
+              the right that starts hidden; restore it with the Inspector button or shortcut.
+            </p>
+            <p>
+              Allusion remembers your layout between sessions, including panel positions and sizes,
+              tab groups, collapsed panels, floating window positions, and the arrangement of the
+              toolbar.
+            </p>
+          </>
+        ),
+      },
+      {
+        title: 'Showing and Hiding Panels',
+        content: (
+          <>
+            <p>
+              Each panel has a toggle button in the toolbar with the panel's icon. The button is
+              highlighted while that panel is open and visible, whether the panel is attached to the
+              main window or shown in a floating window. Buttons for panels inside a collapsed or
+              hidden section appear unchecked as if closed. Click a panel button to show or hide the
+              panel; if its section is collapsed or hidden, the click restores the section first to
+              reveal it, and a second click closes that panel.
+            </p>
+            <p>
+              You can also close a panel with the close (X) button in its tab bar. When you reopen
+              it, it returns to where it was closed. While the Inspector is docked in its own
+              section, its toolbar button and shortcut (<code>2</code>) hide and restore that
+              section instead of closing the panel; when the Inspector is floating, the same
+              controls open and close its window.
+            </p>
+            <p>
+              Press <code>1</code> to hide every panel and leave only the Content area. Press{' '}
+              <code>1</code> again to restore the exact arrangement you had before.
+            </p>
+            <p>
+              The full-size image view (opened with "View at Full Size" in the image context menu,
+              or by pressing <code>Enter</code>) uses its own layout. By default it shows the
+              Content area, the hidden right-side panel section, and a compact toolbar with a Back
+              button and the panel buttons. Panels you open there are remembered separately, and
+              leaving the full-size view restores your normal layout.
+            </p>
+          </>
+        ),
+      },
+      {
+        title: 'Arranging Panels',
+        content: (
+          <>
+            <p>Drag the divider between two panels to resize them.</p>
+            <p>
+              To move a panel, drag it by its title tab and drop it where you want it. While you
+              drag, a preview highlights the area that will receive the panel. Depending on where
+              you drop it, a panel can be placed:
+            </p>
+            <ul>
+              <li>
+                Near the left, right, top, or bottom edge of another panel, to place it beside that
+                panel.
+              </li>
+              <li>
+                On the body of another panel other than the Content area, or between tabs in a tab
+                bar, to combine it with that panel as a tab.
+              </li>
+              <li>
+                Along an outer edge of the main window, to attach it along that side of the entire
+                workspace.
+              </li>
+              <li>
+                Over the middle of the Content area or outside the main window, to detach it into
+                its own floating window.
+              </li>
+              <li>Over another floating window, to add it to that window's tabs.</li>
+            </ul>
+            <p>
+              Pressing <code>Escape</code> while dragging cancels the move and leaves the layout
+              unchanged.
+            </p>
+            <p>
+              Panels placed together share a tab bar. Click a tab to switch to that panel. Drag a
+              tab to reorder it or move only that panel. To move a whole tab group at once, drag the
+              empty space of its tab bar. Each tab has its own close button, and a tab bar with more
+              tabs than fit shows left and right scroll buttons.
+            </p>
+          </>
+        ),
+      },
+      {
+        title: 'Collapsing Panels',
+        content: (
+          <>
+            <p>
+              When you hover over a panel or the area around it, small arrow buttons appear in its
+              header and near the top-right corner of the area it belongs to. Hovering over a
+              collapse button highlights the panel or group of panels it will affect.
+            </p>
+            <p>
+              Click a collapse button to shrink that panel or group toward its nearest edge, leaving
+              a thin bar or rail and giving the freed space to neighboring panels. Click the arrow
+              again to expand it back to its previous size.
+            </p>
+            <p>
+              Collapsed panels stay open and keep their contents and position; they simply take up
+              less space. A side section that contains several panels can be collapsed as a whole,
+              in addition to collapsing its individual panels. The Content area cannot be collapsed.
+            </p>
+            <p>
+              The Inspector toolbar button and shortcut (<code>2</code>) hide or restore the docked
+              section containing the Inspector when it is in its own split beside the Content area.
+              If that split also contains the Content area (or is the root split), the button falls
+              back to closing the panel. The close (X) button on the panel tab always closes the
+              panel normally. While the section is hidden, the toolbar buttons of the panels inside
+              it appear unchecked; clicking one of those buttons restores the section to reveal that
+              panel instead of closing it.
+            </p>
+          </>
+        ),
+      },
+      {
+        title: 'Floating Panels',
+        content: (
+          <>
+            <p>
+              Any panel other than the Content area can be detached into its own floating window. To
+              do this, drag the panel out of the main window, drop it over the middle of the Content
+              area, or drag a whole tab group out together. A floating window keeps the same tab bar
+              and panel contents as a panel in the main window.
+            </p>
+            <p>
+              Drag a floating window by its header to move it, and drag any of its edges or corners
+              to resize it.
+            </p>
+            <p>Floating windows work together with the main window:</p>
+            <ul>
+              <li>Drag a tab onto another floating window to group it there.</li>
+              <li>
+                Drag a tab/group from a floating window onto the desktop to split it into its own
+                new floating window.
+              </li>
+              <li>
+                Drag a floating window by its header/tab bar onto another floating window to combine
+                all of its tabs into that window.
+              </li>
+              <li>
+                Drag a floating window's header/tabs or one of its tabs over the main window and
+                release it where the preview highlights, to attach it back to the workspace.
+              </li>
+              <li>
+                Drag a panel from the main window onto a floating window to add it to that window's
+                tabs.
+              </li>
+            </ul>
+            <p>
+              Hover over a floating window's header to reveal its collapse and close controls.
+              Collapsing shrinks the window into its header bar; click the arrow again to expand it.
+              The close button on a tab closes just that panel, while the close button at the right
+              end of the header closes the entire floating window. Reopening a panel that was closed
+              while floating brings it back in a floating window at its previous position.
+            </p>
+            <p>
+              Pressing <code>Escape</code> while moving, resizing, or dragging a floating window
+              cancels the action and restores its original position.
+            </p>
+          </>
+        ),
+      },
+      {
+        title: 'Toolbar and Layout',
+        content: (
+          <>
+            <p>
+              The toolbar can be customized to keep the controls you use most. To show or hide
+              toolbar items, open the More menu (three dots) and expand "Toolbar items", or go to
+              Settings &gt; Appearance &gt; Toolbar Items. The More menu itself always remains
+              visible.
+            </p>
+            <p>
+              To rearrange the toolbar, open the More menu and choose "Rearrange toolbar". Drag
+              items and separators to new positions, click "Add separator" to insert a new
+              separator, or click the X on a separator to remove it. Click "Done" to finish;{' '}
+              <code>Escape</code> also leaves rearranging mode.
+            </p>
+            <p>
+              To start over, go to Settings &gt; Appearance &gt; Layout and click "Reset layout and
+              toolbar". This restores the default panel arrangement and panel visibility, closes
+              floating panels, and restores the default toolbar order and toolbar items.
+            </p>
+          </>
+        ),
+      },
+      {
+        title: 'Workspace Shortcuts',
+        content: (
+          <>
+            <p>
+              These default shortcuts cover panels and workspace views. You can change any of them
+              in Settings &gt; Keyboard Shortcuts.
+            </p>
+            <ul>
+              <li>
+                <code>1</code>: Hide all panels and show only the Content area; press again to
+                restore the previous layout.
+              </li>
+              <li>
+                <code>2</code>: Show the Inspector panel, or collapse and expand its docked section;
+                when the Inspector is floating, open or close its window.
+              </li>
+              <li>
+                <code>3</code>: Open the File Tags Editor and focus the tag input; press again while
+                typing in the tag input to close it.
+              </li>
+              <li>
+                <code>4</code>: Open the properties editor for the selected tag.
+              </li>
+              <li>
+                <code>5</code>: Show or hide the Extra File Properties Editor panel.
+              </li>
+              <li>
+                <code>6</code>: Show or hide the File Info panel.
+              </li>
+              <li>
+                <code>7</code>: Open the Tag Palettes manager.
+              </li>
+              <li>
+                <code>Enter</code>: Switch to or from the full-size image view.
+              </li>
+            </ul>
+          </>
+        ),
+      },
+    ],
+  },
+  {
     title: 'Library Setup',
     icon: IconSet.META_INFO,
     sections: [
@@ -266,21 +516,21 @@ const PAGE_DATA: () => IPageData[] = () => [
               upon you restarting the application.
             </p>
             <p>
-              To add a new location, open the outliner and hover with your mouse over the location's
-              header. You will see a small plus icon to the right. Once you click the icon, go ahead
-              and browse the folder that contains images. Confirm your selection and select your
-              location preferences in the following popup. You have the option to exclude subfolders
-              during this process. Excluding subfolders later is also possible but keep in mind that
-              Allusion does not store tag data for excluded folders. Any existing tag data will be
-              removed when you choose to exclude a subfolder. Once you confirm, your images will
-              show up in the content area.
+              To add a new location, open the Locations panel and hover with your mouse over the
+              location's header. You will see a small plus icon to the right. Once you click the
+              icon, go ahead and browse the folder that contains images. Confirm your selection and
+              select your location preferences in the following popup. You have the option to
+              exclude subfolders during this process. Excluding subfolders later is also possible
+              but keep in mind that Allusion does not store tag data for excluded folders. Any
+              existing tag data will be removed when you choose to exclude a subfolder. Once you
+              confirm, your images will show up in the content area.
             </p>
             <p>
-              To remove a location, open the outliner and right click on a location. A context menu
-              will open with the option to remove your location. You have to confirm this action.
-              Please be aware that removing a location will delete all tagging information that may
-              have been attached to images of that location. The images themselves on your
-              filesystem however, will of course remain.
+              To remove a location, open the Locations panel and right-click on a location. A
+              context menu will open with the option to remove your location. You have to confirm
+              this action. Please be aware that removing a location will delete all tagging
+              information that may have been attached to images of that location. The images
+              themselves on your filesystem however, will of course remain.
             </p>
           </>
         ),
@@ -346,8 +596,8 @@ const PAGE_DATA: () => IPageData[] = () => [
             <p>
               Although it is possible to create tags on the fly, it is recommended to set up useful
               tags in advance to take full advantage of the organized tag structures that can be
-              created in the outliner. The outliner has a tag related section below your locations.
-              In this section you are able to create, edit and organize your tags.
+              created in the Tags panel. The Tags panel is separate from your locations. In it you
+              are able to create, edit and organize your tags.
             </p>
             <p>
               To create a new tag, simply press the plus icon next to the header. You have to hover
@@ -355,7 +605,7 @@ const PAGE_DATA: () => IPageData[] = () => [
               tag and then select "New Tag" to create a sub-tag directly.
             </p>
             <p>
-              To organize your tags, simply drag the list items across the outliner. You can drop
+              To organize your tags, simply drag the list items across the Tags panel. You can drop
               items onto one another to create a hierarchy. In this way you can turn a list of many
               tags into a structured shape, so that it is easy for you to find the specific tags you
               were looking for. Alternatively, you can search for a tag by clicking the magnifier
@@ -426,16 +676,16 @@ const PAGE_DATA: () => IPageData[] = () => [
             <p>There are several ways to tag your images and manage your collection efficiently:</p>
             <ul>
               <li>
-                <strong>Drag and Drop:</strong> Drag a tag from the outliner directly onto an image
-                or a selection of multiple images.
+                <strong>Drag and Drop:</strong> Drag a tag from the Tags panel directly onto an
+                image or a selection of multiple images.
               </li>
               <li>
                 <strong>The Tag Editor:</strong> Select one or more images, press <code>3</code> to
                 open the Tag Editor, and assign or remove tags from the list.
               </li>
               <li>
-                <strong>The Inspector Panel:</strong> Add tags directly to the list in the sidebar
-                on the right when viewing images at full size.
+                <strong>The Tag Summary Panel:</strong> Add tags directly to the focused file's tag
+                list in the Tag Summary panel.
               </li>
               <li>
                 <strong>Tagging Locations:</strong> Right-click a location folder and choose{' '}
@@ -455,8 +705,8 @@ const PAGE_DATA: () => IPageData[] = () => [
             </ul>
 
             <p>
-              To remove tags from one or more images, you can use either the Tag Editor or the
-              Inspector. In both places, you will be able to remove individual tags or clear the
+              To remove tags from one or more images, you can use either the Tag Editor or the Tag
+              Summary panel. In both places, you will be able to remove individual tags or clear the
               entire set of tags on the selected image(s).
             </p>
             <p>
@@ -606,7 +856,7 @@ const PAGE_DATA: () => IPageData[] = () => [
   },
   {
     title: 'Extra Properties',
-    icon: IconSet.OUTLINER4,
+    icon: IconSet.META_INFO,
     sections: [
       {
         title: 'Extra Properties',
@@ -614,28 +864,28 @@ const PAGE_DATA: () => IPageData[] = () => [
           <>
             <p>
               You can define extra properties and add values to files using the Extra File
-              Properties Editor panel (shortcut key 4) or the Inspector. Extra properties allow you
-              to store additional information alongside your files and potentially use it to curate
-              and organize your library even further.
+              Properties Editor panel (shortcut key 5). Extra properties allow you to store
+              additional information alongside your files and potentially use it to curate and
+              organize your library even further.
             </p>
             <p>
-              To create a new extra property definition, go to the Extra File Properties Editor or
-              the Inspector and click the "+" plus icon button. Then enter a name for the new
-              property and select one of the available creation options: currently, you can define
-              properties of type number or text.
+              To create a new extra property definition, go to the Extra File Properties Editor and
+              click the "+" plus icon button. Then enter a name for the new property and select one
+              of the available creation options: currently, you can define properties of type number
+              or text.
             </p>
             <p>
               To add an extra property to a file or multiple files, first select the files you want
-              to edit. Then, go to the Extra File Properties Editor or the Inspector and click the
-              "+" button to open the Extra Property Selector. You can search for a specific property
-              using the text input and/or select the one you want to add.
+              to edit. Then, go to the Extra File Properties Editor and click the "+" button to open
+              the Extra Property Selector. You can search for a specific property using the text
+              input and/or select the one you want to add.
             </p>
             <p>
               To edit the value of an extra property for a file or group of selected files, use the
-              Extra File Properties Editor or the Inspector. Number-type properties support positive
-              decimal numbers. For text-type properties, double-click the value or click the pencil
-              icon to edit: press Enter to create a new line and Ctrl/Cmd+Enter to save. Text values
-              render as Markdown in the editor.
+              Extra File Properties Editor. Number-type properties support positive decimal numbers.
+              For text-type properties, double-click the value or click the pencil icon to edit:
+              press Enter to create a new line and Ctrl/Cmd+Enter to save. Text values render as
+              Markdown in the editor.
             </p>
             <p>
               To rename, remove from a file, or delete an extra property definition, right-click the
@@ -751,19 +1001,18 @@ const PAGE_DATA: () => IPageData[] = () => [
         content: (
           <>
             <p>
-              Each image carries a lot of information with it such as the file name, url,
-              dimensions, etc. Such information can be viewed through the inspector. The inspector
-              is a panel that is shown when viewing the image at full size, which can be performed
-              by choosing said option in the context menu of an image, or simply by double clicking
-              on it. This panel will allow you to see relevant meta-data of the file as well as the
-              list of tags and scores assigned to the image. If the inspector is not visible in the
-              full size view, find the information icon in the toolbar.
+              The Inspector shows intrinsic details of the focused file: filename, type or
+              extension, dimensions, size and dates, plus its file path with an action to open it in
+              the file explorer. Outside the full-size slide view it also shows a thumbnail preview.
+              You can open or close it at any time with the Inspector shortcut (<code>2</code>) or
+              the information button in the toolbar. Like every panel other than the Content area,
+              the Inspector can be moved, tabbed, collapsed, floated, or closed; see the "Interface
+              and Panels" page.
             </p>
             <p>
-              The image description is rendered as Markdown. Use the edit control in the inspector
-              to change it; the editor has an edit/preview toggle, and you can drag the divider to
-              resize the rendered or edited area. Saving writes the value back to the file's EXIF
-              metadata.
+              EXIF metadata and the Markdown image description are available in the File Info panel
+              (shortcut <code>6</code>). Tags are managed in the Tag Summary panel or the Tag
+              Editor, and extra properties in the Extra File Properties Editor.
             </p>
           </>
         ),

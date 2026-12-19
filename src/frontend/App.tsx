@@ -1,13 +1,12 @@
-import React, { useCallback, useEffect } from 'react';
+import React, { useEffect } from 'react';
 import { observer } from 'mobx-react-lite';
 
 import { useStore } from './contexts/StoreContext';
 
 import ErrorBoundary from './containers/ErrorBoundary';
 import HelpCenter from './containers/HelpCenter';
-import { Toaster as CustomToaster } from './components/Toaster';
 
-import AdvancedSearchDialog from './containers/AdvancedSearch';
+import MainWindowDialogs from './containers/MainWindowDialogs';
 import Settings from './containers/Settings';
 
 import { useWorkerListener } from './image/ThumbnailGeneration';
@@ -17,7 +16,7 @@ import Main from './containers/Main';
 import About from './containers/About';
 import { CustomThemeProvider } from './hooks/useCustomTheme';
 import { useClipboardImporter } from './hooks/useClipboardImporter';
-import { reaction } from 'mobx';
+import { subscribeWindowKeyDown } from './windows/documentBridge';
 
 const PLATFORM = process.platform;
 
@@ -28,44 +27,14 @@ const App = observer(() => {
   useWorkerListener();
   useClipboardImporter(uiStore);
 
-  const isOutlinerOpen = uiStore.isOutlinerOpen;
-
   useEffect(() => {
-    // Add listener for global keyboard shortcuts
-    window.addEventListener('keydown', uiStore.processGlobalShortCuts);
-
-    return () => window.removeEventListener('keydown', uiStore.processGlobalShortCuts);
+    // Global shortcuts also apply to keys pressed inside floating panel windows.
+    return subscribeWindowKeyDown(uiStore.processGlobalShortCuts);
   }, [uiStore.processGlobalShortCuts]);
-
-  // Automatically expand outliner when detecting a drag event
-  const openOutlinerOnDragEnter = useCallback(() => {
-    if (!isOutlinerOpen) {
-      uiStore.toggleOutliner();
-    }
-  }, [uiStore, isOutlinerOpen]);
-
-  // Extract rgb values from theme styles to use alpha chanel with them
-  useEffect(() => {
-    const dispose = reaction(
-      () => ({ theme: uiStore.theme, scrollbarsStyle: uiStore.scrollbarsStyle }),
-      (props) => {
-        if (props.scrollbarsStyle === 'hover') {
-          requestAnimationFrame(() => {
-            extractAndSetRawColorVars();
-          });
-        }
-      },
-      {
-        fireImmediately: true,
-      },
-    );
-
-    return () => dispose();
-  }, [uiStore]);
 
   return (
     <CustomThemeProvider>
-      <DropContextProvider onDragEnter={openOutlinerOnDragEnter}>
+      <DropContextProvider>
         <div
           data-os={PLATFORM}
           data-fullscreen={uiStore.isFullScreen}
@@ -83,9 +52,7 @@ const App = observer(() => {
 
             <About />
 
-            <AdvancedSearchDialog />
-
-            <CustomToaster />
+            <MainWindowDialogs />
           </ErrorBoundary>
         </div>
       </DropContextProvider>
@@ -94,33 +61,3 @@ const App = observer(() => {
 });
 
 export default App;
-
-function extractAndSetRawColorVars() {
-  const container = document.getElementById('layout-container');
-  if (container) {
-    const style = getComputedStyle(container);
-    const vars = [
-      '--text-color',
-      '--text-color-alt',
-      '--text-color-muted',
-      '--text-color-strong',
-      '--background-color',
-      '--background-color-alt',
-      '--background-color-selected',
-      '--shade1',
-      '--shade2',
-    ];
-
-    vars.forEach((v) => {
-      const value = style.getPropertyValue(v).trim(); // e.g. "rgb(200, 200, 200)" or "#2e5b84"
-      const raw =
-        value.startsWith('rgb') && value.includes(',')
-          ? value.match(/\(([^)]+)\)/)?.[1] //extracts the 3 values
-          : null;
-
-      if (raw) {
-        container.style.setProperty(`${v}-raw`, raw);
-      }
-    });
-  }
-}

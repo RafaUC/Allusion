@@ -4,7 +4,26 @@ import {
   CHECK_FOR_UPDATES,
   CLEAR_DATABASE,
   CLOSED_PREVIEW_WINDOW,
+  DOCK_FLOAT_CLOSE,
+  DOCK_FLOAT_CLOSED,
+  DOCK_FLOAT_DISPLAYS_CHANGED,
+  DOCK_FLOAT_FOCUSED,
+  DOCK_FLOAT_READY,
+  DOCK_FLOAT_SET_BOUNDS,
+  DOCK_FLOAT_SET_OPACITY,
+  DOCK_FLOAT_SET_VISIBLE,
+  DOCK_FLOAT_TOGGLE_DEVTOOLS,
+  DIALOG_WINDOW_CLOSE,
+  DIALOG_WINDOW_CLOSED,
+  DIALOG_WINDOW_READY,
+  DIALOG_WINDOW_RESIZE,
   DRAG_EXPORT,
+  DialogWindowSizeMessage,
+  DockFloatBoundsMessage,
+  DockFloatFocusMessage,
+  DockFloatIdMessage,
+  DockFloatOpacityMessage,
+  DockFloatVisibilityMessage,
   FULL_SCREEN_CHANGED,
   GET_PATH,
   GET_TAGS,
@@ -199,4 +218,40 @@ export class MainMessenger {
   static onConsoleMessage = (
     cb: (type: 'log' | 'info' | 'error' | 'warn' | 'debug', message: string) => void,
   ) => ipcMain.on(CONSOLE_MESSAGE, (_, { type, message }) => cb(type, message));
+
+  static onDockFloatReady = (cb: (msg: DockFloatBoundsMessage) => void) =>
+    ipcMain.on(DOCK_FLOAT_READY, (_, msg: DockFloatBoundsMessage) => cb(msg));
+
+  static onDockFloatSetBounds = (cb: (msg: DockFloatBoundsMessage) => void) =>
+    ipcMain.on(DOCK_FLOAT_SET_BOUNDS, (_, msg: DockFloatBoundsMessage) => cb(msg));
+
+  static onDockFloatClose = (cb: (msg: DockFloatIdMessage) => void) =>
+    ipcMain.on(DOCK_FLOAT_CLOSE, (_, msg: DockFloatIdMessage) => cb(msg));
+
+  static onDockFloatSetOpacity = (cb: (msg: DockFloatOpacityMessage) => void) =>
+    ipcMain.on(DOCK_FLOAT_SET_OPACITY, (_, msg: DockFloatOpacityMessage) => cb(msg));
+
+  static onDockFloatSetVisible = (cb: (msg: DockFloatVisibilityMessage) => void) =>
+    ipcMain.on(DOCK_FLOAT_SET_VISIBLE, (_, msg: DockFloatVisibilityMessage) => cb(msg));
+
+  static onDockFloatToggleDevTools = (cb: (msg: DockFloatIdMessage) => void) =>
+    ipcMain.on(DOCK_FLOAT_TOGGLE_DEVTOOLS, (_, msg: DockFloatIdMessage) => cb(msg));
+
+  static sendDockFloatClosed = (wc: WebContents, msg: DockFloatIdMessage) =>
+    wc.send(DOCK_FLOAT_CLOSED, msg);
+
+  static sendDockFloatFocused = (wc: WebContents, msg: DockFloatFocusMessage) =>
+    wc.send(DOCK_FLOAT_FOCUSED, msg);
+
+  static sendDockFloatDisplaysChanged = (wc: WebContents) => wc.send(DOCK_FLOAT_DISPLAYS_CHANGED);
+
+  static onDialogWindowReady = (cb: (msg: DialogWindowSizeMessage) => void) =>
+    ipcMain.on(DIALOG_WINDOW_READY, (_, msg: DialogWindowSizeMessage) => cb(msg));
+
+  static onDialogWindowResize = (cb: (msg: DialogWindowSizeMessage) => void) =>
+    ipcMain.on(DIALOG_WINDOW_RESIZE, (_, msg: DialogWindowSizeMessage) => cb(msg));
+
+  static onDialogWindowClose = (cb: () => void) => ipcMain.on(DIALOG_WINDOW_CLOSE, () => cb());
+
+  static sendDialogWindowClosed = (wc: WebContents) => wc.send(DIALOG_WINDOW_CLOSED);
 }

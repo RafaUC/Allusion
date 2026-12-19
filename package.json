@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "electron-vite dev --watch",
     "logs": "node scripts/logs.mjs",
+    "typecheck": "tsc --noEmit --watch --preserveWatchOutput",
     "preview": "electron-vite preview",
     "lint": "eslint src/**/*{ts,tsx} widgets/**/*{ts,tsx} --fix",
     "test": "jest",

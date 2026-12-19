@@ -1,15 +1,11 @@
 #tag-editor {
   height: 14rem;
   min-height: 10rem;
-  max-height: calc(100vh - var(--toolbar-height) - 5rem);
+  max-height: calc(var(--dialog-max-height, 100vh) - var(--toolbar-height) - 5rem);
   display: flex;
   flex-direction: column;
   overflow: hidden;
   resize: vertical;
-
-  &[data-docked="true"] {
-    transition: height 0.05s ease-out;
-  }
 
   // Intended layout behavior:
   // - Input element has a static height

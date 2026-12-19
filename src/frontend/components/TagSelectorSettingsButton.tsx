@@ -64,7 +64,7 @@ const TagSelectorSettingsButton = observer(() => {
       <MenuItem
         icon={IconSet.TAG_GROUP_OPEN}
         text="Manage Tag Palettes"
-        onClick={uiStore.toggleTagPaletteEditor}
+        onClick={() => uiStore.toggleTagPaletteEditor()}
       />
       <MenuCheckboxItem
         text="Clear Tag Search Text After Select"

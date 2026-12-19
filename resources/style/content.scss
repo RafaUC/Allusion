@@ -1,3 +1,5 @@
+@use './variables' as *;
+
 ///////////////////////////////// Content area /////////////////////////////////
 #gallery-content {
   width: 100%;
@@ -8,6 +10,31 @@
     // Ensure scrollbar isn't right up to the window edge when window is not fully maximized
     // the cursor events of the window edge interfere with the narrow scrollbar
     padding-right: 4px;
+  }
+}
+
+#gallery-content[data-gallery-scrollbar-position='left'] {
+  // RTL places the vertical scrollbar on the left; restore LTR for content flow.
+  &.unmaximized {
+    padding-right: 0;
+    padding-left: 4px;
+  }
+
+  .masonry {
+    direction: rtl;
+
+    > div {
+      direction: ltr;
+    }
+  }
+
+  #list {
+    direction: rtl;
+
+    > #list-header,
+    > #list-body {
+      direction: ltr;
+    }
   }
 }
 
@@ -468,8 +495,10 @@
   position: relative;
   overflow-y: auto;
   overflow-x: hidden;
+  scrollbar-gutter: stable;
   height: 100%;
   padding: 8px; // Note: keep in sync with MasonryRenderer PADDING
+  padding-inline-end: max(0px, calc(8px - var(--scrollbar-width)));
 
   [data-masonrycell] {
     background-color: var(--background-color-alt);

@@ -3,6 +3,7 @@
 // All of the Node.js APIs are available in this process.
 
 // Import the styles here so Vite includes them in the renderer bundle.
+import 'normalize.css';
 import './style.scss';
 
 import { autorun, reaction, runInAction } from 'mobx';
@@ -23,6 +24,7 @@ import PreviewApp from './frontend/Preview';
 import { FILE_STORAGE_KEY } from './frontend/stores/FileStore';
 import RootStore from './frontend/stores/RootStore';
 import { PREFERENCES_STORAGE_KEY } from './frontend/stores/UiStore';
+import { LAYOUT_STORAGE_KEY } from './frontend/stores/LayoutStore';
 import BackupScheduler from './backend/backup-scheduler';
 import path from 'path';
 import { DB_NAME } from './backend/config';
@@ -113,6 +115,14 @@ async function runMainApp(dbPath: string, dbDirectory: string, root: Root): Prom
     () => rootStore.uiStore.getPersistentPreferences(),
     (preferences) => {
       localStorage.setItem(PREFERENCES_STORAGE_KEY, JSON.stringify(preferences));
+    },
+    { delay: 200 },
+  );
+
+  reaction(
+    () => rootStore.layoutStore.getPersistentPreferences(),
+    (preferences) => {
+      localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify(preferences));
     },
     { delay: 200 },
   );
@@ -288,7 +298,7 @@ async function runPreviewApp(dbPath: string, root: Root): Promise<void> {
         rootStore.uiStore.enableSlideMode();
 
         runInAction(() => {
-          rootStore.uiStore.isSlideInspectorOpen = false;
+          rootStore.layoutStore.setPanelOpen('inspector', false);
         });
 
         const files = await backend.fetchFilesByID(ids);
@@ -322,7 +332,7 @@ async function runPreviewApp(dbPath: string, root: Root): Promise<void> {
   root.render(
     <StoreProvider value={rootStore}>
       <PreviewApp />
-      <Overlay />
+      <Overlay showToaster={false} />
     </StoreProvider>,
   );
 

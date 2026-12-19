@@ -14,7 +14,7 @@
     margin: 0;
     padding: 0.5rem;
     min-width: 20ch;
-    max-width: 80vw;
+    max-width: var(--dialog-max-width, 80vw);
     overflow: hidden auto;
     max-height: 16rem;
   }
@@ -159,7 +159,7 @@
   padding-left: 0.5rem;
   padding-right: 0.5rem;
   min-width: 20ch;
-  max-width: 60vw;
+  max-width: var(--dialog-max-width, 60vw);
 
   [role='grid'] {
     border: unset !important;

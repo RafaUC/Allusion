@@ -43,8 +43,13 @@ export const MenuButton = ({
       const first: HTMLElement | null = menu.current.querySelector('[role^="menuitem"]');
       // The Menu component will handle setting the tab indices.
       if (first !== null) {
-        first.focus();
+        first.focus({ preventScroll: true });
       }
+    }
+  }, [isOpen]);
+
+  useLayoutEffect(() => {
+    if (isOpen) {
       update();
     }
   }, [isOpen, update, updateDependency]);

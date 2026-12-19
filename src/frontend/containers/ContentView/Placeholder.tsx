@@ -102,11 +102,15 @@ const Welcome = () => {
 };
 
 const NoContentFound = () => {
-  const { uiStore } = useStore();
+  const { layoutStore } = useStore();
   return (
     <ContentPlaceholder title="No images" icon={IconSet.MEDIA}>
-      <p>Images can be added from the outliner</p>
-      <Button onClick={uiStore.toggleOutliner} text="Toggle outliner" styling="outlined" />
+      <p>Images can be added from the locations panel</p>
+      <Button
+        onClick={() => layoutStore.openPanel('locations')}
+        text="Open locations"
+        styling="outlined"
+      />
     </ContentPlaceholder>
   );
 };

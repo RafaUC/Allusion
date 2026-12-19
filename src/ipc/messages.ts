@@ -122,3 +122,107 @@ export const CHECK_FOR_UPDATES = 'CHECK_FOR_UPDATES';
 export const TOGGLE_CHECK_UPDATES_ON_STARTUP = 'TOGGLE_CHECK_UPDATES_ON_STARTUP';
 export const IS_CHECK_UPDATES_ON_STARTUP_ENABLED = 'IS_CHECK_UPDATES_ON_STARTUP_ENABLED';
 export const CONSOLE_MESSAGE = 'CONSOLE_MESSAGE';
+
+////////////////// Dock float windows //////////////////
+/** Frame-name prefix required for float windows; anything else is denied. */
+export const DOCK_FLOAT_FRAME_PREFIX = 'dock-float-';
+
+export type DockFloatBoundsMessage = {
+  floatId: string;
+  bounds: { x: number; y: number; width: number; height: number };
+  /**
+   * Whether the shown float should take focus. Provisional drag floats (Task
+   * 4.3) are shown without stealing the keyboard from the document that owns
+   * the pointer capture.
+   */
+  focus?: boolean;
+};
+
+export type DockFloatOpacityMessage = {
+  floatId: string;
+  opacity: number;
+};
+
+/** Main-window content origin/size plus zoom, for screen -> client mapping. */
+export type DockFloatMainBoundsMessage = {
+  bounds: { x: number; y: number; width: number; height: number };
+  zoom: number;
+};
+
+/** Desktop cursor position in DIP screen coordinates (drag fallback). */
+export type DockFloatCursorMessage = {
+  x: number;
+  y: number;
+};
+
+export type DockFloatFocusMessage = {
+  floatId: string;
+  focused: boolean;
+};
+
+export type DockFloatIdMessage = {
+  floatId: string;
+};
+
+export type DockFloatVisibilityMessage = {
+  floatId: string;
+  visible: boolean;
+};
+
+export type DisplayWorkAreaMessage = {
+  id: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+/** Renderer announces a float document is mounted; the main process shows it. */
+export const DOCK_FLOAT_READY = 'DOCK_FLOAT_READY';
+/** Main process applied bounds to the hidden float. */
+export const DOCK_FLOAT_SET_BOUNDS = 'DOCK_FLOAT_SET_BOUNDS';
+/** Renderer asks the main process to close a float window. */
+export const DOCK_FLOAT_CLOSE = 'DOCK_FLOAT_CLOSE';
+/** Main process reports the float window closed (OS close, quit, reload). */
+export const DOCK_FLOAT_CLOSED = 'DOCK_FLOAT_CLOSED';
+/** Main process reports focus changes for a float window. */
+export const DOCK_FLOAT_FOCUSED = 'DOCK_FLOAT_FOCUSED';
+/** Renderer asks for every display work area (DIP screen coordinates). */
+export const DOCK_FLOAT_GET_DISPLAYS = 'DOCK_FLOAT_GET_DISPLAYS';
+/** Renderer asks the dragged float to dim while the dock preview shows. */
+export const DOCK_FLOAT_SET_OPACITY = 'DOCK_FLOAT_SET_OPACITY';
+/** Renderer asks for the main window content bounds and zoom factor. */
+export const DOCK_FLOAT_GET_MAIN_BOUNDS = 'DOCK_FLOAT_GET_MAIN_BOUNDS';
+/** Renderer polls the desktop cursor when a drag document stops reporting. */
+export const DOCK_FLOAT_GET_CURSOR = 'DOCK_FLOAT_GET_CURSOR';
+/** Renderer hides or reshows a provisional drag float without closing it. */
+export const DOCK_FLOAT_SET_VISIBLE = 'DOCK_FLOAT_SET_VISIBLE';
+/** Renderer asks to toggle DevTools of one float window (dev-mode button). */
+export const DOCK_FLOAT_TOGGLE_DEVTOOLS = 'DOCK_FLOAT_TOGGLE_DEVTOOLS';
+/** Main process reports a display add/remove/metrics change so floats can re-clamp. */
+export const DOCK_FLOAT_DISPLAYS_CHANGED = 'DOCK_FLOAT_DISPLAYS_CHANGED';
+
+////////////////// Dialog windows //////////////////
+/** Renderer asks for the main-window bounds and display work area. */
+export const DIALOG_WINDOW_GET_OWNER_LAYOUT = 'DIALOG_WINDOW_GET_OWNER_LAYOUT';
+/** Renderer mounted and measured the dialog; the main process shows it. */
+export const DIALOG_WINDOW_READY = 'DIALOG_WINDOW_READY';
+/** Renderer measured a new dialog content size. */
+export const DIALOG_WINDOW_RESIZE = 'DIALOG_WINDOW_RESIZE';
+/** Renderer asks the main process to close a dialog window. */
+export const DIALOG_WINDOW_CLOSE = 'DIALOG_WINDOW_CLOSE';
+/** Main process reports the dialog window closed (OS close, quit, reload). */
+export const DIALOG_WINDOW_CLOSED = 'DIALOG_WINDOW_CLOSED';
+
+export type DialogWindowOwnerLayoutMessage = {
+  ownerBounds: { x: number; y: number; width: number; height: number };
+  workArea: { x: number; y: number; width: number; height: number };
+  /** Zoom factor of the dialog window, for DIP <-> CSS pixel conversion. */
+  zoom: number;
+};
+
+export type DialogWindowSizeMessage = {
+  /** Measured dialog content size in CSS pixels. */
+  width: number;
+  height: number;
+};
