@@ -1,9 +1,11 @@
 import { chromeExtensionUrl, firefoxExtensionUrl } from 'common/config';
 import { observer } from 'mobx-react-lite';
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import ExternalLink from 'src/frontend/components/ExternalLink';
+import { ExtraPropertySelector } from 'src/frontend/components/ExtraPropertySelector';
 import { RendererMessenger } from 'src/ipc/renderer';
-import { IconSet, Toggle } from 'widgets';
+import { IconButton, IconSet, Toggle } from 'widgets';
+import { MenuButton } from 'widgets/menus';
 import { Callout } from 'widgets/notifications';
 import { useStore } from '../../contexts/StoreContext';
 import FileInput from 'src/frontend/components/FileInput';
@@ -122,9 +124,27 @@ const TaggingServiceConfig = observer(() => {
         or any custom tagging endpoint must be running.
       </Callout>
       <Callout icon={IconSet.INFO}>
-        <div style={{ overflowY: 'auto', height: '105px' }}>
+        <div style={{ overflowY: 'auto', height: '240px' }}>
           {'The endpoint must accept a JSON request with the format:'}
           <pre>{'{ "file": "<absolute_path>" }'}</pre>
+          {
+            'When extra properties are selected below, the request also includes an optional "extraProperties" array of existing property definitions:'
+          }
+          <pre>
+            {'{'}
+            <br />
+            {'  "file": "<absolute_path>",'}
+            <br />
+            {'  "extraProperties": ['}
+            <br />
+            {'    { "id": "<property_id>", "name": "<name>", "type": "text" | "number" },'}
+            <br />
+            {'    ... etc.'}
+            <br />
+            {'  ]'}
+            <br />
+            {'}'}
+          </pre>
           {'and respond with a JSON in the format:'}
           <pre>
             {'{'}
@@ -137,10 +157,19 @@ const TaggingServiceConfig = observer(() => {
             <br />
             {'    ... etc.'}
             <br />
-            {'  ]'}
+            {'  ],'}
+            <br />
+            {'  "extraProperties": {'}
+            <br />
+            {'    "<property_id>": "<text or number value>"'}
+            <br />
+            {'  }'}
             <br />
             {'}'}
           </pre>
+          {
+            'The response "extraProperties" map is optional and keyed by offered property id; an omitted id means no proposal. Older services that ignore the request field and return only "tags" keep working.'
+          }
         </div>
       </Callout>
 
@@ -157,6 +186,87 @@ const TaggingServiceConfig = observer(() => {
       <br />
       <TaggingServiceParallelRequests />
       <br />
+      <TaggingServiceExtraProperties />
+      <br />
+    </>
+  );
+});
+
+const TaggingServiceExtraProperties = observer(() => {
+  const { uiStore, extraPropertyStore } = useStore();
+  const addButtonId = useId();
+  const addButtonMenuId = useId();
+
+  const selectedProperties = uiStore.taggingServiceExtraPropertyIds.flatMap((id) => {
+    const property = extraPropertyStore.get(id);
+    return property !== undefined ? [property] : [];
+  });
+
+  return (
+    <>
+      <h3>Tagging Service Extra Properties</h3>
+      <Callout icon={IconSet.INFO}>
+        Choose extra properties the tagging service may propose values for. Only the selected
+        property definitions are sent with each request; the service returns optional values keyed
+        by their ids.
+      </Callout>
+      <div className="vstack">
+        <div>
+          <MenuButton
+            id={addButtonId}
+            menuID={addButtonMenuId}
+            icon={IconSet.PLUS}
+            text="Add Extra Property"
+            tooltip="Add an extra property for the tagging service"
+            placement="bottom-start"
+            strategy="fixed"
+          >
+            <ExtraPropertySelector
+              onSelect={(extraProperty) => uiStore.addTaggingServiceExtraProperty(extraProperty.id)}
+            />
+          </MenuButton>
+        </div>
+        {selectedProperties.length === 0 ? (
+          <span style={{ color: 'var(--text-color-muted)' }}>No extra properties selected.</span>
+        ) : (
+          <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+            {selectedProperties.map((property) => (
+              <li
+                key={property.id}
+                className="hstack"
+                style={{ alignItems: 'center', justifyContent: 'space-between' }}
+              >
+                <span>
+                  {property.name}{' '}
+                  <span style={{ color: 'var(--text-color-muted)' }}>({property.type})</span>
+                </span>
+                <IconButton
+                  icon={IconSet.CLOSE}
+                  text={`Remove ${property.name}`}
+                  onClick={() => uiStore.removeTaggingServiceExtraProperty(property.id)}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+        <br />
+        <label>
+          Extra Property Value Conflict Policy
+          <select
+            value={uiStore.taggingServiceOverwriteExtraProperties ? 'overwrite' : 'keep'}
+            onChange={(event) =>
+              uiStore.setTaggingServiceOverwriteExtraProperties(event.target.value === 'overwrite')
+            }
+          >
+            <option value="keep">Keep existing values</option>
+            <option value="overwrite">Overwrite existing values</option>
+          </select>
+        </label>
+        <span>
+          Keep existing values only fills extra properties that are currently absent on a file and
+          never overwrites manually entered values.
+        </span>
+      </div>
       <br />
     </>
   );

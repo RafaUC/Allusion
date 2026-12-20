@@ -164,6 +164,8 @@ type PersistentPreferenceFields =
   | 'thumbnailDirectory'
   | 'taggingServiceURL'
   | 'taggingServiceParallelRequests'
+  | 'taggingServiceExtraPropertyIds'
+  | 'taggingServiceOverwriteExtraProperties'
   | 'importDirectory'
   | 'method'
   | 'thumbnailSize'
@@ -341,6 +343,10 @@ class UiStore {
 
   @observable taggingServiceURL: string = '';
   @observable taggingServiceParallelRequests: number = 4;
+  /** Extra property ids offered to the tagging service; persisted in localStorage with the UI preferences. */
+  readonly taggingServiceExtraPropertyIds = observable<string>([]);
+  /** When false, the tagging service only fills extra properties that are absent on a file. */
+  @observable taggingServiceOverwriteExtraProperties: boolean = false;
 
   @observable readonly hotkeyMap: IHotkeyMap = observable(defaultHotkeyMap);
 
@@ -1035,6 +1041,40 @@ class UiStore {
       1,
       UiStore.MAX_TAGGING_SERVICE_PARALLEL_REQUESTS,
     );
+  }
+
+  @action.bound replaceTaggingServiceExtraPropertyIds(ids: unknown): void {
+    const nextIds: string[] = [];
+    const seen = new Set<string>();
+    if (Array.isArray(ids)) {
+      for (const value of ids) {
+        if (typeof value !== 'string') {
+          continue;
+        }
+        const id = value.trim();
+        if (id.length === 0 || seen.has(id)) {
+          continue;
+        }
+        seen.add(id);
+        nextIds.push(id);
+      }
+    }
+    this.taggingServiceExtraPropertyIds.replace(nextIds);
+  }
+
+  @action.bound addTaggingServiceExtraProperty(id: string): void {
+    const trimmed = id.trim();
+    if (trimmed.length > 0 && !this.taggingServiceExtraPropertyIds.includes(trimmed)) {
+      this.taggingServiceExtraPropertyIds.push(trimmed);
+    }
+  }
+
+  @action.bound removeTaggingServiceExtraProperty(id: string): void {
+    this.taggingServiceExtraPropertyIds.remove(id);
+  }
+
+  @action.bound setTaggingServiceOverwriteExtraProperties(value: boolean): void {
+    this.taggingServiceOverwriteExtraProperties = Boolean(value);
   }
 
   @action.bound setImportDirectory(dir: string): void {
@@ -1792,6 +1832,22 @@ class UiStore {
         if ('taggingServiceParallelRequests' in prefs) {
           this.setTaggingServiceParallelRequests(prefs.taggingServiceParallelRequests);
         }
+        if ('taggingServiceExtraPropertyIds' in prefs) {
+          this.replaceTaggingServiceExtraPropertyIds(prefs.taggingServiceExtraPropertyIds);
+          const extraPropertyStore = this.rootStore.extraPropertyStore;
+          if (extraPropertyStore.isInitialized) {
+            this.taggingServiceExtraPropertyIds.replace(
+              this.taggingServiceExtraPropertyIds.filter(
+                (id) => extraPropertyStore.get(id) !== undefined,
+              ),
+            );
+          }
+        }
+        if ('taggingServiceOverwriteExtraProperties' in prefs) {
+          this.setTaggingServiceOverwriteExtraProperties(
+            prefs.taggingServiceOverwriteExtraProperties,
+          );
+        }
         if (prefs.importDirectory) {
           this.setImportDirectory(prefs.importDirectory);
         }
@@ -1909,6 +1965,8 @@ class UiStore {
       thumbnailDirectory: this.thumbnailDirectory,
       taggingServiceURL: this.taggingServiceURL,
       taggingServiceParallelRequests: this.taggingServiceParallelRequests,
+      taggingServiceExtraPropertyIds: this.taggingServiceExtraPropertyIds.slice(),
+      taggingServiceOverwriteExtraProperties: this.taggingServiceOverwriteExtraProperties,
       importDirectory: this.importDirectory,
       method: this.method,
       thumbnailSize: this.thumbnailSize,
