@@ -110,27 +110,15 @@ export const DialogWindowHost = ({ descriptors, handle }: DialogWindowHostProps)
     handle.root.style.setProperty('--dialog-max-height', `${maxHeight}px`);
   }, [layout, handle.root]);
 
-  // Report readiness once per opened dialog window, after the dialog's own open
-  // effect and paint, so the main process can show the overlay.
+  // Report readiness once per opened dialog window after the owner layout is
+  // known. Do not defer to animation frames: the dialog window is still hidden
+  // at this point, so its frame callbacks may never run.
   useEffect(() => {
     if (layout === undefined || readyReportedFor.current === handle) {
       return;
     }
-    const ownerWindow = handle.document.defaultView ?? window;
-    let cancelled = false;
-    let frame = ownerWindow.requestAnimationFrame(() => {
-      frame = ownerWindow.requestAnimationFrame(() => {
-        if (cancelled || readyReportedFor.current === handle) {
-          return;
-        }
-        readyReportedFor.current = handle;
-        RendererMessenger.dialogWindowReady();
-      });
-    });
-    return () => {
-      cancelled = true;
-      ownerWindow.cancelAnimationFrame(frame);
-    };
+    readyReportedFor.current = handle;
+    RendererMessenger.dialogWindowReady();
   }, [layout, handle]);
 
   // Escape closes the dialog through the native `cancel` path, so each dialog

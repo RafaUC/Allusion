@@ -138,12 +138,12 @@ export class DialogWindowManager {
     }
     this.closing = true;
     this.handle = null;
-    // Unmount the portal first: hiding the child window must not race a React
-    // commit into its document. The next frame runs after this commit.
+    // Unmount the portal before the window is hidden. Send the close request
+    // right away instead of deferring to an animation frame: the full-owner
+    // overlay occludes the main window, which suspends its animation frames and
+    // would leave the overlay blocking input.
     this.notify();
-    requestAnimationFrame(() => {
-      RendererMessenger.dialogWindowClose();
-    });
+    RendererMessenger.dialogWindowClose();
   }
 
   private bindIpc(): void {
