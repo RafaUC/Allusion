@@ -98,9 +98,12 @@ presence; both are enforced through `LayoutStore` presence actions. The base
   `widgets/dock/geometry.ts`.
 - `src/frontend/layout/floatDrag.ts` (with `floatDragProvisional.ts`) is the
   single drag/resize/re-dock coordinator shared by the dock and float windows.
-- Dialogs and alerts are hosted in one reused owned modal child window per
-  owner (`DialogWindowManager.ts` / `DialogWindowHost.tsx`), with main-window
-  ownership used for all dialogs.
+- Dialogs and alerts are hosted in one reused owned borderless, transparent
+  modal child window per owner (`DialogWindowManager.ts` /
+  `DialogWindowHost.tsx`), with main-window ownership used for all dialogs. The
+  child window covers the main window content bounds intersected with the
+  display work area, so popovers, menus and tooltips inside a dialog can span
+  the owner viewport instead of being clipped to the dialog box.
 
 ## Layer order and overlays
 

@@ -927,15 +927,24 @@
 }
 
 // Dialog windows --------------------------------------------------------------
-// A dialog is a borderless modal child owned by the window that opened it. Its
-// OS window is sized to the measured native dialog, so viewport units inside
-// this document would feed the window size back into its own layout: dialog
-// rules that size from the viewport read the owner-derived `--dialog-max-*`
-// limits instead (set by the dialog host in `MainWindowDialogs`).
+// A dialog is a borderless transparent modal child owned by the main window.
+// Its OS window is a transparent overlay covering the owner content area, so
+// the dialog document viewport spans the owner window and popovers clamped to
+// this document's body (see `usePopover`) can extend past the dialog box
+// instead of being squeezed into it. Dialog and popover content still read the
+// owner-derived `--dialog-max-*` limits (set by the dialog host in
+// `DialogWindowHost`).
+html.dock-dialog-html {
+  // The style bridge mirrors the dark/light theme class onto the dialog
+  // document's <html>, which paints var(--background-color); keep the overlay
+  // document transparent in both themes.
+  background: transparent;
+}
+
 .dock-dialog-doc {
   margin: 0;
   overflow: hidden;
-  background: var(--background-color);
+  background: transparent;
 }
 
 #dock-dialog-root,
@@ -944,21 +953,26 @@
 }
 
 .dock-dialog-doc dialog {
-  // The window is the dialog: pin it to the top-left of the viewport so the
-  // measured box maps one-to-one onto the window bounds, and never let it grow
-  // past the owner-derived limits.
-  margin: 0;
-  inset: 0 auto auto 0;
+  // Center the native dialog in the full-owner transparent viewport, bounded
+  // by the owner-derived limits.
+  position: fixed;
+  inset: 0;
+  margin: auto;
   max-width: var(--dialog-max-width, 90vw);
   max-height: var(--dialog-max-height, 90vh);
-  // The OS window provides the shadow; a CSS one would be clipped by it.
-  box-shadow: none;
-  // Popovers are clamped to this document's body (see `usePopover`), so they
-  // stay inside the window; keep them unclipped by the dialog box itself.
+  // Popovers are clamped to this document's body (see `usePopover`), which now
+  // spans the owner area; keep them unclipped by the dialog box itself.
   overflow: visible;
 
+  &::backdrop {
+    // The transparent modal window and its backdrop already block the owner;
+    // never dim the visible owner window through them.
+    background: transparent;
+  }
+
   &[open] {
-    // An entry animation would offset the box that is being measured.
+    // The overlay window is shown only after the dialog is laid out, so skip
+    // the shared entry transform that would offset the positioned dialog.
     animation: none;
   }
 }

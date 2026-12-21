@@ -205,10 +205,8 @@ export const DOCK_FLOAT_DISPLAYS_CHANGED = 'DOCK_FLOAT_DISPLAYS_CHANGED';
 ////////////////// Dialog windows //////////////////
 /** Renderer asks for the main-window bounds and display work area. */
 export const DIALOG_WINDOW_GET_OWNER_LAYOUT = 'DIALOG_WINDOW_GET_OWNER_LAYOUT';
-/** Renderer mounted and measured the dialog; the main process shows it. */
+/** Renderer mounted the dialog host; the main process shows the window. */
 export const DIALOG_WINDOW_READY = 'DIALOG_WINDOW_READY';
-/** Renderer measured a new dialog content size. */
-export const DIALOG_WINDOW_RESIZE = 'DIALOG_WINDOW_RESIZE';
 /** Renderer asks the main process to close a dialog window. */
 export const DIALOG_WINDOW_CLOSE = 'DIALOG_WINDOW_CLOSE';
 /** Main process reports the dialog window closed (OS close, quit, reload). */
@@ -219,10 +217,4 @@ export type DialogWindowOwnerLayoutMessage = {
   workArea: { x: number; y: number; width: number; height: number };
   /** Zoom factor of the dialog window, for DIP <-> CSS pixel conversion. */
   zoom: number;
-};
-
-export type DialogWindowSizeMessage = {
-  /** Measured dialog content size in CSS pixels. */
-  width: number;
-  height: number;
 };

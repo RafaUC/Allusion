@@ -1,11 +1,11 @@
 /**
  * Owns the OS window handle of app dialogs.
  *
- * Dialogs are always hosted by the main window: one borderless `window.open`
- * child hosts all dialogs. Opening a dialog therefore reuses a live document,
- * styles and OS window; closing it only asks the main process to hide the
- * window (see `setupDialogWindow` in `src/main.ts`, which owns modality,
- * sizing and OS-level focus).
+ * Dialogs are always hosted by the main window: one borderless, transparent
+ * modal child covers the owner window viewport and hosts all dialogs. Opening a
+ * dialog therefore reuses a live document, styles and OS window; closing it
+ * only asks the main process to hide the window (see `setupDialogWindow` in
+ * `src/main.ts`, which owns modality, overlay bounds and OS-level focus).
  */
 import { observable, runInAction } from 'mobx';
 
@@ -90,6 +90,11 @@ export class DialogWindowManager {
       const doc = child.document;
       doc.title = 'Allusion';
       doc.body.className = 'dock-dialog-doc';
+      // The style bridge mirrors the theme class onto this document's <html>,
+      // which paints `--background-color`; `mirrorTheme` only removes classes
+      // it mirrored, so this stable class survives syncs and lets CSS keep the
+      // overlay document transparent.
+      doc.documentElement.classList.add('dock-dialog-html');
       applyLayerTokens(doc);
       // A reused frame keeps its document: drop the previous dialog host, but
       // keep the cloned styles, which are the expensive part of opening it.

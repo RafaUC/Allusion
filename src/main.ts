@@ -25,7 +25,7 @@ import AppIcon from '../resources/logo/png/full-color/allusion-logomark-fc-512x5
 import TrayIconMac from '../resources/logo/png/black/allusionTemplate@2x.png?asset'; // filename convention: https://www.electronjs.org/docs/api/native-image#template-image
 import ClipServer, { IImportItem } from './clipper/server';
 import { createBugReport, githubUrl } from '../common/config';
-import { DIALOG_WINDOW_FRAME_NAME } from '../common/dialogWindow';
+import { DIALOG_WINDOW_FRAME_NAME, getDialogOverlayBounds } from '../common/dialogWindow';
 import { IS_DEV, IS_MAC, IS_WIN } from '../common/process';
 import { TagDTO, ROOT_TAG_ID } from './api/tag';
 import { MainMessenger } from './ipc/main';
@@ -51,7 +51,6 @@ import {
   DOCK_FLOAT_GET_MAIN_BOUNDS,
   DIALOG_WINDOW_GET_OWNER_LAYOUT,
   type DialogWindowOwnerLayoutMessage,
-  type DialogWindowSizeMessage,
   type DockFloatBoundsMessage,
   type DockFloatCursorMessage,
   type DockFloatFocusMessage,
@@ -364,17 +363,18 @@ function setupFloatWindow(childWindow: BrowserWindow, floatId: string): void {
 }
 
 // Dialog windows --------------------------------------------------------------
-// The main window owns one borderless child window that hosts all of its
-// dialogs, parented to it. Native modality keeps the window above the main
-// window; the rest of the app is blocked while one is open. Closing a dialog
-// only hides the window, so the next dialog it opens reuses the loaded document
-// and styles.
+// The main window owns one borderless, transparent modal child window that
+// hosts all of its dialogs and covers the owner content area, so popovers
+// inside a small dialog are not clipped to the dialog box. Native modality
+// keeps the window above the main window; the rest of the app is blocked while
+// one is open. Closing a dialog only hides the window, so the next dialog it
+// opens reuses the loaded document and styles.
 
 interface DialogWindowRecord {
   window: BrowserWindow;
   /** The window is visible: a dialog is open. */
   visible: boolean;
-  /** Shows the window if the renderer never reports a measured size. */
+  /** Shows the overlay if the renderer never reports it is ready. */
   readyFallback?: ReturnType<typeof setTimeout>;
 }
 
@@ -460,54 +460,49 @@ function focusAfterDialogClosed(): void {
   }
 }
 
-/** Centers the measured dialog content over the main window, clamped to the display. */
-function dialogWindowBounds(
-  record: DialogWindowRecord,
-  widthCss: number,
-  heightCss: number,
-): Rectangle {
-  const owner = mainWindow !== null && !mainWindow.isDestroyed() ? mainWindow : null;
-  const ownerBounds = owner?.getContentBounds() ?? { x: 0, y: 0, width: 0, height: 0 };
-  const workArea = screen.getDisplayMatching(ownerBounds).workArea;
-  const zoom = record.window.webContents.zoomFactor || 1;
-  const margin = 16;
-  const maxWidth = Math.max(1, Math.min(ownerBounds.width, workArea.width) - margin * 2);
-  const maxHeight = Math.max(1, Math.min(ownerBounds.height, workArea.height) - margin * 2);
-  const width = Math.min(Math.max(1, Math.round(widthCss * zoom)), maxWidth);
-  const height = Math.min(Math.max(1, Math.round(heightCss * zoom)), maxHeight);
-  const x = Math.min(
-    Math.max(Math.round(ownerBounds.x + (ownerBounds.width - width) / 2), workArea.x),
-    workArea.x + workArea.width - width,
-  );
-  const y = Math.min(
-    Math.max(Math.round(ownerBounds.y + (ownerBounds.height - height) / 2), workArea.y),
-    workArea.y + workArea.height - height,
-  );
-  return { x, y, width, height };
+/** Full-owner overlay bounds clamped to the owner's display work area. */
+function dialogWindowBounds(): Rectangle | null {
+  if (mainWindow === null || mainWindow.isDestroyed()) {
+    return null;
+  }
+  const owner = mainWindow.getContentBounds();
+  const workArea = screen.getDisplayMatching(owner).workArea;
+  return getDialogOverlayBounds(owner, workArea);
 }
 
-/** Shows a measured dialog window over the main window and focuses it. */
+/** Fits a dialog window to the owner's visible overlay area. */
+function syncDialogWindowBounds(record: DialogWindowRecord): void {
+  if (record.window.isDestroyed()) {
+    return;
+  }
+  const bounds = dialogWindowBounds();
+  if (bounds === null) {
+    return;
+  }
+  const current = record.window.getBounds();
+  if (
+    current.x !== bounds.x ||
+    current.y !== bounds.y ||
+    current.width !== bounds.width ||
+    current.height !== bounds.height
+  ) {
+    record.window.setBounds(bounds);
+  }
+}
+
+/** Shows the dialog overlay over the main window and focuses it. */
 function showDialogWindow(record: DialogWindowRecord): void {
   if (record.readyFallback !== undefined) {
     clearTimeout(record.readyFallback);
     record.readyFallback = undefined;
   }
+  applyDialogZoom(record.window);
+  syncDialogWindowBounds(record);
   record.visible = true;
   record.window.show();
   record.window.moveTop();
   record.window.focus();
   refreshDialogModality();
-}
-
-function applyDialogWindowSize({ width, height }: DialogWindowSizeMessage): void {
-  const record = dialogWindow;
-  if (record === null || record.window.isDestroyed()) {
-    return;
-  }
-  record.window.setBounds(dialogWindowBounds(record, width, height));
-  if (!record.visible) {
-    showDialogWindow(record);
-  }
 }
 
 function setupDialogWindow(childWindow: BrowserWindow): void {
@@ -535,28 +530,32 @@ function setupDialogWindow(childWindow: BrowserWindow): void {
   childWindow.setMenu(null);
   childWindow.setMenuBarVisibility(false);
   childWindow.webContents.on('will-navigate', (event) => event.preventDefault());
-  // Match the app zoom: dialog content is measured in CSS pixels and converted
-  // to DIP screen coordinates by the main process.
+  // A reused window outlives zoom changes: match the app zoom on every open.
   applyDialogZoom(childWindow);
-  // Lay the hidden dialog out at the main window's size before the first
-  // measurement: a dialog that sizes itself from its available width must see
-  // the full owner area, not the initial popup size.
-  if (mainWindow !== null && !mainWindow.isDestroyed()) {
-    const ownerBounds = mainWindow.getContentBounds();
-    if (ownerBounds.width > 0 && ownerBounds.height > 0) {
-      childWindow.setBounds(ownerBounds);
+  // Lay the hidden overlay out at the owner overlay size before the first
+  // paint, so the dialog document viewport matches the visible owner area.
+  syncDialogWindowBounds(record);
+
+  const owner = mainWindow;
+  const resyncOwnerBounds = () => {
+    if (record.visible && dialogWindow === record) {
+      syncDialogWindowBounds(record);
     }
+  };
+  if (owner !== null && !owner.isDestroyed()) {
+    owner.on('move', resyncOwnerBounds);
+    owner.on('resize', resyncOwnerBounds);
   }
 
-  // A dialog that never reports a measured size would stay hidden while its
-  // modal parent is blocked, locking the app; show it anyway as a last resort.
+  // A dialog that never reports ready would stay hidden while its modal parent
+  // is blocked, locking the app; show it anyway as a last resort.
   record.readyFallback = setTimeout(() => {
     if (dialogWindow !== record || record.visible) {
       return;
     }
-    console.warn('Dialog window never reported a measured size');
+    console.warn('Dialog window never reported ready');
     if (!childWindow.isDestroyed()) {
-      childWindow.setBounds(dialogWindowBounds(record, 640, 480));
+      syncDialogWindowBounds(record);
       showDialogWindow(record);
     }
   }, 3000);
@@ -565,6 +564,10 @@ function setupDialogWindow(childWindow: BrowserWindow): void {
     if (record.readyFallback !== undefined) {
       clearTimeout(record.readyFallback);
       record.readyFallback = undefined;
+    }
+    if (owner !== null && !owner.isDestroyed()) {
+      owner.removeListener('move', resyncOwnerBounds);
+      owner.removeListener('resize', resyncOwnerBounds);
     }
     if (dialogWindow !== record) {
       // A newer dialog window already replaced this record.
@@ -723,16 +726,20 @@ function createWindow() {
       about: 'About',
     };
 
-    // Dialog window: borderless, modal to the main window, hidden until the
-    // React dialog is measured (DIALOG_WINDOW_READY).
-    // TODO(platform): verify on macOS that this modal child stays borderless
-    // and honors the measured bounds instead of becoming a native sheet; use a
-    // non-modal borderless window there if it does not.
+    // Dialog window: borderless, transparent modal overlay covering the owner
+    // content area, hidden until the React dialog host is ready
+    // (DIALOG_WINDOW_READY).
+    // TODO(platform): verify on macOS that this modal child stays a transparent
+    // full-owner overlay instead of becoming a native sheet; use a non-modal
+    // borderless window there if it does not.
     if (frameName === DIALOG_WINDOW_FRAME_NAME) {
       return {
         action: 'allow',
         overrideBrowserWindowOptions: {
           frame: false,
+          transparent: true,
+          backgroundColor: '#00000000',
+          hasShadow: false,
           roundedCorners: false,
           parent: mainWindow,
           modal: true,
@@ -743,7 +750,6 @@ function createWindow() {
           fullscreenable: false,
           resizable: false,
           icon: AppIcon,
-          backgroundColor: '#1c1e23',
           width: 720,
           height: 520,
         },
@@ -1692,14 +1698,18 @@ ipcMain.handle(DOCK_FLOAT_GET_CURSOR, (): DockFloatCursorMessage => screen.getCu
 
 // Dialog windows --------------------------------------------------------------
 
-MainMessenger.onDialogWindowReady((msg) => applyDialogWindowSize(msg));
-
-MainMessenger.onDialogWindowResize((msg) => applyDialogWindowSize(msg));
+MainMessenger.onDialogWindowReady(() => {
+  const record = dialogWindow;
+  if (record === null || record.window.isDestroyed() || record.visible) {
+    return;
+  }
+  showDialogWindow(record);
+});
 
 MainMessenger.onDialogWindowClose(() => closeDialogWindow());
 
-// The dialog host sizes itself from the main-window bounds before measuring;
-// display work areas keep the window inside the main window's monitor.
+// The dialog host reads the main-window bounds, work area and zoom to compute
+// the `--dialog-max-*` limits for dialog and popover content.
 ipcMain.handle(DIALOG_WINDOW_GET_OWNER_LAYOUT, (event): DialogWindowOwnerLayoutMessage => {
   const sender = BrowserWindow.fromWebContents(event.sender);
   if (sender !== null) {

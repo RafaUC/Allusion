@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { getDialogOverlayBounds } from 'common/dialogWindow';
 import { ContextMenuLayer } from 'widgets/menus';
 
 import { PanelDocumentContext } from '../contexts/PanelDocumentContext';
@@ -17,8 +18,9 @@ interface DialogWindowHostProps {
 }
 
 /**
- * Mounts the dialogs into the dialog window document, sizes the window to the
- * measured native dialog and renders the tooltip overlay in the same document.
+ * Mounts the dialogs into the full-owner transparent dialog document, reports
+ * the host ready once after the open dialog is laid out, and renders the
+ * tooltip overlay in the same document.
  *
  * Deliberately not an observer: everything it shows comes from its props and
  * the window handle, so the parent observer already drives its updates.
@@ -31,11 +33,11 @@ export const DialogWindowHost = ({ descriptors, handle }: DialogWindowHostProps)
   // open/close and nested dialog stacking.
   const [dialogSurface, setDialogSurface] = useState<HTMLElement | null>(null);
   // Dialogs are modal, so one is open at a time; if a second one appears it is
-  // mounted after the first and the window is sized to it.
+  // mounted after the first and the later one is the topmost dialog.
   const topDescriptor = descriptors[descriptors.length - 1];
   const onCloseRef = useRef(topDescriptor.onClose);
   onCloseRef.current = topDescriptor.onClose;
-  const signature = descriptors.map((descriptor) => descriptor.key).join('|');
+  const readyReportedFor = useRef<DialogWindowHandle | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -92,86 +94,44 @@ export const DialogWindowHost = ({ descriptors, handle }: DialogWindowHostProps)
     return () => observer.disconnect();
   }, [handle.root, handle.document]);
 
-  // Bound the dialog before the first measurement so the window never has to
-  // shrink from the initial popup size. CSS variables keep viewport units out
-  // of the dialog content, which would otherwise feed the window size back into
-  // its own layout.
+  // Bound dialogs and their popovers to the visible owner area. The main
+  // process sizes the transparent overlay window to these same bounds.
   useLayoutEffect(() => {
     if (layout === undefined) {
       return;
     }
     const zoom = layout.zoom || 1;
     const margin = 16;
-    const maxWidth =
-      Math.max(1, Math.min(layout.ownerBounds.width, layout.workArea.width) - margin * 2) / zoom;
-    const maxHeight =
-      Math.max(1, Math.min(layout.ownerBounds.height, layout.workArea.height) - margin * 2) / zoom;
+    const overlay =
+      getDialogOverlayBounds(layout.ownerBounds, layout.workArea) ?? layout.ownerBounds;
+    const maxWidth = Math.max(1, overlay.width - margin * 2) / zoom;
+    const maxHeight = Math.max(1, overlay.height - margin * 2) / zoom;
     handle.root.style.setProperty('--dialog-max-width', `${maxWidth}px`);
     handle.root.style.setProperty('--dialog-max-height', `${maxHeight}px`);
   }, [layout, handle.root]);
 
+  // Report readiness once per opened dialog window, after the dialog's own open
+  // effect and paint, so the main process can show the overlay.
   useEffect(() => {
-    if (layout === undefined) {
+    if (layout === undefined || readyReportedFor.current === handle) {
       return;
     }
-    const root = handle.root;
-    let ready = false;
-    let lastWidth = 0;
-    let lastHeight = 0;
-    let animationFrame = 0;
-
-    const measure = () => {
-      const dialogs = root.querySelectorAll('dialog[open]');
-      if (dialogs.length === 0) {
-        return;
-      }
-      const dialog = dialogs[dialogs.length - 1];
-      const rect = dialog.getBoundingClientRect();
-      const width = Math.ceil(rect.width);
-      const height = Math.ceil(rect.height);
-      if (width <= 0 || height <= 0) {
-        return;
-      }
-      const message = {
-        width,
-        height,
-      };
-      if (!ready) {
-        ready = true;
-        lastWidth = width;
-        lastHeight = height;
-        RendererMessenger.dialogWindowReady(message);
-      } else if (width !== lastWidth || height !== lastHeight) {
-        lastWidth = width;
-        lastHeight = height;
-        RendererMessenger.dialogWindowResize(message);
-      }
-    };
-
-    const scheduleMeasure = () => {
-      cancelAnimationFrame(animationFrame);
-      animationFrame = requestAnimationFrame(measure);
-    };
-    const observer = new ResizeObserver(scheduleMeasure);
-    observer.observe(root);
-    for (const dialog of Array.from(root.querySelectorAll('dialog'))) {
-      observer.observe(dialog);
-    }
-    // Resize notifications for an element in another document are not reliably
-    // delivered by this window's observer, so poll the measured box as well.
-    // `measure` only sends when the box actually changed.
-    const poll = window.setInterval(measure, 250);
-    // The native dialog opens in its own effect; measure after that commit.
-    animationFrame = requestAnimationFrame(() => {
-      animationFrame = requestAnimationFrame(measure);
+    const ownerWindow = handle.document.defaultView ?? window;
+    let cancelled = false;
+    let frame = ownerWindow.requestAnimationFrame(() => {
+      frame = ownerWindow.requestAnimationFrame(() => {
+        if (cancelled || readyReportedFor.current === handle) {
+          return;
+        }
+        readyReportedFor.current = handle;
+        RendererMessenger.dialogWindowReady();
+      });
     });
-
     return () => {
-      observer.disconnect();
-      window.clearInterval(poll);
-      cancelAnimationFrame(animationFrame);
+      cancelled = true;
+      ownerWindow.cancelAnimationFrame(frame);
     };
-  }, [layout, handle, signature]);
+  }, [layout, handle]);
 
   // Escape closes the dialog through the native `cancel` path, so each dialog
   // keeps its own cancel logic (discarding a new location, for example). Alerts
