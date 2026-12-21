@@ -124,7 +124,7 @@ const TaggingServiceConfig = observer(() => {
         or any custom tagging endpoint must be running.
       </Callout>
       <Callout icon={IconSet.INFO}>
-        <div style={{ overflowY: 'auto', height: '240px' }}>
+        <div className="tagging-service-contract">
           {'The endpoint must accept a JSON request with the format:'}
           <pre>{'{ "file": "<absolute_path>" }'}</pre>
           {
