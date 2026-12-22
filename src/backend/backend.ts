@@ -1886,7 +1886,7 @@ function applyExtraPropertyCondition(
           subquery = subquery.where(sql`lower_unicode(${sql.ref('epValues.textValue')})`, '=', innerValue.toLowerCase());
           break;
         case 'notEqual':
-          subquery = subquery.where('epValues.textValue', '=', innerValue);
+          subquery = subquery.where('epValues.textValue', '!=', innerValue);
           break;
         case 'contains':
           subquery = subquery.where('epValues.textValue', 'like', `%${innerValue}%`);
