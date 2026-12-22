@@ -25,7 +25,10 @@ import { TagPaletteDTO } from './tagPalette';
  * * searches (list).
  */
 export interface DataStorage {
-  fetchTags(): Promise<TagDTO[]>;
+  fetchTags(ids?: ID[]): Promise<TagDTO[]>;
+  fetchTagsModifiedSince(modifiedAt: number): Promise<TagDTO[]>;
+  fetchMaxTagModifiedAt(): Promise<number>;
+  fetchChangeVersions(): Promise<Record<string, number>>;
   fetchFiles(
     order: OrderBy<FileDTO>,
     fileOrder: OrderDirection,

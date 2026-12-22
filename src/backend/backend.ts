@@ -68,6 +68,8 @@ import { IS_DEV } from 'common/process';
 import {
   checkWriteAccess,
   ProtocolInitOptions,
+  readChangeVersions,
+  readMaxTagModifiedAt,
   WriteRefusal,
   WriteRefusalReason,
 } from './writeProtocol';
@@ -96,7 +98,8 @@ export default class Backend implements DataStorage {
 
   constructor() {
     // Must call init() before using to init the properties.
-    return USE_TIMING_PROXY ? createTimingProxy(this) : this;
+    const tracked = createWriteTrackingProxy(this);
+    return USE_TIMING_PROXY ? createTimingProxy(tracked) : tracked;
   }
 
   async init(
@@ -248,52 +251,120 @@ export default class Backend implements DataStorage {
     return false;
   }
 
-  async fetchTags(): Promise<TagDTO[]> {
-    console.info('SQLite: Fetching tags...');
-    const tags = (
-      await this.#db
-        .selectFrom('tags')
-        .selectAll('tags')
-        .select((eb) => [
-          jsonArrayFrom(
-            eb
-              .selectFrom('subTags')
-              .select('subTags.subTagId')
-              .whereRef('subTags.tagId', '=', 'tags.id')
-              .orderBy('subTags.idx'),
-          ).as('subTags'),
-          jsonArrayFrom(
-            eb
-              .selectFrom('tagImplications')
-              .select('tagImplications.impliedTagId')
-              .whereRef('tagImplications.tagId', '=', 'tags.id'),
-          ).as('impliedTags'),
-          jsonArrayFrom(
-            eb
-              .selectFrom('tagAliases')
-              .select('tagAliases.alias')
-              .whereRef('tagAliases.tagId', '=', 'tags.id'),
-          ).as('aliases'),
-        ])
-        .execute()
-    )
-      // convert data into TagDTO format
-      .map((dbTag) => ({
-        id: dbTag.id,
-        name: dbTag.name,
-        dateAdded: deserializeDate(dbTag.dateAdded),
-        color: dbTag.color,
-        subTags: dbTag.subTags.map((st) => st.subTagId),
-        impliedTags: dbTag.impliedTags.map((it) => it.impliedTagId),
-        isHidden: deserializeBoolean(dbTag.isHidden),
-        isVisibleInherited: deserializeBoolean(dbTag.isVisibleInherited),
-        isHeader: deserializeBoolean(dbTag.isHeader),
-        aliases: dbTag.aliases.map((a) => a.alias),
-        description: dbTag.description,
-        fileCount: dbTag.fileCount,
-        isFileCountDirty: deserializeBoolean(dbTag.isFileCountDirty),
-      }));
-    return tags;
+  /**
+   * Waits until every tracked mutating backend call has settled. Used by the
+   * write protocol before handing the grant over or releasing it.
+   */
+  async waitForPendingWrites(timeoutMs: number = PENDING_WRITES_TIMEOUT_MS): Promise<void> {
+    const tracker = writeTrackers.get(this);
+    if (!tracker) {
+      return;
+    }
+    const deadline = Date.now() + timeoutMs;
+    while (tracker.pending.size > 0) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        // The timeout is the failure reported to the caller, so a write that
+        // rejected while another was still pending does not resurface later.
+        tracker.errors.length = 0;
+        throw new Error(`Timed out waiting for ${tracker.pending.size} pending backend writes`);
+      }
+      let timeoutId: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<never>((_, reject) => {
+        timeoutId = setTimeout(
+          () => reject(new Error('Timed out waiting for pending backend writes')),
+          remaining,
+        );
+      });
+      try {
+        await Promise.race([Promise.allSettled(Array.from(tracker.pending)), timeout]);
+      } catch (error) {
+        tracker.errors.length = 0;
+        throw error;
+      } finally {
+        clearTimeout(timeoutId);
+      }
+    }
+    if (tracker.errors.length > 0) {
+      const [error] = tracker.errors;
+      tracker.errors.length = 0;
+      throw error;
+    }
+  }
+
+  async fetchTags(ids?: ID[]): Promise<TagDTO[]> {
+    console.info('SQLite: Fetching tags...', ids ? { ids: ids.length } : undefined);
+    return this.queryTags(ids);
+  }
+
+  async fetchTagsModifiedSince(modifiedAt: number): Promise<TagDTO[]> {
+    console.info('SQLite: Fetching tags modified since...', modifiedAt);
+    return this.queryTags(undefined, modifiedAt);
+  }
+
+  async fetchMaxTagModifiedAt(): Promise<number> {
+    return readMaxTagModifiedAt(this.#db);
+  }
+
+  async fetchChangeVersions(): Promise<Record<string, number>> {
+    const versions = await readChangeVersions(this.#db);
+    return { ...versions };
+  }
+
+  /** Shared tag query used by the full, id-filtered and modified-since reads. */
+  private async queryTags(ids?: ID[], modifiedSince?: number): Promise<TagDTO[]> {
+    if (ids !== undefined && ids.length === 0) {
+      return [];
+    }
+    let query = this.#db
+      .selectFrom('tags')
+      .selectAll('tags')
+      .select((eb) => [
+        jsonArrayFrom(
+          eb
+            .selectFrom('subTags')
+            .select('subTags.subTagId')
+            .whereRef('subTags.tagId', '=', 'tags.id')
+            .orderBy('subTags.idx'),
+        ).as('subTags'),
+        jsonArrayFrom(
+          eb
+            .selectFrom('tagImplications')
+            .select('tagImplications.impliedTagId')
+            .whereRef('tagImplications.tagId', '=', 'tags.id'),
+        ).as('impliedTags'),
+        jsonArrayFrom(
+          eb
+            .selectFrom('tagAliases')
+            .select('tagAliases.alias')
+            .whereRef('tagAliases.tagId', '=', 'tags.id'),
+        ).as('aliases'),
+      ]);
+    if (ids !== undefined) {
+      query = query.where('tags.id', 'in', ids);
+    }
+    if (modifiedSince !== undefined) {
+      query = query.where('tags.modifiedAt', '>', modifiedSince);
+    }
+    return (
+      (await query.execute())
+        // convert data into TagDTO format
+        .map((dbTag) => ({
+          id: dbTag.id,
+          name: dbTag.name,
+          dateAdded: deserializeDate(dbTag.dateAdded),
+          color: dbTag.color,
+          subTags: dbTag.subTags.map((st) => st.subTagId),
+          impliedTags: dbTag.impliedTags.map((it) => it.impliedTagId),
+          isHidden: deserializeBoolean(dbTag.isHidden),
+          isVisibleInherited: deserializeBoolean(dbTag.isVisibleInherited),
+          isHeader: deserializeBoolean(dbTag.isHeader),
+          aliases: dbTag.aliases.map((a) => a.alias),
+          description: dbTag.description,
+          fileCount: dbTag.fileCount,
+          isFileCountDirty: deserializeBoolean(dbTag.isFileCountDirty),
+        }))
+    );
   }
 
   // Original implementation by Pianissi
@@ -1449,6 +1520,84 @@ export default class Backend implements DataStorage {
     // reinit and restore it at startup relying in the backup-scheduler checkAndRestoreDB behaviour.
     await this.#restoreEmpty();
   }
+}
+
+// Creates a proxy that tracks the promises of mutating Backend methods so the
+// write protocol can drain them before a handover. Composable with the timing
+// proxy and always active, unlike the dev-only timing wrapper.
+const PENDING_WRITES_TIMEOUT_MS = 10_000;
+
+/** Backend methods that persist data; tracked so a handover can drain them. */
+const MUTATING_METHODS: ReadonlySet<string> = new Set([
+  'createTag',
+  'createFilesFromPath',
+  'createLocation',
+  'createSearch',
+  'createExtraProperty',
+  'createTagPalette',
+  'saveTag',
+  'upsertTag',
+  'saveFiles',
+  'saveLocation',
+  'upsertLocation',
+  'saveSearch',
+  'upsertSearch',
+  'saveExtraProperty',
+  'upsertExtraProperty',
+  'saveTagPalette',
+  'upsertTagPalette',
+  'mergeTags',
+  'removeTags',
+  'removeFiles',
+  'removeLocation',
+  'optimizeDatabase',
+  'removeSearch',
+  'removeExtraProperties',
+  'removeTagPalettes',
+  'addTagsToFiles',
+  'removeTagsFromFiles',
+  'clearTagsFromFiles',
+  'clear',
+]);
+
+type WriteTracker = {
+  pending: Set<Promise<void>>;
+  errors: unknown[];
+};
+
+const writeTrackers = new WeakMap<object, WriteTracker>();
+
+function createWriteTrackingProxy<T extends object>(obj: T): T {
+  writeTrackers.set(obj, { pending: new Set(), errors: [] });
+  return new Proxy(obj, {
+    get(target, prop, receiver) {
+      const original = Reflect.get(target, prop, receiver);
+      if (typeof original !== 'function') {
+        return original;
+      }
+      if (typeof prop !== 'string' || !MUTATING_METHODS.has(prop)) {
+        return (...args: unknown[]) => original.apply(target, args);
+      }
+      const tracker = writeTrackers.get(target);
+      return (...args: unknown[]) => {
+        const result = original.apply(target, args);
+        if (tracker) {
+          const tracked = Promise.resolve(result) as Promise<void>;
+          tracker.pending.add(tracked);
+          // Observe settlement for the tracker without swallowing the
+          // rejection the caller still receives through `result`.
+          tracked.then(
+            () => tracker.pending.delete(tracked),
+            (error) => {
+              tracker.pending.delete(tracked);
+              tracker.errors.push(error);
+            },
+          );
+        }
+        return result;
+      };
+    },
+  });
 }
 
 // Creates a proxy that wraps the Backend instance to log the execution time of its methods.
