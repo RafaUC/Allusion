@@ -1016,25 +1016,45 @@ const VirtualizedTreeComponent = forwardRef(function VirtualizedTreeComponent(
   //  listRenderIndexes.current = props;
   //}).current;
 
-  useEffect(() => {
-    let rafID = 0;
-    const observer = new ResizeObserver(([entry]) => {
-      if (rafID) {
-        cancelAnimationFrame(rafID);
-      }
-      rafID = requestAnimationFrame(() => {
-        const { width, height } = entry.contentRect;
-        contHeightRef.current = height;
-        setContSize({ width, height });
-      });
-    });
-    if (containerRef.current) {
-      observer.observe(containerRef.current);
+  // Measure the live layout box of the tree container. The panel can stay
+  // mounted while hidden (inactive dock tab, collapsed pane) or be portaled into
+  // a floating window's document, where observers created from this window are
+  // not reliably notified. Reading the element directly and using its owner
+  // document's ResizeObserver/requestAnimationFrame keeps the virtualized list
+  // sized after the panel becomes visible or moves between documents.
+  useLayoutEffect(() => {
+    const container = containerRef.current;
+    if (!container) {
+      return;
     }
+    const view = container.ownerDocument.defaultView ?? window;
+    let rafID = 0;
+    const measure = () => {
+      const width = container.clientWidth;
+      const height = container.clientHeight;
+      contHeightRef.current = height;
+      setContSize((prev) =>
+        prev.width === width && prev.height === height ? prev : { width, height },
+      );
+    };
+    const scheduleMeasure = () => {
+      if (rafID) {
+        view.cancelAnimationFrame(rafID);
+      }
+      rafID = view.requestAnimationFrame(() => {
+        rafID = 0;
+        measure();
+      });
+    };
+    measure();
+    const observer = new view.ResizeObserver(scheduleMeasure);
+    observer.observe(container);
+    view.addEventListener('resize', scheduleMeasure);
     return () => {
       observer.disconnect();
+      view.removeEventListener('resize', scheduleMeasure);
       if (rafID) {
-        cancelAnimationFrame(rafID);
+        view.cancelAnimationFrame(rafID);
       }
     };
   }, []);

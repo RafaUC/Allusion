@@ -39,3 +39,32 @@ export const DIALOG_KEYS = [
 ] as const;
 
 export type DialogKey = (typeof DIALOG_KEYS)[number];
+
+/** Screen-space rectangle in DIP coordinates. */
+export interface DialogOverlayBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Intersects the owner window content bounds with its display work area so the
+ * transparent dialog overlay and the popovers inside it stay on-screen.
+ * Returns null when the rectangles do not overlap.
+ */
+export function getDialogOverlayBounds(
+  ownerBounds: DialogOverlayBounds,
+  workArea: DialogOverlayBounds,
+): DialogOverlayBounds | null {
+  const x = Math.max(ownerBounds.x, workArea.x);
+  const y = Math.max(ownerBounds.y, workArea.y);
+  const right = Math.min(ownerBounds.x + ownerBounds.width, workArea.x + workArea.width);
+  const bottom = Math.min(ownerBounds.y + ownerBounds.height, workArea.y + workArea.height);
+  const width = right - x;
+  const height = bottom - y;
+  if (width <= 0 || height <= 0) {
+    return null;
+  }
+  return { x, y, width, height };
+}

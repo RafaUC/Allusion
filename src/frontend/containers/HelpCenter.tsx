@@ -779,6 +779,17 @@ const PAGE_DATA: () => IPageData[] = () => [
               {' "Tagging... > Auto Tag Selected Using Tagging Service" '}
               option in the file context menu.
             </p>
+            <p>
+              You can also offer existing extra properties to the tagging service under
+              {' "Tagging Service Extra Properties" '}
+              in Settings &gt; Background Processes. Pick properties with the extra property
+              selector and review them in the list below it. By default, the
+              {' "Keep existing values" '}
+              policy only fills properties that are currently absent on a file and never overwrites
+              manual values; choosing {' "Overwrite existing values" '}
+              replaces existing values too. The selection and policy are stored with your local
+              application preferences, not in the database.
+            </p>
             <h4>API Implementation Specifications</h4>
             <p>
               To interface properly with the application, your local server must expose a base URL
@@ -793,6 +804,25 @@ const PAGE_DATA: () => IPageData[] = () => [
             <div style={{ paddingLeft: '8px' }}>
               <strong>Request Body Format:</strong>
               <pre>{'{ "file": "<absolute_path>" }'}</pre>
+              <p>
+                When extra properties are selected, the request also includes an optional
+                <code>extraProperties</code> array of the offered existing definitions:
+              </p>
+              <pre>
+                {'{'}
+                <br />
+                {'  "file": "<absolute_path>",'}
+                <br />
+                {'  "extraProperties": ['}
+                <br />
+                {'    { "id": "<property_id>", "name": "<name>", "type": "text" | "number" },'}
+                <br />
+                {'    ... etc.'}
+                <br />
+                {'  ]'}
+                <br />
+                {'}'}
+              </pre>
               <strong>Expected Response Format:</strong>
               <pre>
                 {'{'}
@@ -805,10 +835,25 @@ const PAGE_DATA: () => IPageData[] = () => [
                 <br />
                 {'    ... etc.'}
                 <br />
-                {'  ]'}
+                {'  ],'}
+                <br />
+                {'  "extraProperties": {'}
+                <br />
+                {'    "<property_id>": "<text or number value>"'}
+                <br />
+                {'  }'}
                 <br />
                 {'}'}
               </pre>
+              <p>
+                The response <code>extraProperties</code> map is optional and keyed by offered
+                property id; an omitted id means no proposal. Values are validated against the
+                offered property type, and new extra property definitions are never created
+                automatically. Returned values are applied according to the configured conflict
+                policy. Older services that ignore the request field and return only
+                <code>tags</code> keep working; the application also retries once without
+                <code>extraProperties</code> if a service rejects the field with a validation error.
+              </p>
             </div>
             <h4>2. Allowed Files Pre-Filter Endpoint</h4>
             <p>

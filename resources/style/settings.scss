@@ -34,6 +34,31 @@
     gap: 0.25rem;
   }
 
+  .callout-body {
+    min-width: 0;
+  }
+
+  .tagging-service-contract {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    height: 170px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    resize: vertical;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+
+    pre {
+      max-width: 100%;
+      overflow-x: hidden;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+  }
+
   .vstack {
     flex-direction: column;
   }

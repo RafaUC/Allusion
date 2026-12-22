@@ -16,9 +16,7 @@ import {
   DIALOG_WINDOW_CLOSE,
   DIALOG_WINDOW_CLOSED,
   DIALOG_WINDOW_READY,
-  DIALOG_WINDOW_RESIZE,
   DRAG_EXPORT,
-  DialogWindowSizeMessage,
   DockFloatBoundsMessage,
   DockFloatFocusMessage,
   DockFloatIdMessage,
@@ -245,11 +243,7 @@ export class MainMessenger {
 
   static sendDockFloatDisplaysChanged = (wc: WebContents) => wc.send(DOCK_FLOAT_DISPLAYS_CHANGED);
 
-  static onDialogWindowReady = (cb: (msg: DialogWindowSizeMessage) => void) =>
-    ipcMain.on(DIALOG_WINDOW_READY, (_, msg: DialogWindowSizeMessage) => cb(msg));
-
-  static onDialogWindowResize = (cb: (msg: DialogWindowSizeMessage) => void) =>
-    ipcMain.on(DIALOG_WINDOW_RESIZE, (_, msg: DialogWindowSizeMessage) => cb(msg));
+  static onDialogWindowReady = (cb: () => void) => ipcMain.on(DIALOG_WINDOW_READY, () => cb());
 
   static onDialogWindowClose = (cb: () => void) => ipcMain.on(DIALOG_WINDOW_CLOSE, () => cb());
 

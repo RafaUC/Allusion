@@ -36,6 +36,10 @@ import { InheritedTagsVisibilityModeType } from './UiStore';
 import { clamp } from 'common/core';
 import { RendererMessenger } from 'src/ipc/renderer';
 import { serializeDate } from 'src/backend/schemaTypes';
+import type {
+  TaggingServiceExtraPropertyDefinition,
+  TaggingServiceExtraPropertyValues,
+} from './ExtraPropertyStore';
 
 export const FILE_STORAGE_KEY = 'Allusion_File';
 const LOG_SCOPE = '[FileStore]';
@@ -401,17 +405,42 @@ class FileStore {
     file.addTags(matches);
   }
 
-  @action.bound private async getTagNamesUsingTaggingService(file: ClientFile) {
+  @action.bound private async getTagNamesUsingTaggingService(
+    file: ClientFile,
+    offeredExtraProperties: TaggingServiceExtraPropertyDefinition[],
+  ): Promise<
+    { tagNames: string[]; extraProperties: TaggingServiceExtraPropertyValues } | undefined
+  > {
     const taggingServiceURL = this.rootStore.uiStore.taggingServiceURL;
-    const response = await fetch(taggingServiceURL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ file: file.absolutePath }),
-    }).catch((error) => {
-      throw new Error(`Error while performing the request to the tagging service: ${error}`);
-    });
+    const extraPropertyStore = this.rootStore.extraPropertyStore;
+    const requestTaggingService = (body: Record<string, unknown>) =>
+      fetch(taggingServiceURL, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      }).catch((error) => {
+        throw new Error(`Error while performing the request to the tagging service: ${error}`);
+      });
+
+    let response = await requestTaggingService(
+      extraPropertyStore.buildTaggingServiceRequestBody(file.absolutePath, offeredExtraProperties),
+    );
+    if (
+      !response.ok &&
+      extraPropertyStore.shouldRetryTaggingRequestWithoutExtraProperties(
+        response.status,
+        offeredExtraProperties.length,
+      )
+    ) {
+      console.warn(
+        `Tagging service rejected extraProperties (status ${response.status}); retrying without extra properties.`,
+      );
+      response = await requestTaggingService(
+        extraPropertyStore.buildTaggingServiceRequestBody(file.absolutePath, []),
+      );
+    }
 
     // Process the response. If there are errors, show them in the console.
     // but do not throw to allow the rest of the files to be processed.
@@ -427,7 +456,17 @@ class FileStore {
             console.warn('Possible invalid tag data format: no "name" found.');
             return;
           }
-          return tagNames;
+          const parsedExtraProperties = extraPropertyStore.parseTaggingServiceExtraProperties(
+            responseData.extraProperties,
+            offeredExtraProperties,
+          );
+          if (parsedExtraProperties.ignored.length > 0) {
+            console.warn(
+              'Tagging service returned ignored extra property value(s):',
+              parsedExtraProperties.ignored.join(', '),
+            );
+          }
+          return { tagNames, extraProperties: parsedExtraProperties.values };
         } else if (responseData.error) {
           console.error('Tagging service response error: ', responseData.error);
         } else {
@@ -502,11 +541,15 @@ class FileStore {
       return;
     }
     this.isTaggingWithService = true;
-    const taggingServiceURL = this.rootStore.uiStore.taggingServiceURL;
-    const isAllFilesSelected = this.rootStore.uiStore.isAllFilesSelected;
-    const selectedFiles = Array.from(this.rootStore.uiStore.fileSelection);
+    const uiStore = this.rootStore.uiStore;
+    const extraPropertyStore = this.rootStore.extraPropertyStore;
+    const taggingServiceURL = uiStore.taggingServiceURL;
+    const isAllFilesSelected = uiStore.isAllFilesSelected;
+    const selectedFiles = Array.from(uiStore.fileSelection);
     const selectedIndex = new Map(selectedFiles.map((f, i) => [f.id, i]));
-    const N = this.rootStore.uiStore.taggingServiceParallelRequests;
+    const offeredExtraProperties: TaggingServiceExtraPropertyDefinition[] =
+      extraPropertyStore.getTaggingServiceExtraPropertyDefinitions();
+    const N = uiStore.taggingServiceParallelRequests;
     const batchSize = 25;
     const numFiles = isAllFilesSelected ? this.numFilteredFiles : selectedFiles.length;
     const toastKey = 'tagging-using-service';
@@ -591,12 +634,45 @@ class FileStore {
             files[batchIndex] = file;
           }
           const currentSuccessCount = successCount;
-          const generatedTagNames = await this.getTagNamesUsingTaggingService(file);
-          if (!isCancelled && generatedTagNames !== undefined && generatedTagNames.length > 0) {
+          const taggingResult = await this.getTagNamesUsingTaggingService(
+            file,
+            offeredExtraProperties,
+          );
+          const generatedTagNames = taggingResult?.tagNames;
+          if (
+            !isCancelled &&
+            taggingResult !== undefined &&
+            generatedTagNames !== undefined &&
+            generatedTagNames.length > 0
+          ) {
             try {
               await this.tagFileUsingNamesOrAliases(file, generatedTagNames);
               // Add a common tag to indicate that the file was auto-tagged, allowing the user to filter them.
               await this.tagFileUsingNamesOrAliases(file, ['auto-tagged']);
+              for (const definition of offeredExtraProperties) {
+                if (
+                  !Object.prototype.hasOwnProperty.call(
+                    taggingResult.extraProperties,
+                    definition.id,
+                  )
+                ) {
+                  continue;
+                }
+                const extraProperty = extraPropertyStore.get(definition.id);
+                if (extraProperty === undefined) {
+                  continue;
+                }
+                if (
+                  extraPropertyStore.shouldApplyTaggingServiceExtraProperty(
+                    file.extraProperties.has(extraProperty),
+                  )
+                ) {
+                  file.setExtraProperty(
+                    extraProperty,
+                    taggingResult.extraProperties[definition.id],
+                  );
+                }
+              }
               // Save the file even if it has been disposed after a change of content view
               if (!file.isAutoSaveEnabled) {
                 this.save(runInAction(() => file.serialize()));

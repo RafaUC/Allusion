@@ -21,10 +21,8 @@ import {
   DIALOG_WINDOW_CLOSED,
   DIALOG_WINDOW_GET_OWNER_LAYOUT,
   DIALOG_WINDOW_READY,
-  DIALOG_WINDOW_RESIZE,
   DRAG_EXPORT,
   DialogWindowOwnerLayoutMessage,
-  DialogWindowSizeMessage,
   DisplayWorkAreaMessage,
   DockFloatBoundsMessage,
   DockFloatCursorMessage,
@@ -289,13 +287,8 @@ export class RendererMessenger {
   static getDialogWindowOwnerLayout = (): Promise<DialogWindowOwnerLayoutMessage> =>
     ipcRenderer.invoke(DIALOG_WINDOW_GET_OWNER_LAYOUT);
 
-  /** Announces a measured dialog; the main process sizes and shows its window. */
-  static dialogWindowReady = (msg: DialogWindowSizeMessage) =>
-    ipcRenderer.send(DIALOG_WINDOW_READY, msg);
-
-  /** Applies a new measured dialog content size. */
-  static dialogWindowResize = (msg: DialogWindowSizeMessage) =>
-    ipcRenderer.send(DIALOG_WINDOW_RESIZE, msg);
+  /** Announces the mounted dialog host; the main process shows the overlay. */
+  static dialogWindowReady = () => ipcRenderer.send(DIALOG_WINDOW_READY);
 
   /** Asks the main process to close the dialog window. */
   static dialogWindowClose = () => ipcRenderer.send(DIALOG_WINDOW_CLOSE);
