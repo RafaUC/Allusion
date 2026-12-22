@@ -363,13 +363,13 @@ export async function releaseGrant(
   const now = params.now ?? Date.now();
   return db.transaction().execute(async (trx) => {
     const grant = await readGrant(trx);
-    if (!grant) {
+    if (!grant || grant.owner === null) {
       return false;
     }
     if (grant.owner !== params.owner && !isGrantStale(grant, now)) {
       return false;
     }
-    let query = trx
+    const result = await trx
       .updateTable('writeGrant')
       .set({
         owner: null,
@@ -380,12 +380,9 @@ export async function releaseGrant(
         heartbeatAt: null,
         grantedAt: null,
       })
-      .where('id', '=', 1);
-    query =
-      grant.owner === null
-        ? query.where('owner', 'is', null)
-        : query.where('owner', '=', grant.owner);
-    const result = await query.executeTakeFirst();
+      .where('id', '=', 1)
+      .where('owner', '=', grant.owner)
+      .executeTakeFirst();
     return Number(result.numUpdatedRows) > 0;
   });
 }
