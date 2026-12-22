@@ -31,6 +31,7 @@ import { DB_NAME } from './backend/config';
 import fse from 'fs-extra';
 import { USE_BACKEND_AS_WORKER } from 'src/backend/config';
 import { BackendService } from 'src/frontend/workers/BackendService';
+import { ProtocolInitOptions, WriteRefusal } from 'src/backend/writeProtocol';
 import { BackupSchedulerService } from './frontend/workers/BackupSchedulerService';
 import { initializeRendererLogger } from './logger/logger-renderer';
 
@@ -385,6 +386,8 @@ async function initBackendOrWorker(
   notifyChange: () => void,
   restoreEmpty: () => Promise<void>,
   defaultBackupDirectory?: string | undefined,
+  protocol?: ProtocolInitOptions,
+  onWriteRefused?: (refusal: WriteRefusal) => void,
 ): Promise<Backend> {
   //const dbExists = await fse.pathExists(dbPath);
   let backend: Backend;
@@ -392,7 +395,14 @@ async function initBackendOrWorker(
   if (useWorker) {
     const backendService = new BackendService();
     const [remoteBackend] = await Promise.all([
-      backendService.init(dbPath, tempJsonToImport, notifyChange, restoreEmpty),
+      backendService.init(
+        dbPath,
+        tempJsonToImport,
+        notifyChange,
+        restoreEmpty,
+        protocol,
+        onWriteRefused,
+      ),
       defaultBackupDirectory ? fse.ensureDir(defaultBackupDirectory) : Promise.resolve(),
     ]);
     backend = remoteBackend as unknown as Backend;
@@ -401,7 +411,15 @@ async function initBackendOrWorker(
     // initialize backend in the main thread to safely run migrations
     backend = new Backend();
     await Promise.all([
-      backend.init(dbPath, tempJsonToImport, notifyChange, restoreEmpty),
+      backend.init(
+        dbPath,
+        tempJsonToImport,
+        notifyChange,
+        restoreEmpty,
+        'default',
+        protocol,
+        onWriteRefused,
+      ),
       defaultBackupDirectory ? fse.ensureDir(defaultBackupDirectory) : Promise.resolve(),
     ]);
   }

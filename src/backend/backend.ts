@@ -65,6 +65,12 @@ import { LocationDTO, SubLocationDTO } from 'src/api/location';
 import { ROOT_LOCATIONS_TAG_ID, ROOT_TAG_ID, TagDTO } from 'src/api/tag';
 import { jsonArrayFrom } from 'kysely/helpers/sqlite';
 import { IS_DEV } from 'common/process';
+import {
+  checkWriteAccess,
+  ProtocolInitOptions,
+  WriteRefusal,
+  WriteRefusalReason,
+} from './writeProtocol';
 import { UpdateObject } from 'kysely/dist/cjs/parser/update-set-parser';
 import { TagPaletteDTO } from 'src/api/tagPalette';
 
@@ -80,6 +86,9 @@ export default class Backend implements DataStorage {
   #dbPath!: string;
   #notifyChange!: () => void;
   #restoreEmpty!: () => Promise<void>;
+  /** Write protocol configuration; when absent every write is allowed (legacy behaviour). */
+  #protocol?: ProtocolInitOptions;
+  #onWriteRefused?: (refusal: WriteRefusal) => void;
   /** State variable that indicates if we need to recompute preAggregateJSON */
   #isQueryDirty: boolean = true;
   // Seed used to have deterministic order when order by random
@@ -96,6 +105,8 @@ export default class Backend implements DataStorage {
     notifyChange: () => void,
     restoreEmpty: () => Promise<void>,
     mode: 'default' | 'migrate' | 'readonly' = 'default',
+    protocol?: ProtocolInitOptions,
+    onWriteRefused?: (refusal: WriteRefusal) => void,
   ): Promise<void> {
     console.info(`SQLite3: Initializing database "${dbPath}"...`);
     // For some reason, if initializing the better-sqlite3 db with readonly true, later when disposing the instance,
@@ -123,6 +134,8 @@ export default class Backend implements DataStorage {
     this.#dbPath = dbPath;
     this.#notifyChange = notifyChange;
     this.#restoreEmpty = restoreEmpty;
+    this.#protocol = protocol;
+    this.#onWriteRefused = onWriteRefused;
     (this as any).MAX_VARS = await getSqliteMaxVariables(db);
 
     // Run migrations if required
@@ -194,6 +207,45 @@ export default class Backend implements DataStorage {
 
   async setSeed(seed?: number): Promise<void> {
     this.#seed = seed ?? generateSeed();
+  }
+
+  /**
+   * Write gate. Reads the grant from the database on every call so a grant lost
+   * to another process is detected on the next write. Never throws: a failing
+   * check refuses the write and a failing refusal callback is logged only.
+   */
+  async #requireWriteAccess(
+    operation: string,
+    entity: string,
+    ids: ID[] = [],
+    count: number = ids.length,
+  ): Promise<boolean> {
+    if (!this.#protocol) {
+      return true;
+    }
+    let allowed = false;
+    let reason: WriteRefusalReason = 'protocol-unavailable';
+    try {
+      const access = await checkWriteAccess(this.#db, this.#protocol.owner);
+      allowed = access.allowed;
+      reason = access.reason ?? 'protocol-unavailable';
+    } catch (error) {
+      console.error('SQLite: Write access check failed', error);
+      allowed = false;
+    }
+    if (allowed) {
+      return true;
+    }
+    const refusal: WriteRefusal = { operation, entity, ids, count, reason };
+    console.warn('SQLite: Write refused', refusal);
+    if (this.#onWriteRefused) {
+      try {
+        this.#onWriteRefused(refusal);
+      } catch (error) {
+        console.error('SQLite: Write refusal callback failed', error);
+      }
+    }
+    return false;
   }
 
   async fetchTags(): Promise<TagDTO[]> {
@@ -606,6 +658,16 @@ export default class Backend implements DataStorage {
   // Creates many files at once, and checks for duplicates in the path they are in
   async createFilesFromPath(path: string, filesDTO: FileDTO[]): Promise<void> {
     console.info('SQLite: Creating files...', path, filesDTO.length);
+    if (
+      !(await this.#requireWriteAccess(
+        'createFilesFromPath',
+        'files',
+        filesDTO.map((file) => file.id),
+        filesDTO.length,
+      ))
+    ) {
+      return;
+    }
 
     if (filesDTO.length === 0) {
       return;
@@ -657,6 +719,9 @@ export default class Backend implements DataStorage {
   }
 
   async upsertTag(tag: TagDTO): Promise<void> {
+    if (!(await this.#requireWriteAccess('upsertTag', 'tags', [tag.id], 1))) {
+      return;
+    }
     const { tagIds, tags, subTags, tagImplications, tagAliases } = normalizeTags([tag]);
     if (tags.length === 0) {
       return;
@@ -681,6 +746,16 @@ export default class Backend implements DataStorage {
 
   async saveFiles(filesDTO: FileDTO[]): Promise<void> {
     console.info('SQLite: Saving files...', { filesDTO });
+    if (
+      !(await this.#requireWriteAccess(
+        'saveFiles',
+        'files',
+        filesDTO.map((file) => file.id),
+        filesDTO.length,
+      ))
+    ) {
+      return;
+    }
     if (filesDTO.length === 0) {
       return;
     }
@@ -792,6 +867,9 @@ export default class Backend implements DataStorage {
   }
 
   async upsertLocation(location: LocationDTO): Promise<void> {
+    if (!(await this.#requireWriteAccess('upsertLocation', 'locations', [location.id], 1))) {
+      return;
+    }
     const { nodeIds, locationNodes, locations, subLocations, locationTags } = normalizeLocations([
       location,
     ]);
@@ -821,6 +899,9 @@ export default class Backend implements DataStorage {
   }
 
   async upsertSearch(search: FileSearchDTO): Promise<void> {
+    if (!(await this.#requireWriteAccess('upsertSearch', 'searches', [search.id], 1))) {
+      return;
+    }
     const { savedSearchesIds, savedSearches, searchGroups, searchCriteria } =
       normalizeSavedSearches([search]);
     if (savedSearches.length === 0) {
@@ -845,6 +926,16 @@ export default class Backend implements DataStorage {
   }
 
   async upsertExtraProperty(extraProperty: ExtraPropertyDTO): Promise<void> {
+    if (
+      !(await this.#requireWriteAccess(
+        'upsertExtraProperty',
+        'extra_properties',
+        [extraProperty.id],
+        1,
+      ))
+    ) {
+      return;
+    }
     const extraProperties: Insertable<DbExtraProperties>[] = [extraProperty].map((ep) => ({
       id: ep.id,
       type: ep.type,
@@ -863,6 +954,9 @@ export default class Backend implements DataStorage {
   }
 
   async upsertTagPalette(palette: TagPaletteDTO): Promise<void> {
+    if (!(await this.#requireWriteAccess('upsertTagPalette', 'tag_palettes', [palette.id], 1))) {
+      return;
+    }
     const { paletteIds, tagPalettes, tagPaletteItems } = normalizeTagPalettes([palette]);
     if (tagPalettes.length === 0) {
       return;
@@ -884,6 +978,11 @@ export default class Backend implements DataStorage {
 
   async mergeTags(tagToBeRemoved: ID, tagToMergeWith: ID): Promise<void> {
     console.info('SQLite: Merging tags...', { tagToBeRemoved, tagToMergeWith });
+    if (
+      !(await this.#requireWriteAccess('mergeTags', 'tags', [tagToBeRemoved, tagToMergeWith], 2))
+    ) {
+      return;
+    }
 
     await this.#db.transaction().execute(async (trx) => {
       // Merge in FileTags
@@ -923,6 +1022,9 @@ export default class Backend implements DataStorage {
 
   async removeTags(tags: ID[]): Promise<void> {
     console.info('SQLite: Removing tags...', { tags });
+    if (!(await this.#requireWriteAccess('removeTags', 'tags', tags, tags.length))) {
+      return;
+    }
     // Cascade delte in other tables deleting from tags table.
     await this.#db.deleteFrom('tags').where('id', 'in', tags).execute();
     this.#notifyChange();
@@ -930,6 +1032,9 @@ export default class Backend implements DataStorage {
 
   async removeFiles(files: ID[]): Promise<void> {
     console.info('SQLite: Removing files...', { files });
+    if (!(await this.#requireWriteAccess('removeFiles', 'files', files, files.length))) {
+      return;
+    }
     // Cascade delte in other tables deleting from files table.
     await this.#db.deleteFrom('files').where('id', 'in', files).execute();
     this.#notifyChange();
@@ -937,6 +1042,9 @@ export default class Backend implements DataStorage {
 
   async removeLocation(location: ID): Promise<void> {
     console.info('SQLite: Removing location...', { location });
+    if (!(await this.#requireWriteAccess('removeLocation', 'locations', [location], 1))) {
+      return;
+    }
     // Cascade delte in other tables deleting from locationNodes table.
     await this.#db.deleteFrom('locationNodes').where('id', '=', location).execute();
     // Run VACUUM to free disk space after large deletions.
@@ -946,6 +1054,9 @@ export default class Backend implements DataStorage {
 
   async optimizeDatabase(): Promise<void> {
     console.info('SQLite: Optimize database and free space...');
+    if (!(await this.#requireWriteAccess('optimizeDatabase', 'database', [], 0))) {
+      return;
+    }
     await sql`PRAGMA optimize;`.execute(this.#db);
     await sql`VACUUM;`.execute(this.#db);
     this.#notifyChange();
@@ -953,6 +1064,9 @@ export default class Backend implements DataStorage {
 
   async removeSearch(search: ID): Promise<void> {
     console.info('SQLite: Removing search...', { search });
+    if (!(await this.#requireWriteAccess('removeSearch', 'searches', [search], 1))) {
+      return;
+    }
     // Cascade delte in other tables deleting from savedSearches table.
     await this.#db.deleteFrom('savedSearches').where('id', '=', search).execute();
     this.#notifyChange();
@@ -960,6 +1074,16 @@ export default class Backend implements DataStorage {
 
   async removeExtraProperties(extraPropertyIDs: ID[]): Promise<void> {
     console.info('SQLite: Removing extra properties...', { extraPropertyIDs });
+    if (
+      !(await this.#requireWriteAccess(
+        'removeExtraProperties',
+        'extra_properties',
+        extraPropertyIDs,
+        extraPropertyIDs.length,
+      ))
+    ) {
+      return;
+    }
     // Cascade delte in other tables deleting from extraProperties table.
     await this.#db.deleteFrom('extraProperties').where('id', 'in', extraPropertyIDs).execute();
     this.#notifyChange();
@@ -967,6 +1091,16 @@ export default class Backend implements DataStorage {
 
   async removeTagPalettes(paletteIds: ID[]): Promise<void> {
     console.info('SQLite: Removing tag palettes...', { paletteIds });
+    if (
+      !(await this.#requireWriteAccess(
+        'removeTagPalettes',
+        'tag_palettes',
+        paletteIds,
+        paletteIds.length,
+      ))
+    ) {
+      return;
+    }
     // Cascade delte in tagPaletteItems deleting from tagPalettes table.
     await this.#db.deleteFrom('tagPalettes').where('id', 'in', paletteIds).execute();
     this.#notifyChange();
@@ -974,6 +1108,9 @@ export default class Backend implements DataStorage {
 
   async addTagsToFiles(tagIds: ID[], criteria?: ConditionGroupDTO<FileDTO>): Promise<void> {
     console.info('SQLite: Add tags to filtered files...', { criteria, tagIds });
+    if (!(await this.#requireWriteAccess('addTagsToFiles', 'file_tags', tagIds, tagIds.length))) {
+      return;
+    }
     // Subquery tipado correctamente
     let fileSubquery = this.#db.selectFrom('files').select('files.id as fileId');
     fileSubquery = applyFileFilters(fileSubquery, criteria);
@@ -1000,6 +1137,11 @@ export default class Backend implements DataStorage {
 
   async removeTagsFromFiles(tagIds: ID[], criteria?: ConditionGroupDTO<FileDTO>): Promise<void> {
     console.info('SQLite: Remove tags from filtered files...', { criteria, tagIds });
+    if (
+      !(await this.#requireWriteAccess('removeTagsFromFiles', 'file_tags', tagIds, tagIds.length))
+    ) {
+      return;
+    }
 
     let fileSubquery = this.#db.selectFrom('files').select('files.id');
     fileSubquery = applyFileFilters(fileSubquery, criteria);
@@ -1015,6 +1157,9 @@ export default class Backend implements DataStorage {
 
   async clearTagsFromFiles(criteria?: ConditionGroupDTO<FileDTO>): Promise<void> {
     console.info('SQLite: Clear tags from filtered files...', { criteria });
+    if (!(await this.#requireWriteAccess('clearTagsFromFiles', 'file_tags', [], 0))) {
+      return;
+    }
     let fileSubquery = this.#db.selectFrom('files').select('files.id');
     fileSubquery = applyFileFilters(fileSubquery, criteria);
 
@@ -1282,6 +1427,9 @@ export default class Backend implements DataStorage {
 
   async clear(): Promise<void> {
     console.info('SQLite: Clearing database...');
+    if (!(await this.#requireWriteAccess('clear', 'database', [], 0))) {
+      return;
+    }
     /*
     const tables = await this.#db
       .selectFrom('sqlite_master' as any)
@@ -1687,7 +1835,11 @@ function applyStringCondition(
     case 'contains':
       return eb(sql`lower_unicode(${sql.ref(`files.${key}`)})`, 'like', `%${value.toLowerCase()}%`);
     case 'notContains':
-      return eb(sql`lower_unicode(${sql.ref(`files.${key}`)})`, 'not like', `%${value.toLowerCase()}%`);
+      return eb(
+        sql`lower_unicode(${sql.ref(`files.${key}`)})`,
+        'not like',
+        `%${value.toLowerCase()}%`,
+      );
     case 'startsWith':
       return eb(`files.${key}`, 'like', `${value}%`);
     case 'startsWithIgnoreCase':
