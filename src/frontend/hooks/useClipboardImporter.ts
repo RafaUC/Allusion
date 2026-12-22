@@ -8,6 +8,9 @@ const DEFAULT_FILE_NAME = 'image.png';
 export function useClipboardImporter(uiStore: UiStore) {
   const pasteHandle = useCallback(
     (e: ClipboardEvent) => {
+      if (!uiStore.isWritable || uiStore.isWorkspaceInert) {
+        return;
+      }
       const { items, files } = e.clipboardData!;
 
       let fileName = `allusion_${Date.now()}`;
@@ -51,7 +54,7 @@ export function useClipboardImporter(uiStore: UiStore) {
       });
       reader.readAsDataURL(blob);
     },
-    [uiStore.importDirectory],
+    [uiStore.importDirectory, uiStore.isWritable, uiStore.isWorkspaceInert],
   );
 
   return useEffect(() => {

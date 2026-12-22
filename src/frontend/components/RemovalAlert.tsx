@@ -241,6 +241,9 @@ export const MoveFilesToTrashBin = observer(() => {
   const selection = uiStore.fileSelection;
 
   const handleConfirm = action(async () => {
+    if (!uiStore.isWritable) {
+      return;
+    }
     uiStore.closeMoveFilesToTrash();
     const files = [];
     for (const file of selection) {

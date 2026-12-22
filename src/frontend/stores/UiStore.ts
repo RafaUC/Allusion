@@ -246,6 +246,15 @@ class UiStore {
 
   @observable focusTagEditor: boolean = false;
 
+  // External write protocol
+  /** False while an external process holds the write grant or the app is reconciling. */
+  @observable isWritable: boolean = true;
+  /** True while the workspace must not receive input during handover or reload. */
+  @observable isWorkspaceInert: boolean = false;
+  /** Optional banner text; empty string shows the default read-only message. */
+  @observable protocolNotice: string = '';
+  @observable isProtocolBannerVisible: boolean = false;
+
   // ---------------------------------------------------------------------------
   // Dialog / editor payloads
   // ---------------------------------------------------------------------------
@@ -823,6 +832,20 @@ class UiStore {
   @action.bound closeManyExternalFiles(): void {
     this.isManyExternalFilesOpen = false;
     this.openDialogs.delete('many-open-external');
+  }
+
+  // External write protocol
+  @action.bound setWritable(writable: boolean): void {
+    this.isWritable = writable;
+  }
+
+  @action.bound setWorkspaceInert(inert: boolean): void {
+    this.isWorkspaceInert = inert;
+  }
+
+  @action.bound setProtocolBanner(visible: boolean, message: string = ''): void {
+    this.isProtocolBannerVisible = visible;
+    this.protocolNotice = message;
   }
 
   // Tags
@@ -1677,9 +1700,13 @@ class UiStore {
     } else if (matches(hotkeyMap.toggleEditTagProperties)) {
       this.toggleEditTagProperties();
     } else if (matches(hotkeyMap.refreshSearch)) {
-      this.refresh();
+      if (this.isWritable && !this.isWorkspaceInert) {
+        this.refresh();
+      }
     } else if (matches(hotkeyMap.refreshLocationsAndDetectFileChanges)) {
-      this.refreshLocations();
+      if (this.isWritable && !this.isWorkspaceInert) {
+        this.refreshLocations();
+      }
     } else if (matches(hotkeyMap.toggleSettings)) {
       this.toggleSettings();
     } else if (matches(hotkeyMap.toggleHelpCenter)) {

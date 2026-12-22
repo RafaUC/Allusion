@@ -294,6 +294,9 @@ class FileStore {
   }
 
   @action.bound async writeTagsToFiles(_?: React.MouseEvent, onlySelected = false): Promise<void> {
+    if (!this.rootStore.uiStore.isWritable) {
+      return;
+    }
     const toastKey = 'write-tags-to-file';
     const isAllFilesSelected = this.rootStore.uiStore.isAllFilesSelected;
     const selectedFiles = Array.from(this.rootStore.uiStore.fileSelection);
@@ -357,7 +360,7 @@ class FileStore {
         }),
       );
       for (let i = 0; i < fileTagsProps.length; i++) {
-        if (cancelled()) {
+        if (cancelled() || !this.rootStore.uiStore.isWritable) {
           break;
         }
         showProgressToaster();

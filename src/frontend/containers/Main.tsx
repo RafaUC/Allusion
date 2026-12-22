@@ -13,6 +13,19 @@ import AppLayout from './AppLayout';
 const Main = () => {
   const { uiStore } = useStore();
   const data = useRef(observable({ source: undefined, target: undefined }));
+  const workspaceRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const workspace = workspaceRef.current;
+    if (!workspace) {
+      return;
+    }
+    if (uiStore.isWorkspaceInert) {
+      workspace.setAttribute('inert', '');
+    } else {
+      workspace.removeAttribute('inert');
+    }
+  }, [uiStore.isWorkspaceInert]);
 
   useEffect(() => {
     const handleDragEnd = action((event: DragEvent) => {
@@ -53,14 +66,19 @@ const Main = () => {
     } else if (matches(hotkeyMap.deselectAll)) {
       uiStore.clearFileSelection();
     } else if (matches(hotkeyMap.deleteSelection)) {
-      uiStore.openMoveFilesToTrash();
+      if (uiStore.isWritable) {
+        uiStore.openMoveFilesToTrash();
+      }
     }
   });
 
   return (
     <ContextMenuLayer>
       <TagDnDProvider value={data.current}>
-        <div className="app-workspace">
+        <div
+          ref={workspaceRef}
+          className={`app-workspace ${uiStore.isWorkspaceInert ? 'is-workspace-inert' : ''}`}
+        >
           <div onKeyDown={handleShortcuts}>
             <AppToolbar />
           </div>
