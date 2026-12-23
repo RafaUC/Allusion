@@ -4,7 +4,7 @@ import { action, computed, makeObservable, observable, runInAction } from 'mobx'
 
 import { getThumbnailPath } from 'common/fs';
 import { batchReducer, promiseAllLimit } from 'common/promise';
-import { debounce } from 'common/timeout';
+import { debounce, timeout as wait } from 'common/timeout';
 import { DataStorage, makeFileBatchFetcher } from '../../api/data-storage';
 import {
   ConditionGroupDTO,
@@ -43,6 +43,9 @@ import type {
 
 export const FILE_STORAGE_KEY = 'Allusion_File';
 const LOG_SCOPE = '[FileStore]';
+const AUTO_SAVE_DISABLE_TIMEOUT_MS = 30_000;
+const FILES_FROM_BACKEND_HANDLER_ID = 'files-from-backend';
+let autoSaveHandlerCounter = 0;
 
 type FetchArgs = [
   OrderBy<FileDTO>, //order
@@ -109,6 +112,8 @@ class FileStore {
   /** A map of file ID to its index in the file list, for quick lookups by ID */
   private readonly index = new Map<ID, number>();
 
+  private readonly disableAutoSaveHandlers = new Set<string>();
+  private readonly disableAutoSaveTimeouts = new Map<string, ReturnType<typeof setTimeout>>();
   private filesToSave: Map<ID, FileDTO> = new Map();
   private pendingSaves: number = 0;
   @observable isSaving: boolean = false;
@@ -150,6 +155,44 @@ class FileStore {
     this.debouncedRefetch = debounce(this.refetch, 1600).bind(this);
     this.debouncedSaveFilesToSave = debounce(this.saveFilesToSave, 200).bind(this);
     // reaction to keep updated properties "related" to fileList
+  }
+
+  /** True while any handler has suspended backend autosaves for file writes. */
+  get disableAutoSave(): boolean {
+    return this.disableAutoSaveHandlers.size > 0;
+  }
+
+  async setAutoSaveDisabled(
+    handlerId: string,
+    disable: boolean,
+    timeoutMs = AUTO_SAVE_DISABLE_TIMEOUT_MS,
+  ): Promise<void> {
+    if (disable) {
+      this.disableAutoSaveHandlers.add(handlerId);
+      const previousTimeout = this.disableAutoSaveTimeouts.get(handlerId);
+      if (previousTimeout !== undefined) {
+        clearTimeout(previousTimeout);
+      }
+      const timeout = setTimeout(() => {
+        this.disableAutoSaveHandlers.delete(handlerId);
+        this.disableAutoSaveTimeouts.delete(handlerId);
+        console.warn(`Auto-save disable handler timed out: ${handlerId}`);
+      }, timeoutMs);
+      this.disableAutoSaveTimeouts.set(handlerId, timeout);
+      return;
+    }
+    await wait(600);
+    this.disableAutoSaveHandlers.delete(handlerId);
+    const timeout = this.disableAutoSaveTimeouts.get(handlerId);
+    if (timeout !== undefined) {
+      clearTimeout(timeout);
+      this.disableAutoSaveTimeouts.delete(handlerId);
+    }
+  }
+
+  private createAutoSaveHandlerId(operation: string): string {
+    autoSaveHandlerCounter++;
+    return `${operation}:${autoSaveHandlerCounter}`;
   }
 
   @action.bound async readTagsFromSelectedFiles(): Promise<void> {
@@ -678,7 +721,7 @@ class FileStore {
               }
               // Save the file even if it has been disposed after a change of content view
               if (!file.isAutoSaveEnabled) {
-                this.save(runInAction(() => file.serialize()));
+                this.enqueueFileSave(runInAction(() => file.serialize()));
               }
               successCount++;
             } catch (error) {
@@ -900,7 +943,7 @@ class FileStore {
       const newClientFile = new ClientFile(this, newIFile);
       newClientFile.thumbnailPath = newThumbPath;
       this.fileList[index] = newClientFile;
-      this.save(newClientFile.serialize());
+      this.enqueueFileSave(newClientFile.serialize());
       console.info(`${LOG_SCOPE} replace-moved-file`, {
         id: file.id,
         file: file,
@@ -1378,6 +1421,17 @@ class FileStore {
   }
 
   save(file: FileDTO): void {
+    if (this.disableAutoSave) {
+      return;
+    }
+    this.enqueueFileSave(file);
+  }
+
+  /**
+   * Queues a deliberate local file write for the next flush. Unlike autosave reactions, explicit
+   * local operations must not be dropped while autosave suppression is active.
+   */
+  private enqueueFileSave(file: FileDTO): void {
     file.dateModified = new Date();
 
     // Save files in bulk so saving many files at once is faster.
@@ -1719,6 +1773,32 @@ class FileStore {
    * @returns The processed file list, index and status result.
    */
   @action private async filesFromBackend(
+    backendFiles: FileDTO[],
+    updateObservable = true,
+    ignoreCancel = false,
+    batchSize = 256,
+  ): Promise<{
+    newFiles: (ClientFile | undefined)[];
+    newIndex: Map<string, number>;
+    status: Status;
+  }> {
+    const handlerId = this.createAutoSaveHandlerId(FILES_FROM_BACKEND_HANDLER_ID);
+    this.setAutoSaveDisabled(handlerId, true);
+    try {
+      return await this.applyFilesFromBackend(
+        backendFiles,
+        updateObservable,
+        ignoreCancel,
+        batchSize,
+      );
+    } finally {
+      this.setAutoSaveDisabled(handlerId, false);
+      // TODO: Delayed MobX autosave reactions (500 ms) triggered while persistence was disabled
+      // may run after this release and write externally applied file changes back to the backend.
+    }
+  }
+
+  @action private async applyFilesFromBackend(
     backendFiles: FileDTO[],
     updateObservable = true,
     ignoreCancel = false,
@@ -2135,7 +2215,7 @@ class FileStore {
           await dispatchClientFiles(clientFiles);
           // save files
           runInAction(() => {
-            clientFiles.forEach((f) => this.save(f.serialize()));
+            clientFiles.forEach((f) => this.enqueueFileSave(f.serialize()));
           });
           await this.saveFilesToSave();
 
