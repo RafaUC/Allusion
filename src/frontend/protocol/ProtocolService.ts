@@ -14,6 +14,7 @@ const LOG_SCOPE = '[ProtocolService]';
 const SETTLE_WINDOW_MS = 800;
 const DRAIN_TIMEOUT_MS = 10_000;
 const GRANT_EXPIRY_MARGIN_MS = 50;
+const BACKGROUND_REFRESH_INTERVAL_MS = 2_000;
 const TOAST_TIMEOUT_MS = 5000;
 const TAG_SUSPECT_DOMAIN = 'tags';
 const REFUSAL_TOAST_ID = 'protocol-write-refused';
@@ -162,6 +163,7 @@ export class ProtocolService {
   private baselineVersions: Record<string, number> = {};
   private suspectDomains = new Set<SuspectDomain>();
   private grantExpiryTimer: ReturnType<typeof setTimeout> | undefined;
+  private backgroundRefreshTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     rootStore: RootStore,
@@ -260,6 +262,7 @@ export class ProtocolService {
   dispose(): void {
     this.disposed = true;
     this.clearGrantExpiryTimer();
+    this.clearBackgroundRefreshTimer();
     this.unsubscribeSnapshot?.();
     this.unsubscribeSnapshot = undefined;
   }
@@ -460,16 +463,20 @@ export class ProtocolService {
 
   private async reconcileTags(forceFullSnapshot: boolean): Promise<void> {
     const { tagStore } = this.rootStore;
+    const syncedBaseline = tagStore.getTagSyncBaseline();
+    // Capture the upper timestamp before reading the delta so a tag change
+    // committed during the read stays newer than the saved baseline for the
+    // next reconcile instead of being skipped.
+    const targetBaseline = Math.max(syncedBaseline, await this.backend.fetchMaxTagModifiedAt());
     if (forceFullSnapshot) {
       tagStore.updateTagGraph(await this.backend.fetchTags());
     } else {
-      const delta = await this.backend.fetchTagsModifiedSince(tagStore.getTagSyncBaseline());
+      const delta = await this.backend.fetchTagsModifiedSince(syncedBaseline);
       if (delta.length > 0) {
         await tagStore.applyTagDelta(delta);
       }
     }
-    const maxTagModifiedAt = await this.backend.fetchMaxTagModifiedAt();
-    tagStore.setTagSyncedAt(Math.max(tagStore.getTagSyncBaseline(), maxTagModifiedAt));
+    tagStore.setTagSyncedAt(targetBaseline);
   }
 
   private async captureBaseline(): Promise<void> {
@@ -507,6 +514,48 @@ export class ProtocolService {
       clearTimeout(this.grantExpiryTimer);
       this.grantExpiryTimer = undefined;
     }
+  }
+
+  private clearBackgroundRefreshTimer(): void {
+    if (this.backgroundRefreshTimer !== undefined) {
+      clearTimeout(this.backgroundRefreshTimer);
+      this.backgroundRefreshTimer = undefined;
+    }
+  }
+
+  /**
+   * Read-only clients poll slowly while another owner holds the grant so open
+   * windows still reflect external changes without claiming or writing.
+   */
+  private syncBackgroundRefreshTimer(): void {
+    const shouldRefresh =
+      !this.disposed && (this.currentPhase === 'handed-over' || this.currentPhase === 'idle');
+    if (!shouldRefresh) {
+      this.clearBackgroundRefreshTimer();
+      return;
+    }
+    if (this.backgroundRefreshTimer !== undefined) {
+      return;
+    }
+    this.backgroundRefreshTimer = setTimeout(() => {
+      this.backgroundRefreshTimer = undefined;
+      void this.refreshBackgroundStores();
+    }, BACKGROUND_REFRESH_INTERVAL_MS);
+  }
+
+  private refreshBackgroundStores(): Promise<void> {
+    return this.enqueue(async () => {
+      if (this.disposed || (this.currentPhase !== 'handed-over' && this.currentPhase !== 'idle')) {
+        return;
+      }
+      try {
+        await this.reconcileStores();
+      } catch (error) {
+        console.error(`${LOG_SCOPE} background-refresh:failed`, error);
+      } finally {
+        this.syncBackgroundRefreshTimer();
+      }
+    });
   }
 
   /** Rechecks a foreign owner after its TTL so a crashed instance or tool can be replaced. */
@@ -611,6 +660,7 @@ export class ProtocolService {
 
   private setLive(): void {
     this.clearGrantExpiryTimer();
+    this.clearBackgroundRefreshTimer();
     this.currentPhase = 'live';
     const { uiStore } = this.rootStore;
     uiStore.setWritable(true);
@@ -620,6 +670,7 @@ export class ProtocolService {
 
   private setReadOnly(phase: ProtocolPhase, message: string = ''): void {
     this.currentPhase = phase;
+    this.syncBackgroundRefreshTimer();
     const { uiStore } = this.rootStore;
     uiStore.setWritable(false);
     uiStore.setWorkspaceInert(false);
@@ -628,6 +679,7 @@ export class ProtocolService {
 
   private setBusy(phase: ProtocolPhase, message: string): void {
     this.clearGrantExpiryTimer();
+    this.clearBackgroundRefreshTimer();
     this.currentPhase = phase;
     const { uiStore } = this.rootStore;
     uiStore.setWritable(false);

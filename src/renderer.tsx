@@ -34,10 +34,14 @@ import { BackendService } from 'src/frontend/workers/BackendService';
 import { PROTOCOL_VERSION, ProtocolInitOptions, WriteRefusal } from 'src/backend/writeProtocol';
 import { ProtocolService, captureProtocolBaseline } from './frontend/protocol/ProtocolService';
 import { createBackendProtocolTransport } from './frontend/protocol/backendTransport';
+import { initializeSharedLocalStorage } from './frontend/sharedLocalStorage';
 import { BackupSchedulerService } from './frontend/workers/BackupSchedulerService';
 import { initializeRendererLogger } from './logger/logger-renderer';
 
 async function main(): Promise<void> {
+  if (!IS_PREVIEW_WINDOW) {
+    initializeSharedLocalStorage();
+  }
   initializeRendererLogger({ maxDepth: 8 });
   // Render our react components in the div with id 'app' in the html file
   const container = document.getElementById('app');

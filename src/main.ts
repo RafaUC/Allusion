@@ -24,6 +24,7 @@ import TrayIcon from '../resources/logo/png/full-color/allusion-logomark-fc-256x
 import AppIcon from '../resources/logo/png/full-color/allusion-logomark-fc-512x512.png?asset';
 import TrayIconMac from '../resources/logo/png/black/allusionTemplate@2x.png?asset'; // filename convention: https://www.electronjs.org/docs/api/native-image#template-image
 import ClipServer, { IImportItem } from './clipper/server';
+import SharedLocalStorage from './shared-local-storage';
 import { createBugReport, githubUrl } from '../common/config';
 import { DIALOG_WINDOW_FRAME_NAME, getDialogOverlayBounds } from '../common/dialogWindow';
 import { IS_DEV, IS_MAC, IS_WIN } from '../common/process';
@@ -167,6 +168,7 @@ function databaseCopyIsComplete(sourceDir: string, copyDir: string): boolean {
 }
 const preferencesFilePath = path.join(basePath, 'preferences.json');
 const windowStateFilePath = path.join(basePath, 'windowState.json');
+const sharedLocalStorage = new SharedLocalStorage(path.join(basePath, 'renderer-local-storage'));
 
 type PreferencesFile = {
   checkForUpdatesOnStartup?: boolean;
@@ -1488,6 +1490,12 @@ MainMessenger.onMessageBox(dialog);
 MainMessenger.onMessageBoxSync(dialog);
 
 MainMessenger.onGetPath((path) => app.getPath(path));
+
+MainMessenger.onGetSharedLocalStorage(() => sharedLocalStorage.getAll());
+MainMessenger.onSeedSharedLocalStorageItem((key, value) => sharedLocalStorage.seedItem(key, value));
+MainMessenger.onSetSharedLocalStorageItem((key, value) => sharedLocalStorage.setItem(key, value));
+MainMessenger.onRemoveSharedLocalStorageItem((key) => sharedLocalStorage.removeItem(key));
+MainMessenger.onClearSharedLocalStorage(() => sharedLocalStorage.clear());
 
 MainMessenger.onTrashFile((absolutePath) => shell.trashItem(absolutePath));
 

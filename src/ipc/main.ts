@@ -4,6 +4,7 @@ import {
   APP_FOCUS_CHANGED,
   CHECK_FOR_UPDATES,
   CLEAR_DATABASE,
+  CLEAR_SHARED_LOCAL_STORAGE,
   CLOSED_PREVIEW_WINDOW,
   DOCK_FLOAT_CLOSE,
   DOCK_FLOAT_CLOSED,
@@ -25,8 +26,10 @@ import {
   DockFloatVisibilityMessage,
   FULL_SCREEN_CHANGED,
   GET_PATH,
+  GET_SHARED_LOCAL_STORAGE,
   GET_TAGS,
   GET_VERSION,
+  SEED_SHARED_LOCAL_STORAGE_ITEM,
   GET_ZOOM_FACTOR,
   AddTagsToFileMessage,
   ClipServerEnabledMessage,
@@ -54,11 +57,13 @@ import {
   RELOAD,
   RECREATE_WINDOW,
   RECREATE_RENDERER,
+  REMOVE_SHARED_LOCAL_STORAGE_ITEM,
   SEND_PREVIEW_FILES,
   SET_CLIP_SERVER_ENABLED,
   SET_CLIP_SERVER_IMPORT_LOCATION,
   SET_FULL_SCREEN,
   SET_RUN_IN_BACKGROUND,
+  SET_SHARED_LOCAL_STORAGE_ITEM,
   SET_THEME,
   SET_ZOOM_FACTOR,
   STORE_FILE,
@@ -115,6 +120,36 @@ export class MainMessenger {
 
   static onGetPath = (cb: (name: SYSTEM_PATHS) => string) =>
     ipcMain.handle(GET_PATH, (_, name) => cb(name));
+
+  static onGetSharedLocalStorage = (cb: () => Record<string, string>) =>
+    ipcMain.on(GET_SHARED_LOCAL_STORAGE, (e) => (e.returnValue = cb()));
+
+  static onSeedSharedLocalStorageItem = (cb: (key: string, value: string) => boolean) =>
+    ipcMain.on(SEED_SHARED_LOCAL_STORAGE_ITEM, (e, key, value) => {
+      e.returnValue = typeof key === 'string' && typeof value === 'string' ? cb(key, value) : false;
+    });
+
+  static onSetSharedLocalStorageItem = (cb: (key: string, value: string) => void) =>
+    ipcMain.on(SET_SHARED_LOCAL_STORAGE_ITEM, (e, key, value) => {
+      if (typeof key === 'string' && typeof value === 'string') {
+        cb(key, value);
+      }
+      e.returnValue = null;
+    });
+
+  static onRemoveSharedLocalStorageItem = (cb: (key: string) => void) =>
+    ipcMain.on(REMOVE_SHARED_LOCAL_STORAGE_ITEM, (e, key) => {
+      if (typeof key === 'string') {
+        cb(key);
+      }
+      e.returnValue = null;
+    });
+
+  static onClearSharedLocalStorage = (cb: () => void) =>
+    ipcMain.on(CLEAR_SHARED_LOCAL_STORAGE, (e) => {
+      cb();
+      e.returnValue = null;
+    });
 
   static onTrashFile = (cb: (absolutePath: string) => Promise<void>) =>
     ipcMain.handle(TRASH_FILE, async (_, absolutePath) => {
