@@ -53,7 +53,7 @@ export async function up(db: Kysely<any>): Promise<void> {
     .addColumn('intent_by', 'text')
     .addColumn('heartbeat_at', 'integer')
     .addColumn('granted_at', 'integer')
-    .addColumn('ttl_ms', 'integer', (col) => col.notNull().defaultTo(30000))
+    .addColumn('ttl_ms', 'integer', (col) => col.notNull().defaultTo(10000))
     .addColumn('denied_reason', 'text')
     .addCheckConstraint('ck_write_grant_singleton', sql`id = 1`)
     .addCheckConstraint('ck_write_grant_owner_kind', sql`owner_kind IN ('app', 'external')`)
@@ -86,7 +86,7 @@ export async function up(db: Kysely<any>): Promise<void> {
       intent_by: null,
       heartbeat_at: null,
       granted_at: null,
-      ttl_ms: 30000,
+      ttl_ms: 10000,
       denied_reason: null,
     })
     .execute();

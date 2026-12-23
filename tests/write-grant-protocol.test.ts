@@ -14,6 +14,7 @@ import {
   denyGrantRequest,
   externalOwner,
   grantWriteAccess,
+  GRANT_TTL_MS,
   hasWriteProtocolSchema,
   heartbeatGrant,
   readChangeVersions,
@@ -148,7 +149,7 @@ describe('write grant protocol', () => {
         owner: null,
         ownerKind: 'app',
         intent: null,
-        ttlMs: 30000,
+        ttlMs: GRANT_TTL_MS,
         deniedReason: null,
       });
     });

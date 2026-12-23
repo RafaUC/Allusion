@@ -141,7 +141,7 @@ describe('WriteGrantRepository', () => {
 
     it('should refresh an existing grant owned by the same app', async () => {
       await repository.claimApp(APP_OWNER);
-      const oldHeartbeat = Date.now() - 10_000;
+      const oldHeartbeat = Date.now() - GRANT_TTL_MS / 2;
       sqlite.prepare('UPDATE write_grant SET heartbeat_at = ? WHERE id = 1').run(oldHeartbeat);
 
       expect(await repository.claimApp(APP_OWNER)).toBe(true);
@@ -225,7 +225,7 @@ describe('WriteGrantRepository', () => {
   describe('heartbeat', () => {
     it('should advance the heartbeat of the current owner', async () => {
       await repository.claimApp(APP_OWNER);
-      const oldHeartbeat = Date.now() - 10_000;
+      const oldHeartbeat = Date.now() - GRANT_TTL_MS / 2;
       sqlite.prepare('UPDATE write_grant SET heartbeat_at = ? WHERE id = 1').run(oldHeartbeat);
 
       expect(await repository.heartbeat(APP_OWNER)).toBe(true);

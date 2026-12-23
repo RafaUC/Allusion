@@ -11,7 +11,7 @@ renderer protocol service, so it must stay free of Electron and DOM imports.
 const LOG_SCOPE = '[WriteProtocol]';
 
 export const PROTOCOL_VERSION = 1;
-export const GRANT_TTL_MS = 30_000;
+export const GRANT_TTL_MS = 10_000;
 export const GRANT_HEARTBEAT_MS = 5_000;
 export const GRANT_INTENT_POLL_MS = 250;
 export const GRANT_INTENT_TIMEOUT_MS = 15_000;
