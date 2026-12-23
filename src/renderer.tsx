@@ -31,7 +31,16 @@ import { DB_NAME } from './backend/config';
 import fse from 'fs-extra';
 import { USE_BACKEND_AS_WORKER } from 'src/backend/config';
 import { BackendService } from 'src/frontend/workers/BackendService';
-import { ProtocolInitOptions, WriteRefusal } from 'src/backend/writeProtocol';
+import {
+  appOwner,
+  GRANT_TTL_MS,
+  PROTOCOL_VERSION,
+  ProtocolInitOptions,
+  ProtocolStateSnapshot,
+  WriteRefusal,
+} from 'src/backend/writeProtocol';
+import { generateId } from './api/id';
+import { ProtocolService, ProtocolTransport } from './frontend/protocol/ProtocolService';
 import { BackupSchedulerService } from './frontend/workers/BackupSchedulerService';
 import { initializeRendererLogger } from './logger/logger-renderer';
 
@@ -60,6 +69,17 @@ async function main(): Promise<void> {
 }
 
 async function runMainApp(dbPath: string, dbDirectory: string, root: Root): Promise<void> {
+  const owner = appOwner(generateId());
+  const pendingRefusals: WriteRefusal[] = [];
+  const protocolBridge: { service?: ProtocolService } = {};
+  const onWriteRefused = (refusal: WriteRefusal): void => {
+    if (protocolBridge.service !== undefined) {
+      void protocolBridge.service.handleWriteRefused(refusal);
+    } else {
+      pendingRefusals.push(refusal);
+    }
+  };
+
   // Check if the database file already exists
   const defaultBackupDirectory = await RendererMessenger.getDefaultBackupDirectory();
   const { backupScheduler, tempJsonToImport } = await initBackupSchedulerOrWorker(
@@ -75,17 +95,70 @@ async function runMainApp(dbPath: string, dbDirectory: string, root: Root): Prom
     return backupScheduler.restoreEmpty();
   };
 
+  // The write gate stays disabled until backend grant ownership is wired, but the refusal
+  // bridge and protocol service are already connected.
   const backend = await initBackendOrWorker(
     USE_BACKEND_AS_WORKER,
     dbPath,
     tempJsonToImport,
     notifyChange,
     restoreEmpty,
+    undefined,
+    undefined,
+    onWriteRefused,
   );
 
   const rootStore = await RootStore.main(backend, backupScheduler);
 
   RendererMessenger.initialized();
+
+  const placeholderTransport: ProtocolTransport = {
+    getSnapshot: async (): Promise<ProtocolStateSnapshot> => {
+      const now = Date.now();
+      return {
+        appOwner: owner,
+        owner,
+        ownerKind: 'app',
+        intent: null,
+        intentBy: null,
+        heartbeatAt: now,
+        grantedAt: now,
+        ttlMs: GRANT_TTL_MS,
+        deniedReason: null,
+        protocolVersion: PROTOCOL_VERSION,
+      };
+    },
+    claimGrant: async (): Promise<void> => {},
+    grantWriteAccess: async (): Promise<void> => {},
+    denyGrant: async (): Promise<void> => {},
+    releaseGrant: async (): Promise<void> => {},
+    reclaimGrant: async (): Promise<void> => {},
+    onSnapshot: () => () => {},
+    reloadWindow: (): void => RendererMessenger.reload(),
+  };
+  const protocolService = new ProtocolService(rootStore, backend, placeholderTransport, owner);
+  protocolBridge.service = protocolService;
+  await protocolService.start();
+  for (const refusal of pendingRefusals.splice(0)) {
+    await protocolService.handleWriteRefused(refusal);
+  }
+
+  const handleWindowFocus = (): void => {
+    void protocolService.handleWindowFocus();
+  };
+  const handleWindowBlur = (): void => {
+    void protocolService.handleWindowBlur();
+  };
+  const handleVisibilityChange = (): void => {
+    if (document.hidden) {
+      handleWindowBlur();
+    } else if (document.hasFocus()) {
+      handleWindowFocus();
+    }
+  };
+  window.addEventListener('focus', handleWindowFocus);
+  window.addEventListener('blur', handleWindowBlur);
+  document.addEventListener('visibilitychange', handleVisibilityChange);
 
   // Recover global preferences
   try {
@@ -253,6 +326,10 @@ async function runMainApp(dbPath: string, dbDirectory: string, root: Root): Prom
   let asyncOperationDone = false;
   const handleBeforeUnload = async (event: BeforeUnloadEvent) => {
     if (!asyncOperationDone) {
+      window.removeEventListener('focus', handleWindowFocus);
+      window.removeEventListener('blur', handleWindowBlur);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      protocolService.dispose();
       event.preventDefault();
       event.returnValue = false;
       // TODO: Show a warning to prevent closing if rootStore.fileStore.isSaving is true.

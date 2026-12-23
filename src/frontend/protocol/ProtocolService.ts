@@ -1,0 +1,510 @@
+import { timeout as wait } from 'common/timeout';
+import type { DataStorage } from '../../api/data-storage';
+import {
+  CHANGE_DOMAINS,
+  PROTOCOL_VERSION,
+  ChangeDomain,
+  ProtocolStateSnapshot,
+  WriteRefusal,
+} from '../../backend/writeProtocol';
+import { AppToaster } from '../components/Toaster';
+import type RootStore from '../stores/RootStore';
+
+const LOG_SCOPE = '[ProtocolService]';
+const SETTLE_WINDOW_MS = 800;
+const DRAIN_TIMEOUT_MS = 10_000;
+const TOAST_TIMEOUT_MS = 5000;
+const TAG_SUSPECT_DOMAIN = 'tags';
+const REFUSAL_TOAST_ID = 'protocol-write-refused';
+const DRAIN_FAILED_TOAST_ID = 'protocol-drain-failed';
+const RECONCILE_FAILED_TOAST_ID = 'protocol-reconcile-failed';
+
+const YIELD_BANNER = 'Preparing to hand over to an external tool...';
+const RECONCILE_BANNER = 'Applying external changes...';
+const RECONCILE_FAILED_BANNER = 'Could not apply external changes. Reloading...';
+const INCOMPATIBLE_VERSION_BANNER =
+  'This library was updated by a newer version of Allusion or its tools. Editing is disabled.';
+
+const DRAIN_FAILED_TOAST = 'Could not save pending changes before handing over write access.';
+const REFUSAL_TOAST = 'Some changes were refused because an external tool holds write access.';
+const RECONCILE_FAILED_TOAST = 'Could not apply external changes. Reloading the window...';
+
+type SuspectDomain = ChangeDomain | typeof TAG_SUSPECT_DOMAIN;
+type OwnershipFallbackPhase = 'handed-over' | 'idle';
+type ToastType = 'warning' | 'error';
+
+export type ProtocolPhase =
+  | 'live'
+  | 'yielding'
+  | 'handed-over'
+  | 'reconciling'
+  | 'idle'
+  | 'incompatible';
+
+export type ProtocolTransport = {
+  getSnapshot(): Promise<ProtocolStateSnapshot>;
+  claimGrant(): Promise<void>;
+  grantWriteAccess(toOwner: string): Promise<void>;
+  denyGrant(reason: string): Promise<void>;
+  releaseGrant(): Promise<void>;
+  reclaimGrant(): Promise<void>;
+  onSnapshot(listener: (snapshot: ProtocolStateSnapshot) => void): () => void;
+  reloadWindow(): void;
+};
+
+export type ProtocolBackend = Pick<
+  DataStorage,
+  | 'fetchChangeVersions'
+  | 'fetchMaxTagModifiedAt'
+  | 'fetchTags'
+  | 'fetchTagsModifiedSince'
+  | 'fetchExtraProperties'
+  | 'fetchLocations'
+  | 'fetchTagPalettes'
+  | 'fetchSearches'
+> & {
+  waitForPendingWrites(timeoutMs?: number): Promise<void>;
+};
+
+const FILE_DOMAINS = ['files', 'file_tags', 'ep_values'] as const;
+const PALETTE_DOMAINS = ['tag_palettes', 'tag_palette_items'] as const;
+const LOCATION_DOMAINS = ['locations', 'location_nodes', 'sub_locations', 'location_tags'] as const;
+const SEARCH_DOMAINS = ['saved_searches', 'search_groups', 'search_criteria'] as const;
+
+const ALL_SUSPECT_DOMAINS: readonly SuspectDomain[] = [...CHANGE_DOMAINS, TAG_SUSPECT_DOMAIN];
+const SUSPECT_DOMAINS_BY_ENTITY = new Map<string, readonly SuspectDomain[]>([
+  ['files', FILE_DOMAINS],
+  ['file_tags', FILE_DOMAINS],
+  ['ep_values', FILE_DOMAINS],
+  ['tags', [TAG_SUSPECT_DOMAIN]],
+  ['extra_properties', ['extra_properties', 'ep_values']],
+  ['tag_palettes', PALETTE_DOMAINS],
+  ['tag_palette_items', PALETTE_DOMAINS],
+  ['locations', LOCATION_DOMAINS],
+  ['location_nodes', LOCATION_DOMAINS],
+  ['sub_locations', LOCATION_DOMAINS],
+  ['location_tags', LOCATION_DOMAINS],
+  ['searches', SEARCH_DOMAINS],
+  ['saved_searches', SEARCH_DOMAINS],
+  ['search_groups', SEARCH_DOMAINS],
+  ['search_criteria', SEARCH_DOMAINS],
+]);
+
+function isSnapshotStale(snapshot: ProtocolStateSnapshot, now: number = Date.now()): boolean {
+  return (
+    snapshot.owner === null ||
+    snapshot.heartbeatAt === null ||
+    snapshot.heartbeatAt + snapshot.ttlMs <= now
+  );
+}
+
+function isIncompatibleSnapshot(snapshot: ProtocolStateSnapshot): boolean {
+  return snapshot.protocolVersion !== null && snapshot.protocolVersion > PROTOCOL_VERSION;
+}
+
+function hasAnyDomain(
+  domains: ReadonlySet<SuspectDomain>,
+  expected: readonly SuspectDomain[],
+): boolean {
+  for (const domain of expected) {
+    if (domains.has(domain)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * App-side write-grant state machine: yields on external intent, releases on focus loss,
+ * reconciles external changes and reclaims the grant, and repairs refused local writes.
+ */
+export class ProtocolService {
+  private readonly rootStore: RootStore;
+  private readonly backend: ProtocolBackend;
+  private readonly transport: ProtocolTransport;
+  private readonly owner: string;
+
+  private currentPhase: ProtocolPhase = 'idle';
+  private disposed = false;
+  private unsubscribeSnapshot: (() => void) | undefined;
+  private queue: Promise<void> = Promise.resolve();
+  private baselineVersions: Record<string, number> = {};
+  private suspectDomains = new Set<SuspectDomain>();
+
+  constructor(
+    rootStore: RootStore,
+    backend: ProtocolBackend,
+    transport: ProtocolTransport,
+    owner: string,
+  ) {
+    this.rootStore = rootStore;
+    this.backend = backend;
+    this.transport = transport;
+    this.owner = owner;
+  }
+
+  get phase(): ProtocolPhase {
+    return this.currentPhase;
+  }
+
+  async start(): Promise<void> {
+    return this.enqueue(async () => {
+      try {
+        this.unsubscribeSnapshot = this.transport.onSnapshot((snapshot) => {
+          void this.handleSnapshot(snapshot);
+        });
+        const snapshot = await this.readSnapshot();
+        if (snapshot === undefined) {
+          this.setReadOnly('idle');
+          return;
+        }
+        await this.startFromSnapshot(snapshot);
+      } catch (error) {
+        console.error(`${LOG_SCOPE} start:failed`, error);
+        this.setReadOnly('idle');
+      }
+    });
+  }
+
+  async handleSnapshot(snapshot: ProtocolStateSnapshot): Promise<void> {
+    return this.enqueue(() => this.processSnapshot(snapshot));
+  }
+
+  async handleWindowFocus(): Promise<void> {
+    return this.enqueue(async () => {
+      if (this.currentPhase !== 'idle' && this.currentPhase !== 'handed-over') {
+        return;
+      }
+      const snapshot = await this.readSnapshot();
+      if (snapshot === undefined || this.applyCompatibility(snapshot)) {
+        return;
+      }
+      if (this.isFreshExternalOwner(snapshot)) {
+        this.setReadOnly('handed-over');
+        return;
+      }
+      await this.reconcileAndReclaim();
+    });
+  }
+
+  async handleWindowBlur(): Promise<void> {
+    return this.enqueue(async () => {
+      if (this.currentPhase !== 'live') {
+        return;
+      }
+      await this.releaseOnFocusLoss();
+    });
+  }
+
+  async handleWriteRefused(refusal: WriteRefusal): Promise<void> {
+    return this.enqueue(async () => {
+      this.addSuspectDomainsForRefusal(refusal.entity);
+      this.showToast(REFUSAL_TOAST, 'warning', REFUSAL_TOAST_ID);
+      const snapshot = await this.readSnapshot();
+      if (snapshot !== undefined) {
+        await this.processSnapshot(snapshot);
+      }
+    });
+  }
+
+  /** Stops processing new operations without releasing the grant. */
+  dispose(): void {
+    this.disposed = true;
+    this.unsubscribeSnapshot?.();
+    this.unsubscribeSnapshot = undefined;
+  }
+
+  private enqueue(operation: () => Promise<void>): Promise<void> {
+    const next = this.queue.then(async () => {
+      if (this.disposed) {
+        return;
+      }
+      try {
+        await operation();
+      } catch (error) {
+        console.error(`${LOG_SCOPE} operation:failed`, error);
+      }
+    });
+    this.queue = next;
+    return next;
+  }
+
+  private async startFromSnapshot(snapshot: ProtocolStateSnapshot): Promise<void> {
+    if (this.applyCompatibility(snapshot)) {
+      return;
+    }
+    await this.captureBaseline();
+    if (this.isFreshExternalOwner(snapshot)) {
+      this.setReadOnly('handed-over');
+      return;
+    }
+    if (!document.hasFocus()) {
+      this.setReadOnly('idle');
+      return;
+    }
+    if (!this.ownsFreshGrant(snapshot)) {
+      await this.callTransport(() => this.transport.claimGrant(), 'claim-grant');
+    }
+    this.setLive();
+  }
+
+  private async processSnapshot(snapshot: ProtocolStateSnapshot): Promise<void> {
+    if (this.currentPhase === 'incompatible' || this.applyCompatibility(snapshot)) {
+      return;
+    }
+    if (snapshot.owner === this.owner && snapshot.intentBy !== null) {
+      if (this.currentPhase === 'live') {
+        await this.yieldToExternal(snapshot.intentBy);
+      }
+      return;
+    }
+    if (this.isFreshExternalOwner(snapshot)) {
+      this.setReadOnly('handed-over');
+      return;
+    }
+    if (this.ownsFreshGrant(snapshot)) {
+      if (this.currentPhase !== 'live') {
+        await this.reconcileAndReclaim();
+      }
+      return;
+    }
+    // The grant is free or stale: only reconcile and reclaim while focused.
+    if (document.hasFocus()) {
+      if (this.currentPhase !== 'yielding' && this.currentPhase !== 'reconciling') {
+        await this.reconcileAndReclaim();
+      }
+      return;
+    }
+    if (this.currentPhase === 'live') {
+      this.setReadOnly('idle');
+    }
+  }
+
+  private async yieldToExternal(intentBy: string): Promise<void> {
+    this.setBusy('yielding', YIELD_BANNER);
+    if (!(await this.settleAndDrain())) {
+      await this.callTransport(() => this.transport.denyGrant('drain-failed'), 'deny-grant');
+      this.showToast(DRAIN_FAILED_TOAST, 'error', DRAIN_FAILED_TOAST_ID);
+      this.setLive();
+      return;
+    }
+    await this.captureBaseline();
+    const granted = await this.callTransport(
+      () => this.transport.grantWriteAccess(intentBy),
+      'grant-write-access',
+    );
+    if (!granted) {
+      this.setLive();
+      return;
+    }
+    await this.updatePhaseFromSnapshot('handed-over');
+  }
+
+  private async releaseOnFocusLoss(): Promise<void> {
+    this.setReadOnly('yielding');
+    if (!(await this.settleAndDrain())) {
+      this.setLive();
+      return;
+    }
+    await this.captureBaseline();
+    await this.callTransport(() => this.transport.releaseGrant(), 'release-grant');
+    await this.updatePhaseFromSnapshot('idle');
+  }
+
+  private async updatePhaseFromSnapshot(fallbackPhase: OwnershipFallbackPhase): Promise<void> {
+    const snapshot = await this.readSnapshot();
+    if (snapshot === undefined) {
+      this.setReadOnly(fallbackPhase);
+      return;
+    }
+    if (this.applyCompatibility(snapshot)) {
+      return;
+    }
+    if (snapshot.owner === this.owner) {
+      this.setLive();
+      return;
+    }
+    if (this.isFreshExternalOwner(snapshot)) {
+      this.setReadOnly('handed-over');
+      return;
+    }
+    this.setReadOnly(fallbackPhase);
+  }
+
+  private async reconcileAndReclaim(): Promise<void> {
+    this.setBusy('reconciling', RECONCILE_BANNER);
+    try {
+      await this.reconcileStores();
+    } catch (error) {
+      this.handleReconcileFailure(error);
+      return;
+    }
+    await this.callTransport(() => this.transport.reclaimGrant(), 'reclaim-grant');
+    await this.updatePhaseFromSnapshot('idle');
+  }
+
+  private async reconcileStores(): Promise<void> {
+    const currentVersions = await this.backend.fetchChangeVersions();
+    const changedDomains = this.collectChangedDomains(currentVersions);
+
+    await this.reconcileTags(this.suspectDomains.has(TAG_SUSPECT_DOMAIN));
+
+    if (changedDomains.has('extra_properties')) {
+      this.rootStore.extraPropertyStore.updateExtraPropertiesMap(
+        await this.backend.fetchExtraProperties(),
+      );
+    }
+
+    if (hasAnyDomain(changedDomains, LOCATION_DOMAINS)) {
+      await this.rootStore.tagStore.refreshLocationTags(undefined, { persist: false });
+    }
+
+    if (hasAnyDomain(changedDomains, FILE_DOMAINS)) {
+      await this.rootStore.fileStore.refetch();
+    }
+
+    if (hasAnyDomain(changedDomains, PALETTE_DOMAINS)) {
+      this.rootStore.tagPaletteStore.updatePalettesMap(await this.backend.fetchTagPalettes());
+    }
+
+    if (hasAnyDomain(changedDomains, SEARCH_DOMAINS)) {
+      this.rootStore.searchStore.updateSearchList(await this.backend.fetchSearches());
+    }
+
+    this.baselineVersions = { ...currentVersions };
+    this.suspectDomains.clear();
+  }
+
+  private collectChangedDomains(currentVersions: Record<string, number>): Set<SuspectDomain> {
+    const changedDomains = new Set<SuspectDomain>(this.suspectDomains);
+    for (const domain of CHANGE_DOMAINS) {
+      if (currentVersions[domain] !== this.baselineVersions[domain]) {
+        changedDomains.add(domain);
+      }
+    }
+    return changedDomains;
+  }
+
+  private async reconcileTags(forceFullSnapshot: boolean): Promise<void> {
+    const { tagStore } = this.rootStore;
+    if (forceFullSnapshot) {
+      tagStore.updateTagGraph(await this.backend.fetchTags());
+    } else {
+      const delta = await this.backend.fetchTagsModifiedSince(tagStore.getTagSyncBaseline());
+      if (delta.length > 0) {
+        await tagStore.applyTagDelta(delta);
+      }
+    }
+    const maxTagModifiedAt = await this.backend.fetchMaxTagModifiedAt();
+    tagStore.setTagSyncedAt(Math.max(tagStore.getTagSyncBaseline(), maxTagModifiedAt));
+  }
+
+  private async captureBaseline(): Promise<void> {
+    try {
+      const [versions, maxTagModifiedAt] = await Promise.all([
+        this.backend.fetchChangeVersions(),
+        this.backend.fetchMaxTagModifiedAt(),
+      ]);
+      this.baselineVersions = { ...versions };
+      this.rootStore.tagStore.setTagSyncedAt(maxTagModifiedAt);
+    } catch (error) {
+      console.error(`${LOG_SCOPE} capture-baseline:failed`, error);
+    }
+  }
+
+  private async settleAndDrain(): Promise<boolean> {
+    await wait(SETTLE_WINDOW_MS);
+    try {
+      await this.backend.waitForPendingWrites(DRAIN_TIMEOUT_MS);
+      return true;
+    } catch (error) {
+      console.error(`${LOG_SCOPE} drain:failed`, error);
+      return false;
+    }
+  }
+
+  private handleReconcileFailure(error: unknown): void {
+    console.error(`${LOG_SCOPE} reconcile:failed`, error);
+    this.rootStore.uiStore.setProtocolBanner(true, RECONCILE_FAILED_BANNER);
+    this.showToast(RECONCILE_FAILED_TOAST, 'error', RECONCILE_FAILED_TOAST_ID);
+    try {
+      this.transport.reloadWindow();
+    } catch (reloadError) {
+      console.error(`${LOG_SCOPE} reload-window:failed`, reloadError);
+    }
+  }
+
+  private addSuspectDomainsForRefusal(entity: string): void {
+    const domains = SUSPECT_DOMAINS_BY_ENTITY.get(entity) ?? ALL_SUSPECT_DOMAINS;
+    for (const domain of domains) {
+      this.suspectDomains.add(domain);
+    }
+  }
+
+  private showToast(message: string, type: ToastType, id: string): void {
+    try {
+      AppToaster.show({ message, type, timeout: TOAST_TIMEOUT_MS }, id);
+    } catch (error) {
+      console.error(`${LOG_SCOPE} toast:failed`, error);
+    }
+  }
+
+  private async readSnapshot(): Promise<ProtocolStateSnapshot | undefined> {
+    try {
+      return await this.transport.getSnapshot();
+    } catch (error) {
+      console.error(`${LOG_SCOPE} snapshot:failed`, error);
+      return undefined;
+    }
+  }
+
+  private async callTransport(action: () => Promise<void>, label: string): Promise<boolean> {
+    try {
+      await action();
+      return true;
+    } catch (error) {
+      console.error(`${LOG_SCOPE} transport:${label}:failed`, error);
+      return false;
+    }
+  }
+
+  private applyCompatibility(snapshot: ProtocolStateSnapshot): boolean {
+    if (!isIncompatibleSnapshot(snapshot)) {
+      return false;
+    }
+    this.setReadOnly('incompatible', INCOMPATIBLE_VERSION_BANNER);
+    return true;
+  }
+
+  private isFreshExternalOwner(snapshot: ProtocolStateSnapshot): boolean {
+    return snapshot.owner !== null && snapshot.owner !== this.owner && !isSnapshotStale(snapshot);
+  }
+
+  private ownsFreshGrant(snapshot: ProtocolStateSnapshot): boolean {
+    return snapshot.owner === this.owner && !isSnapshotStale(snapshot);
+  }
+
+  private setLive(): void {
+    this.currentPhase = 'live';
+    const { uiStore } = this.rootStore;
+    uiStore.setWritable(true);
+    uiStore.setWorkspaceInert(false);
+    uiStore.setProtocolBanner(false);
+  }
+
+  private setReadOnly(phase: ProtocolPhase, message: string = ''): void {
+    this.currentPhase = phase;
+    const { uiStore } = this.rootStore;
+    uiStore.setWritable(false);
+    uiStore.setWorkspaceInert(false);
+    uiStore.setProtocolBanner(true, message);
+  }
+
+  private setBusy(phase: ProtocolPhase, message: string): void {
+    this.currentPhase = phase;
+    const { uiStore } = this.rootStore;
+    uiStore.setWritable(false);
+    uiStore.setWorkspaceInert(true);
+    uiStore.setProtocolBanner(true, message);
+  }
+}
