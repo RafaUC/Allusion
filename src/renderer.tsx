@@ -31,16 +31,9 @@ import { DB_NAME } from './backend/config';
 import fse from 'fs-extra';
 import { USE_BACKEND_AS_WORKER } from 'src/backend/config';
 import { BackendService } from 'src/frontend/workers/BackendService';
-import {
-  appOwner,
-  GRANT_TTL_MS,
-  PROTOCOL_VERSION,
-  ProtocolInitOptions,
-  ProtocolStateSnapshot,
-  WriteRefusal,
-} from 'src/backend/writeProtocol';
-import { generateId } from './api/id';
-import { ProtocolService, ProtocolTransport } from './frontend/protocol/ProtocolService';
+import { PROTOCOL_VERSION, ProtocolInitOptions, WriteRefusal } from 'src/backend/writeProtocol';
+import { ProtocolService } from './frontend/protocol/ProtocolService';
+import { createBackendProtocolTransport } from './frontend/protocol/backendTransport';
 import { BackupSchedulerService } from './frontend/workers/BackupSchedulerService';
 import { initializeRendererLogger } from './logger/logger-renderer';
 
@@ -69,7 +62,6 @@ async function main(): Promise<void> {
 }
 
 async function runMainApp(dbPath: string, dbDirectory: string, root: Root): Promise<void> {
-  const owner = appOwner(generateId());
   const pendingRefusals: WriteRefusal[] = [];
   const protocolBridge: { service?: ProtocolService } = {};
   const onWriteRefused = (refusal: WriteRefusal): void => {
@@ -95,8 +87,6 @@ async function runMainApp(dbPath: string, dbDirectory: string, root: Root): Prom
     return backupScheduler.restoreEmpty();
   };
 
-  // The write gate stays disabled until backend grant ownership is wired, but the refusal
-  // bridge and protocol service are already connected.
   const backend = await initBackendOrWorker(
     USE_BACKEND_AS_WORKER,
     dbPath,
@@ -104,39 +94,31 @@ async function runMainApp(dbPath: string, dbDirectory: string, root: Root): Prom
     notifyChange,
     restoreEmpty,
     undefined,
-    undefined,
+    { actor: 'app' },
     onWriteRefused,
   );
+
+  const [owner, initialProtocol] = await Promise.all([
+    backend.getProtocolOwner(),
+    backend.getProtocolSnapshot(),
+  ]);
+  const protocolCompatible =
+    initialProtocol.protocolVersion === null || initialProtocol.protocolVersion <= PROTOCOL_VERSION;
+  // Do not take a grant from a newer protocol version; start read-only instead.
+  if (protocolCompatible && document.hasFocus()) {
+    try {
+      await backend.claimProtocolGrant();
+    } catch (error) {
+      console.error('Cannot claim write grant on startup', error);
+    }
+  }
 
   const rootStore = await RootStore.main(backend, backupScheduler);
 
   RendererMessenger.initialized();
 
-  const placeholderTransport: ProtocolTransport = {
-    getSnapshot: async (): Promise<ProtocolStateSnapshot> => {
-      const now = Date.now();
-      return {
-        appOwner: owner,
-        owner,
-        ownerKind: 'app',
-        intent: null,
-        intentBy: null,
-        heartbeatAt: now,
-        grantedAt: now,
-        ttlMs: GRANT_TTL_MS,
-        deniedReason: null,
-        protocolVersion: PROTOCOL_VERSION,
-      };
-    },
-    claimGrant: async (): Promise<void> => {},
-    grantWriteAccess: async (): Promise<void> => {},
-    denyGrant: async (): Promise<void> => {},
-    releaseGrant: async (): Promise<void> => {},
-    reclaimGrant: async (): Promise<void> => {},
-    onSnapshot: () => () => {},
-    reloadWindow: (): void => RendererMessenger.reload(),
-  };
-  const protocolService = new ProtocolService(rootStore, backend, placeholderTransport, owner);
+  const protocolTransport = createBackendProtocolTransport(backend);
+  const protocolService = new ProtocolService(rootStore, backend, protocolTransport, owner);
   protocolBridge.service = protocolService;
   await protocolService.start();
   for (const refusal of pendingRefusals.splice(0)) {
@@ -159,6 +141,21 @@ async function runMainApp(dbPath: string, dbDirectory: string, root: Root): Prom
   window.addEventListener('focus', handleWindowFocus);
   window.addEventListener('blur', handleWindowBlur);
   document.addEventListener('visibilitychange', handleVisibilityChange);
+
+  const disposeProtocol = (): void => {
+    window.removeEventListener('focus', handleWindowFocus);
+    window.removeEventListener('blur', handleWindowBlur);
+    document.removeEventListener('visibilitychange', handleVisibilityChange);
+    protocolService.dispose();
+  };
+
+  const closeProtocolSession = async (): Promise<void> => {
+    try {
+      await backend.closeProtocol();
+    } catch (error) {
+      console.error('Cannot close write protocol session', error);
+    }
+  };
 
   // Recover global preferences
   try {
@@ -228,11 +225,16 @@ async function runMainApp(dbPath: string, dbDirectory: string, root: Root): Prom
       return;
     }
     isRecreatingWindow = true;
+    disposeProtocol();
     try {
       // Close file watchers and the exiftool child process so the teardown below
       // does not orphan them. Bounded so a stuck close cannot block the reload.
       await Promise.race([
-        Promise.all([rootStore.locationStore.close(), rootStore.exifTool.close()]),
+        Promise.all([
+          rootStore.locationStore.close(),
+          rootStore.exifTool.close(),
+          closeProtocolSession(),
+        ]),
         new Promise<void>((resolve) => setTimeout(resolve, 3000)),
       ]);
     } catch (error) {
@@ -326,14 +328,12 @@ async function runMainApp(dbPath: string, dbDirectory: string, root: Root): Prom
   let asyncOperationDone = false;
   const handleBeforeUnload = async (event: BeforeUnloadEvent) => {
     if (!asyncOperationDone) {
-      window.removeEventListener('focus', handleWindowFocus);
-      window.removeEventListener('blur', handleWindowBlur);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-      protocolService.dispose();
+      disposeProtocol();
       event.preventDefault();
       event.returnValue = false;
       // TODO: Show a warning to prevent closing if rootStore.fileStore.isSaving is true.
       await rootStore.close();
+      await closeProtocolSession();
       asyncOperationDone = true;
       console.log('async operation done, closing');
       if (f5Reload !== undefined) {
