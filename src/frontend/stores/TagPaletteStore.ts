@@ -1,4 +1,5 @@
 import { action, computed, makeObservable, observable, runInAction } from 'mobx';
+import { timeout as wait } from 'common/timeout';
 
 import { DataStorage } from '../../api/data-storage';
 import { generateId, ID } from '../../api/id';
@@ -7,11 +8,17 @@ import { ClientTag } from '../entities/Tag';
 import RootStore from './RootStore';
 import { ClientTagPalette } from '../entities/TagPalette';
 
+const AUTO_SAVE_DISABLE_TIMEOUT_MS = 30_000;
+const UPDATE_PALETTES_MAP_HANDLER_ID = 'update-palettes-map';
+let autoSaveHandlerCounter = 0;
+
 export class TagPaletteStore {
   private readonly backend: DataStorage;
   private readonly rootStore: RootStore;
 
   private readonly palettesMap = observable(new Map<ID, ClientTagPalette>());
+  private readonly disableAutoSaveHandlers = new Set<string>();
+  private readonly disableAutoSaveTimeouts = new Map<string, ReturnType<typeof setTimeout>>();
 
   @observable activePallete: ClientTagPalette | undefined;
 
@@ -20,6 +27,44 @@ export class TagPaletteStore {
     this.rootStore = rootStore;
 
     makeObservable(this);
+  }
+
+  /** True while any handler has suspended backend autosaves for palette writes. */
+  get disableAutoSave(): boolean {
+    return this.disableAutoSaveHandlers.size > 0;
+  }
+
+  async setAutoSaveDisabled(
+    handlerId: string,
+    disable: boolean,
+    timeoutMs = AUTO_SAVE_DISABLE_TIMEOUT_MS,
+  ): Promise<void> {
+    if (disable) {
+      this.disableAutoSaveHandlers.add(handlerId);
+      const previousTimeout = this.disableAutoSaveTimeouts.get(handlerId);
+      if (previousTimeout !== undefined) {
+        clearTimeout(previousTimeout);
+      }
+      const timeout = setTimeout(() => {
+        this.disableAutoSaveHandlers.delete(handlerId);
+        this.disableAutoSaveTimeouts.delete(handlerId);
+        console.warn(`Auto-save disable handler timed out: ${handlerId}`);
+      }, timeoutMs);
+      this.disableAutoSaveTimeouts.set(handlerId, timeout);
+      return;
+    }
+    await wait(600);
+    this.disableAutoSaveHandlers.delete(handlerId);
+    const timeout = this.disableAutoSaveTimeouts.get(handlerId);
+    if (timeout !== undefined) {
+      clearTimeout(timeout);
+      this.disableAutoSaveTimeouts.delete(handlerId);
+    }
+  }
+
+  private createAutoSaveHandlerId(operation: string): string {
+    autoSaveHandlerCounter++;
+    return `${operation}:${autoSaveHandlerCounter}`;
   }
 
   async init(): Promise<void> {
@@ -34,6 +79,44 @@ export class TagPaletteStore {
       });
     } catch (err) {
       console.error('Could not load tag palettes', err);
+    }
+  }
+
+  /**
+   * Replaces the in-memory palettes with a backend snapshot while preserving the identity
+   * of instances that UI state (such as the active palette) still references.
+   */
+  @action updatePalettesMap(dtos: TagPaletteDTO[]): void {
+    const handlerId = this.createAutoSaveHandlerId(UPDATE_PALETTES_MAP_HANDLER_ID);
+    this.setAutoSaveDisabled(handlerId, true);
+    try {
+      const incomingIds = new Set<ID>();
+      for (const dto of dtos) {
+        incomingIds.add(dto.id);
+        const existingPalette = this.palettesMap.get(dto.id);
+        if (existingPalette === undefined) {
+          const palette = new ClientTagPalette(this, dto);
+          this.palettesMap.set(palette.id, palette);
+        } else {
+          existingPalette.applyDTO(dto);
+        }
+      }
+
+      for (const [id, palette] of Array.from(this.palettesMap)) {
+        if (incomingIds.has(id)) {
+          continue;
+        }
+        this.palettesMap.delete(id);
+        if (this.activePallete?.id === id) {
+          this.activePallete = undefined;
+        }
+        palette.dispose();
+      }
+    } finally {
+      this.setAutoSaveDisabled(handlerId, false);
+      // TODO: MobX autosave reactions use a 500 ms delay, so palettes updated during this
+      // reconcile may schedule saves that run after this handler is released and echo
+      // external writes.
     }
   }
 
@@ -115,6 +198,9 @@ export class TagPaletteStore {
   }
 
   save(paletteDto: TagPaletteDTO): void {
+    if (this.disableAutoSave) {
+      return;
+    }
     this.backend.saveTagPalette(paletteDto);
   }
 
