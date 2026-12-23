@@ -66,10 +66,16 @@ import { ROOT_LOCATIONS_TAG_ID, ROOT_TAG_ID, TagDTO } from 'src/api/tag';
 import { jsonArrayFrom } from 'kysely/helpers/sqlite';
 import { IS_DEV } from 'common/process';
 import {
+  appOwner,
+  baseProtocolSnapshot,
   checkWriteAccess,
+  GRANT_HEARTBEAT_MS,
+  GRANT_INTENT_POLL_MS,
   ProtocolInitOptions,
+  ProtocolStateSnapshot,
   readChangeVersions,
   readMaxTagModifiedAt,
+  WriteGrantRepository,
   WriteRefusal,
   WriteRefusalReason,
 } from './writeProtocol';
@@ -89,8 +95,18 @@ export default class Backend implements DataStorage {
   #notifyChange!: () => void;
   #restoreEmpty!: () => Promise<void>;
   /** Write protocol configuration; when absent every write is allowed (legacy behaviour). */
-  #protocol?: ProtocolInitOptions;
+  #protocol?: Required<ProtocolInitOptions>;
   #onWriteRefused?: (refusal: WriteRefusal) => void;
+  #protocolOwner: string = '';
+  #grantRepository?: WriteGrantRepository;
+  #protocolListeners = new Map<number, (snapshot: ProtocolStateSnapshot) => void>();
+  #nextProtocolListenerId = 0;
+  #protocolHeartbeatTimer?: ReturnType<typeof setInterval>;
+  #protocolWatcherTimer?: ReturnType<typeof setInterval>;
+  #lastProtocolDataVersion = -1;
+  #lastProtocolSnapshotJson = '';
+  #isProtocolPolling = false;
+  #isProtocolHeartbeating = false;
   /** State variable that indicates if we need to recompute preAggregateJSON */
   #isQueryDirty: boolean = true;
   // Seed used to have deterministic order when order by random
@@ -137,7 +153,8 @@ export default class Backend implements DataStorage {
     this.#dbPath = dbPath;
     this.#notifyChange = notifyChange;
     this.#restoreEmpty = restoreEmpty;
-    this.#protocol = protocol;
+    this.#protocolOwner = protocol?.owner ?? appOwner(generateId());
+    this.#protocol = protocol ? { actor: protocol.actor, owner: this.#protocolOwner } : undefined;
     this.#onWriteRefused = onWriteRefused;
     (this as any).MAX_VARS = await getSqliteMaxVariables(db);
 
@@ -145,6 +162,7 @@ export default class Backend implements DataStorage {
     if (mode === 'default' || mode === 'migrate') {
       await migrateToLatest(db, { jsonToImport });
     }
+    this.#grantRepository = new WriteGrantRepository(db);
 
     if (mode === 'migrate' || mode === 'readonly') {
       return;
@@ -289,6 +307,192 @@ export default class Backend implements DataStorage {
       const [error] = tracker.errors;
       tracker.errors.length = 0;
       throw error;
+    }
+  }
+
+  getProtocolOwner(): string {
+    return this.#protocolOwner;
+  }
+
+  async getProtocolSnapshot(): Promise<ProtocolStateSnapshot> {
+    const snapshot = await this.#readProtocolSnapshot();
+    this.#syncProtocolHeartbeat(snapshot);
+    return snapshot;
+  }
+
+  async claimProtocolGrant(): Promise<ProtocolStateSnapshot> {
+    return this.#runProtocolOperation('claim', (repository) =>
+      repository.claimApp(this.#protocolOwner),
+    );
+  }
+
+  async grantProtocolWrite(toOwner: string): Promise<ProtocolStateSnapshot> {
+    return this.#runProtocolOperation('grant', (repository) =>
+      repository.grantToExternal(this.#protocolOwner, toOwner),
+    );
+  }
+
+  async denyProtocolGrant(reason: string): Promise<ProtocolStateSnapshot> {
+    return this.#runProtocolOperation('deny', (repository) => repository.denyPendingIntent(reason));
+  }
+
+  async releaseProtocolGrant(): Promise<ProtocolStateSnapshot> {
+    return this.#runProtocolOperation('release', (repository) =>
+      repository.releaseOwner(this.#protocolOwner),
+    );
+  }
+
+  async reclaimProtocolGrant(): Promise<ProtocolStateSnapshot> {
+    return this.#runProtocolOperation('reclaim', (repository) =>
+      repository.claimApp(this.#protocolOwner),
+    );
+  }
+
+  subscribeProtocolSnapshot(listener: (snapshot: ProtocolStateSnapshot) => void): number {
+    const listenerId = ++this.#nextProtocolListenerId;
+    this.#protocolListeners.set(listenerId, listener);
+    if (this.#protocolWatcherTimer === undefined) {
+      this.#protocolWatcherTimer = setInterval(() => {
+        void this.#pollProtocolDataVersion();
+      }, GRANT_INTENT_POLL_MS);
+    }
+    return listenerId;
+  }
+
+  unsubscribeProtocolSnapshot(listenerId: number): void {
+    this.#protocolListeners.delete(listenerId);
+    if (this.#protocolListeners.size === 0 && this.#protocolWatcherTimer !== undefined) {
+      clearInterval(this.#protocolWatcherTimer);
+      this.#protocolWatcherTimer = undefined;
+    }
+  }
+
+  /** Stops protocol timers and releases this session's grant when unloaded. */
+  async closeProtocol(): Promise<void> {
+    if (this.#protocolHeartbeatTimer !== undefined) {
+      clearInterval(this.#protocolHeartbeatTimer);
+      this.#protocolHeartbeatTimer = undefined;
+    }
+    if (this.#protocolWatcherTimer !== undefined) {
+      clearInterval(this.#protocolWatcherTimer);
+      this.#protocolWatcherTimer = undefined;
+    }
+    this.#protocolListeners.clear();
+    if (!this.#grantRepository) {
+      return;
+    }
+    try {
+      const snapshot = await this.#grantRepository.readSnapshot(this.#protocolOwner);
+      if (snapshot.owner !== this.#protocolOwner) {
+        return;
+      }
+      await this.#grantRepository.releaseOwner(this.#protocolOwner);
+    } catch (error) {
+      console.error('SQLite: Write grant release failed', error);
+    }
+  }
+
+  async #readProtocolSnapshot(): Promise<ProtocolStateSnapshot> {
+    if (!this.#grantRepository) {
+      return baseProtocolSnapshot(this.#protocolOwner);
+    }
+    return this.#grantRepository.readSnapshot(this.#protocolOwner);
+  }
+
+  async #runProtocolOperation(
+    label: string,
+    action: (repository: WriteGrantRepository) => Promise<unknown>,
+  ): Promise<ProtocolStateSnapshot> {
+    try {
+      if (this.#grantRepository) {
+        await action(this.#grantRepository);
+      }
+    } catch (error) {
+      console.warn(`SQLite: Write grant ${label} failed`, error);
+    }
+    return this.#publishProtocolSnapshot(true);
+  }
+
+  async #publishProtocolSnapshot(force: boolean): Promise<ProtocolStateSnapshot> {
+    const snapshot = await this.#readProtocolSnapshot();
+    this.#syncProtocolHeartbeat(snapshot);
+    const serialized = JSON.stringify(snapshot);
+    if (!force && serialized === this.#lastProtocolSnapshotJson) {
+      return snapshot;
+    }
+    this.#lastProtocolSnapshotJson = serialized;
+    this.#notifyProtocolSnapshot(snapshot);
+    return snapshot;
+  }
+
+  #notifyProtocolSnapshot(snapshot: ProtocolStateSnapshot): void {
+    for (const listener of Array.from(this.#protocolListeners.values())) {
+      try {
+        listener(snapshot);
+      } catch (error) {
+        console.error('SQLite: Write grant snapshot listener failed', error);
+      }
+    }
+  }
+
+  #syncProtocolHeartbeat(snapshot: ProtocolStateSnapshot): void {
+    const ownsFreshGrant =
+      snapshot.owner === this.#protocolOwner &&
+      snapshot.heartbeatAt !== null &&
+      snapshot.heartbeatAt + snapshot.ttlMs > Date.now();
+    if (ownsFreshGrant) {
+      if (this.#protocolHeartbeatTimer === undefined) {
+        this.#protocolHeartbeatTimer = setInterval(() => {
+          void this.#runProtocolHeartbeat();
+        }, GRANT_HEARTBEAT_MS);
+      }
+      return;
+    }
+    if (this.#protocolHeartbeatTimer !== undefined) {
+      clearInterval(this.#protocolHeartbeatTimer);
+      this.#protocolHeartbeatTimer = undefined;
+    }
+  }
+
+  async #runProtocolHeartbeat(): Promise<void> {
+    if (this.#isProtocolHeartbeating || !this.#grantRepository) {
+      return;
+    }
+    this.#isProtocolHeartbeating = true;
+    try {
+      const alive = await this.#grantRepository.heartbeat(this.#protocolOwner);
+      if (alive) {
+        return;
+      }
+      if (this.#protocolHeartbeatTimer !== undefined) {
+        clearInterval(this.#protocolHeartbeatTimer);
+        this.#protocolHeartbeatTimer = undefined;
+      }
+      console.warn('SQLite: Write grant heartbeat lost', { owner: this.#protocolOwner });
+      await this.#publishProtocolSnapshot(true);
+    } catch (error) {
+      console.error('SQLite: Write grant heartbeat failed', error);
+    } finally {
+      this.#isProtocolHeartbeating = false;
+    }
+  }
+
+  async #pollProtocolDataVersion(): Promise<void> {
+    if (this.#isProtocolPolling || !this.#grantRepository) {
+      return;
+    }
+    this.#isProtocolPolling = true;
+    try {
+      const dataVersion = await this.#grantRepository.readDataVersion();
+      if (dataVersion < 0 || dataVersion === this.#lastProtocolDataVersion) {
+        return;
+      }
+      this.#lastProtocolDataVersion = dataVersion;
+      await this.#publishProtocolSnapshot(false);
+    } catch (error) {
+      console.error('SQLite: Write grant watcher failed', error);
+    } finally {
+      this.#isProtocolPolling = false;
     }
   }
 

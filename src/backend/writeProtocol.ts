@@ -63,7 +63,8 @@ export type WriteAccess = {
 
 export type ProtocolInitOptions = {
   actor: Actor;
-  owner: string;
+  /** Explicit owner for deterministic gate tests; the app generates one when omitted. */
+  owner?: string;
 };
 
 export type ProtocolStateSnapshot = {
@@ -385,4 +386,150 @@ export async function releaseGrant(
       .executeTakeFirst();
     return Number(result.numUpdatedRows) > 0;
   });
+}
+
+// --- Grant repository ---
+
+/** Snapshot returned for legacy databases or when the grant row is unavailable. */
+export function baseProtocolSnapshot(appOwner: string): ProtocolStateSnapshot {
+  return {
+    appOwner,
+    owner: null,
+    ownerKind: 'app',
+    intent: null,
+    intentBy: null,
+    heartbeatAt: null,
+    grantedAt: null,
+    ttlMs: GRANT_TTL_MS,
+    deniedReason: null,
+    protocolVersion: null,
+  };
+}
+
+/**
+ * Grant row access over the backend's existing connection. Every operation
+ * guards the protocol schema and logs recoverable failures instead of throwing.
+ */
+export class WriteGrantRepository {
+  readonly #db: Kysely<AllusionDB_SQL>;
+
+  constructor(db: Kysely<AllusionDB_SQL>) {
+    this.#db = db;
+  }
+
+  async hasSchema(): Promise<boolean> {
+    try {
+      return await hasWriteProtocolSchema(this.#db);
+    } catch (error) {
+      console.warn(`${LOG_SCOPE} has-schema:failed`, { error });
+      return false;
+    }
+  }
+
+  async readSnapshot(appOwner: string): Promise<ProtocolStateSnapshot> {
+    try {
+      if (!(await this.hasSchema())) {
+        return baseProtocolSnapshot(appOwner);
+      }
+      const grant = await readGrant(this.#db);
+      if (!grant) {
+        return baseProtocolSnapshot(appOwner);
+      }
+      return {
+        appOwner,
+        owner: grant.owner,
+        ownerKind: grant.ownerKind,
+        intent: grant.intent,
+        intentBy: grant.intentBy,
+        heartbeatAt: grant.heartbeatAt,
+        grantedAt: grant.grantedAt,
+        ttlMs: grant.ttlMs,
+        deniedReason: grant.deniedReason,
+        protocolVersion: grant.version,
+      };
+    } catch (error) {
+      console.warn(`${LOG_SCOPE} read-snapshot:failed`, { error });
+      return baseProtocolSnapshot(appOwner);
+    }
+  }
+
+  async claimApp(appOwner: string): Promise<boolean> {
+    try {
+      if (!(await this.hasSchema())) {
+        return false;
+      }
+      return await claimGrant(this.#db, { owner: appOwner, ownerKind: 'app' });
+    } catch (error) {
+      console.warn(`${LOG_SCOPE} claim-app:failed`, { error });
+      return false;
+    }
+  }
+
+  async grantToExternal(fromOwner: string, toOwner: string): Promise<boolean> {
+    try {
+      if (!(await this.hasSchema())) {
+        return false;
+      }
+      return await grantWriteAccess(this.#db, {
+        fromOwner,
+        toOwner,
+        toKind: 'external',
+      });
+    } catch (error) {
+      console.warn(`${LOG_SCOPE} grant-to-external:failed`, { error });
+      return false;
+    }
+  }
+
+  async denyPendingIntent(reason: string): Promise<void> {
+    try {
+      if (!(await this.hasSchema())) {
+        return;
+      }
+      const grant = await readGrant(this.#db);
+      if (!grant || grant.intentBy === null) {
+        return;
+      }
+      await denyGrantRequest(this.#db, { intentBy: grant.intentBy, reason });
+    } catch (error) {
+      console.warn(`${LOG_SCOPE} deny-pending-intent:failed`, { error });
+    }
+  }
+
+  async releaseOwner(owner: string): Promise<boolean> {
+    try {
+      if (!(await this.hasSchema())) {
+        return false;
+      }
+      return await releaseGrant(this.#db, { owner, releaseToKind: 'app' });
+    } catch (error) {
+      console.warn(`${LOG_SCOPE} release-owner:failed`, { error });
+      return false;
+    }
+  }
+
+  async heartbeat(owner: string): Promise<boolean> {
+    try {
+      if (!(await this.hasSchema())) {
+        return false;
+      }
+      return await heartbeatGrant(this.#db, { owner });
+    } catch (error) {
+      console.warn(`${LOG_SCOPE} heartbeat:failed`, { error });
+      return false;
+    }
+  }
+
+  async readDataVersion(): Promise<number> {
+    try {
+      const result = await sql<{ dataVersion?: number; data_version?: number }>`
+        PRAGMA data_version
+      `.execute(this.#db);
+      const row = result.rows[0] as { dataVersion?: number; data_version?: number };
+      return Number(row.dataVersion ?? row.data_version ?? 0);
+    } catch (error) {
+      console.warn(`${LOG_SCOPE} read-data-version:failed`, { error });
+      return -1;
+    }
+  }
 }
