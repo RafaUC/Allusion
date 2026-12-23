@@ -46,6 +46,14 @@ export class ClientExtraProperty {
     this.name = name;
   }
 
+  /**
+   * Updates serializable fields from a database DTO without changing identity.
+   * Used when the store applies an externally changed extra property snapshot.
+   */
+  @action.bound applyDTO(extraProperty: ExtraPropertyDTO): void {
+    this.name = extraProperty.name;
+  }
+
   async delete(): Promise<void> {
     return this.store.deleteExtraProperty(this);
   }

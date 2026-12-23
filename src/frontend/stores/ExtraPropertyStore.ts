@@ -1,4 +1,5 @@
 import { action, computed, makeObservable, observable } from 'mobx';
+import { timeout as wait } from 'common/timeout';
 import { DataStorage } from '../../api/data-storage';
 import { ExtraPropertyDTO, ExtraPropertyType, ExtraPropertyValue } from '../../api/extraProperty';
 import { generateId, ID } from '../../api/id';
@@ -7,6 +8,9 @@ import RootStore from './RootStore';
 import { ClientFile } from '../entities/File';
 
 const TAGGING_EXTRA_PROPERTY_TEXT_MAX_LENGTH = 500;
+const AUTO_SAVE_DISABLE_TIMEOUT_MS = 30_000;
+const APPLY_EXTRA_PROPERTY_SNAPSHOT_HANDLER_ID = 'apply-extra-property-snapshot';
+let autoSaveHandlerCounter = 0;
 
 export interface TaggingServiceExtraPropertyDefinition {
   id: string;
@@ -26,6 +30,8 @@ class ExtraPropertyStore {
   private readonly rootStore: RootStore;
 
   private readonly extraPropertiesMap = observable(new Map<ID, ClientExtraProperty>());
+  private readonly disableAutoSaveHandlers = new Set<string>();
+  private readonly disableAutoSaveTimeouts = new Map<string, ReturnType<typeof setTimeout>>();
   /** False until the first successful load; lets preferences avoid pruning ids in preview/uninitialized stores. */
   isInitialized: boolean = false;
 
@@ -34,6 +40,44 @@ class ExtraPropertyStore {
     this.rootStore = rootStore;
 
     makeObservable(this);
+  }
+
+  /** True while any handler has suspended backend autosaves for extra property writes. */
+  get disableAutoSave(): boolean {
+    return this.disableAutoSaveHandlers.size > 0;
+  }
+
+  async setAutoSaveDisabled(
+    handlerId: string,
+    disable: boolean,
+    timeoutMs = AUTO_SAVE_DISABLE_TIMEOUT_MS,
+  ): Promise<void> {
+    if (disable) {
+      this.disableAutoSaveHandlers.add(handlerId);
+      const previousTimeout = this.disableAutoSaveTimeouts.get(handlerId);
+      if (previousTimeout !== undefined) {
+        clearTimeout(previousTimeout);
+      }
+      const timeout = setTimeout(() => {
+        this.disableAutoSaveHandlers.delete(handlerId);
+        this.disableAutoSaveTimeouts.delete(handlerId);
+        console.warn(`Auto-save disable handler timed out: ${handlerId}`);
+      }, timeoutMs);
+      this.disableAutoSaveTimeouts.set(handlerId, timeout);
+      return;
+    }
+    await wait(600);
+    this.disableAutoSaveHandlers.delete(handlerId);
+    const timeout = this.disableAutoSaveTimeouts.get(handlerId);
+    if (timeout !== undefined) {
+      clearTimeout(timeout);
+      this.disableAutoSaveTimeouts.delete(handlerId);
+    }
+  }
+
+  private createAutoSaveHandlerId(operation: string): string {
+    autoSaveHandlerCounter++;
+    return `${operation}:${autoSaveHandlerCounter}`;
   }
 
   async init(): Promise<void> {
@@ -103,6 +147,61 @@ class ExtraPropertyStore {
     extraProperty.dispose();
     await this.backend.removeExtraProperties([extraProperty.id]);
     this.rootStore.fileStore.refetch();
+  }
+
+  /**
+   * Replaces the in-memory extra properties with a backend snapshot while preserving the
+   * identity of instances that files still reference.
+   */
+  @action updateExtraPropertiesMap(dtos: ExtraPropertyDTO[]): void {
+    const handlerId = this.createAutoSaveHandlerId(APPLY_EXTRA_PROPERTY_SNAPSHOT_HANDLER_ID);
+    this.setAutoSaveDisabled(handlerId, true);
+    try {
+      const incomingIds = new Set<ID>();
+      for (const dto of dtos) {
+        incomingIds.add(dto.id);
+        const existingProperty = this.extraPropertiesMap.get(dto.id);
+        if (existingProperty === undefined) {
+          const extraProperty = new ClientExtraProperty(
+            this,
+            dto.id,
+            dto.type,
+            dto.name,
+            dto.dateAdded,
+          );
+          this.extraPropertiesMap.set(extraProperty.id, extraProperty);
+        } else {
+          if (existingProperty.type !== dto.type) {
+            console.warn(
+              `Extra property "${dto.id}" changed type from "${existingProperty.type}" to "${dto.type}"; keeping the existing type.`,
+            );
+          }
+          existingProperty.applyDTO(dto);
+        }
+      }
+
+      let removedProperty = false;
+      for (const [id, extraProperty] of Array.from(this.extraPropertiesMap)) {
+        if (incomingIds.has(id)) {
+          continue;
+        }
+        this.extraPropertiesMap.delete(id);
+        this.rootStore.uiStore.removeTaggingServiceExtraProperty(id);
+        extraProperty.dispose();
+        removedProperty = true;
+      }
+
+      if (removedProperty) {
+        // File entities keep references to removed extra property instances.
+        this.rootStore.fileStore.refetch();
+      }
+      this.isInitialized = true;
+    } finally {
+      this.setAutoSaveDisabled(handlerId, false);
+      // TODO: MobX autosave reactions use a 500 ms delay, so extra properties renamed during
+      // this reconcile may schedule saves that run after this handler is released and echo
+      // external writes.
+    }
   }
 
   /** Resolves the currently selected ids to the definitions offered to the tagging service. */
@@ -229,6 +328,9 @@ class ExtraPropertyStore {
   }
 
   save(extraProperty: ExtraPropertyDTO): void {
+    if (this.disableAutoSave) {
+      return;
+    }
     this.backend.saveExtraProperty(extraProperty);
   }
 }
