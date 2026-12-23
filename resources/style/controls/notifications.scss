@@ -88,6 +88,32 @@
   }
 }
 
+.protocol-lock-indicator {
+  position: static;
+  z-index: 2;
+  float: right;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  margin-right: calc(var(--scrollbar-width));
+  margin-bottom: 1.1rem;
+  padding: 1rem;
+  border: 0.1325rem solid var(--accent-color-blue);
+  border-radius: 50%;
+  background: var(--background-color);
+  color: var(--text-color-strong);
+  box-shadow: var(--box-shadow-surface);
+  pointer-events: auto;
+  cursor: default;
+
+  .custom-icon {
+    width: 1.325rem;
+    height: 1.325rem;
+  }
+}
+
 .saving-indicator {
   position: static;
   z-index: 2;

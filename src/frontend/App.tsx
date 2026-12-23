@@ -7,7 +7,6 @@ import ErrorBoundary from './containers/ErrorBoundary';
 import HelpCenter from './containers/HelpCenter';
 
 import MainWindowDialogs from './containers/MainWindowDialogs';
-import { ProtocolBanner } from './components/ProtocolBanner';
 import Settings from './containers/Settings';
 
 import { useWorkerListener } from './image/ThumbnailGeneration';
@@ -46,8 +45,6 @@ const App = observer(() => {
           }`}
         >
           {!uiStore.isFullScreen && <WindowTitlebar />}
-
-          <ProtocolBanner />
 
           <ErrorBoundary>
             <Main />

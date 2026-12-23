@@ -3,6 +3,7 @@ import { observer } from 'mobx-react-lite';
 import React, { useEffect, useState } from 'react';
 
 import { Button } from 'widgets/button';
+import { IconSet } from 'widgets/icons';
 import { Toast } from 'widgets/notifications';
 import { generateWidgetId } from 'widgets/utility';
 import { ID } from '../../api/id';
@@ -85,6 +86,7 @@ export const Toaster = observer(() => (
       />
     ))}
     <SavingIndicator />
+    <ProtocolLockIndicator />
   </div>
 ));
 
@@ -114,5 +116,32 @@ const SavingIndicator = observer(() => {
         ></div>
       )}
     </>
+  );
+});
+
+const DEFAULT_PROTOCOL_NOTICE =
+  'The library is temporarily read-only while another Allusion window or external tool saves changes. Editing resumes automatically.';
+
+const ProtocolLockIndicator = observer(() => {
+  const {
+    uiStore: { isProtocolBannerVisible, isWritable, protocolNotice },
+  } = useStore();
+
+  if (!isProtocolBannerVisible && isWritable) {
+    return null;
+  }
+
+  const message = protocolNotice || DEFAULT_PROTOCOL_NOTICE;
+
+  return (
+    <div
+      className="protocol-lock-indicator"
+      role="status"
+      aria-live="polite"
+      aria-label={message}
+      title={message}
+    >
+      {IconSet.LOCK}
+    </div>
   );
 });

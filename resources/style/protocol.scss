@@ -1,5 +1,5 @@
 // External write protocol: read-only affordances, handover inert state and
-// the temporary lock banner.
+// the floating lock indicator.
 //
 // The `is-writable` / `is-read-only` class and the `data-writable` attribute on
 // `#layout-container` are mirrored to floating and dialog document roots by
@@ -28,30 +28,4 @@
 
 .app-workspace.is-workspace-inert {
   pointer-events: none;
-}
-
-.protocol-banner {
-  position: fixed;
-  top: calc(var(--window-titlebar-height, 0px) + 0.5rem);
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: var(--layer-float-content, 1100);
-  max-width: min(42rem, calc(100vw - 2rem));
-  padding: 0.375rem 0.75rem;
-  border: 0.0625rem solid var(--border-color);
-  border-radius: 0.25rem;
-  background: var(--background-color-alt);
-  color: var(--text-color-strong);
-  box-shadow: var(--box-shadow-surface);
-  font-size: 0.8125rem;
-  text-align: center;
-  pointer-events: none;
-
-  &.is-info {
-    border-color: var(--accent-color-blue);
-  }
-
-  &.is-error {
-    border-color: var(--accent-color-red);
-  }
 }

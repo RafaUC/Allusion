@@ -4,6 +4,7 @@ module.exports = {
   // Mirror the tsconfig `paths` aliases; Jest's resolver does not read them.
   moduleNameMapper: {
     // Style and asset imports are handled by the bundler, not by Jest.
+    '\\.svg\\?react$': '<rootDir>/tests/setup/svgReactMock.js',
     '\\.(css|scss|sass|less)$': '<rootDir>/tests/setup/styleMock.js',
     '\\.(svg|png|jpe?g|gif|webp|ico|bmp|woff2?|ttf|eot)$': '<rootDir>/tests/setup/styleMock.js',
     '^widgets/(.*)$': '<rootDir>/widgets/$1',

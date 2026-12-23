@@ -251,7 +251,7 @@ class UiStore {
   @observable isWritable: boolean = true;
   /** True while the workspace must not receive input during handover or reload. */
   @observable isWorkspaceInert: boolean = false;
-  /** Optional banner text; empty string shows the default read-only message. */
+  /** Optional lock-indicator text; empty string shows the default read-only message. */
   @observable protocolNotice: string = '';
   @observable isProtocolBannerVisible: boolean = false;
 
