@@ -1,7 +1,9 @@
 import { timeout as wait } from 'common/timeout';
 import type { DataStorage } from '../../api/data-storage';
 import {
+  APP_OWNER_PREFIX,
   CHANGE_DOMAINS,
+  GRANT_INTENT_TIMEOUT_MS,
   PROTOCOL_VERSION,
   ChangeDomain,
   ProtocolStateSnapshot,
@@ -21,7 +23,7 @@ const REFUSAL_TOAST_ID = 'protocol-write-refused';
 const DRAIN_FAILED_TOAST_ID = 'protocol-drain-failed';
 const RECONCILE_FAILED_TOAST_ID = 'protocol-reconcile-failed';
 
-const YIELD_BANNER = 'Preparing to hand over to an external tool...';
+const YIELD_BANNER = 'Preparing to hand over write access...';
 const RECONCILE_BANNER = 'Applying external changes...';
 const RECONCILE_FAILED_BANNER = 'Could not apply external changes. Reloading...';
 const INCOMPATIBLE_VERSION_BANNER =
@@ -46,6 +48,8 @@ export type ProtocolPhase =
 export type ProtocolTransport = {
   getSnapshot(): Promise<ProtocolStateSnapshot>;
   claimGrant(): Promise<void>;
+  requestGrantIntent(): Promise<void>;
+  clearGrantIntent(): Promise<void>;
   grantWriteAccess(toOwner: string): Promise<void>;
   denyGrant(reason: string): Promise<void>;
   releaseGrant(): Promise<void>;
@@ -116,6 +120,10 @@ function isIncompatibleSnapshot(snapshot: ProtocolStateSnapshot): boolean {
   return snapshot.protocolVersion !== null && snapshot.protocolVersion > PROTOCOL_VERSION;
 }
 
+function isAppOwner(owner: string | null): owner is string {
+  return owner !== null && owner.startsWith(APP_OWNER_PREFIX);
+}
+
 function hasAnyDomain(
   domains: ReadonlySet<SuspectDomain>,
   expected: readonly SuspectDomain[],
@@ -145,8 +153,9 @@ export async function captureProtocolBaseline(
 }
 
 /**
- * App-side write-grant state machine: yields on external intent, releases on focus loss,
- * reconciles external changes and reclaims the grant, and repairs refused local writes.
+ * App-side write-grant state machine: keeps the grant across focus loss, yields on
+ * explicit intent, reconciles external changes and reclaims the grant, and repairs refused
+ * local writes.
  */
 export class ProtocolService {
   private readonly rootStore: RootStore;
@@ -164,6 +173,9 @@ export class ProtocolService {
   private suspectDomains = new Set<SuspectDomain>();
   private grantExpiryTimer: ReturnType<typeof setTimeout> | undefined;
   private backgroundRefreshTimer: ReturnType<typeof setTimeout> | undefined;
+  private pendingIntentOwner: string | null = null;
+  private blockedIntentOwner: string | null = null;
+  private intentTimeoutTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     rootStore: RootStore,
@@ -228,9 +240,14 @@ export class ProtocolService {
       if (snapshot === undefined || this.applyCompatibility(snapshot)) {
         return;
       }
+      this.syncIntentTracking(snapshot);
+      this.blockedIntentOwner = null;
       this.syncGrantExpiry(snapshot);
-      if (this.isFreshExternalOwner(snapshot)) {
+      if (this.isFreshOtherOwner(snapshot)) {
         this.setReadOnly('handed-over');
+        if (isAppOwner(snapshot.owner)) {
+          await this.requestHandoverFrom(snapshot.owner);
+        }
         return;
       }
       await this.reconcileAndReclaim();
@@ -240,10 +257,10 @@ export class ProtocolService {
   async handleWindowBlur(): Promise<void> {
     return this.enqueue(async () => {
       this.clearGrantExpiryTimer();
-      if (this.currentPhase !== 'live' || this.isFocused()) {
-        return;
+      if (this.pendingIntentOwner !== null) {
+        await this.callTransport(() => this.transport.clearGrantIntent(), 'clear-grant-intent');
+        this.clearPendingIntent();
       }
-      await this.releaseOnFocusLoss();
     });
   }
 
@@ -263,6 +280,7 @@ export class ProtocolService {
     this.disposed = true;
     this.clearGrantExpiryTimer();
     this.clearBackgroundRefreshTimer();
+    this.clearPendingIntent();
     this.unsubscribeSnapshot?.();
     this.unsubscribeSnapshot = undefined;
   }
@@ -286,9 +304,13 @@ export class ProtocolService {
     if (this.applyCompatibility(snapshot)) {
       return;
     }
+    this.syncIntentTracking(snapshot);
     this.syncGrantExpiry(snapshot);
-    if (this.isFreshExternalOwner(snapshot)) {
+    if (this.isFreshOtherOwner(snapshot)) {
       this.setReadOnly('handed-over');
+      if (isAppOwner(snapshot.owner) && this.isFocused()) {
+        await this.requestHandoverFrom(snapshot.owner);
+      }
       return;
     }
     if (!this.isFocused()) {
@@ -312,15 +334,24 @@ export class ProtocolService {
     if (this.currentPhase === 'incompatible' || this.applyCompatibility(snapshot)) {
       return;
     }
+    this.syncIntentTracking(snapshot);
     this.syncGrantExpiry(snapshot);
     if (snapshot.owner === this.owner && snapshot.intentBy !== null) {
       if (this.currentPhase === 'live') {
-        await this.yieldToExternal(snapshot.intentBy);
+        await this.yieldToRequester(snapshot.intentBy);
       }
       return;
     }
-    if (this.isFreshExternalOwner(snapshot)) {
+    if (this.isFreshOtherOwner(snapshot)) {
       this.setReadOnly('handed-over');
+      if (
+        isAppOwner(snapshot.owner) &&
+        this.isFocused() &&
+        snapshot.intentBy === null &&
+        this.blockedIntentOwner !== snapshot.owner
+      ) {
+        await this.requestHandoverFrom(snapshot.owner);
+      }
       return;
     }
     if (this.ownsFreshGrant(snapshot)) {
@@ -350,7 +381,7 @@ export class ProtocolService {
     }
   }
 
-  private async yieldToExternal(intentBy: string): Promise<void> {
+  private async yieldToRequester(intentBy: string): Promise<void> {
     this.setBusy('yielding', YIELD_BANNER);
     if (!(await this.settleAndDrain())) {
       await this.callTransport(() => this.transport.denyGrant('drain-failed'), 'deny-grant');
@@ -370,20 +401,72 @@ export class ProtocolService {
     await this.updatePhaseFromSnapshot('handed-over');
   }
 
-  private async releaseOnFocusLoss(): Promise<void> {
-    this.setReadOnly('yielding');
-    if (!(await this.settleAndDrain())) {
-      this.setLive();
+  private async requestHandoverFrom(owner: string): Promise<void> {
+    if (
+      this.pendingIntentOwner === owner ||
+      this.blockedIntentOwner === owner ||
+      !isAppOwner(owner)
+    ) {
       return;
     }
-    if (this.isFocused()) {
-      // Focus returned during the settle window; keep the grant.
-      this.setLive();
+    this.setReadOnly('handed-over');
+    this.pendingIntentOwner = owner;
+    this.clearIntentTimeout();
+    this.intentTimeoutTimer = setTimeout(() => {
+      this.intentTimeoutTimer = undefined;
+      void this.handleIntentTimeout(owner);
+    }, GRANT_INTENT_TIMEOUT_MS);
+    await this.callTransport(() => this.transport.requestGrantIntent(), 'request-grant-intent');
+    const snapshot = await this.readSnapshot();
+    if (snapshot === undefined) {
+      this.blockedIntentOwner = owner;
+      this.clearPendingIntent();
       return;
     }
-    await this.captureBaseline();
-    await this.callTransport(() => this.transport.releaseGrant(), 'release-grant');
-    await this.updatePhaseFromSnapshot('idle');
+    this.syncIntentTracking(snapshot);
+  }
+
+  private handleIntentTimeout(owner: string): Promise<void> {
+    return this.enqueue(async () => {
+      if (this.disposed || this.pendingIntentOwner !== owner) {
+        return;
+      }
+      const snapshot = await this.readSnapshot();
+      if (snapshot !== undefined && snapshot.owner === owner && snapshot.intentBy === this.owner) {
+        await this.callTransport(() => this.transport.clearGrantIntent(), 'clear-grant-intent');
+      }
+      this.blockedIntentOwner = owner;
+      this.clearPendingIntent();
+    });
+  }
+
+  private syncIntentTracking(snapshot: ProtocolStateSnapshot): void {
+    if (this.pendingIntentOwner !== null) {
+      if (snapshot.owner === this.owner || snapshot.owner !== this.pendingIntentOwner) {
+        this.clearPendingIntent();
+      } else if (snapshot.intentBy !== this.owner) {
+        this.blockedIntentOwner = snapshot.owner;
+        this.clearPendingIntent();
+      }
+    }
+    if (this.blockedIntentOwner !== null && snapshot.owner !== this.blockedIntentOwner) {
+      this.blockedIntentOwner = null;
+    }
+    if (snapshot.owner === null || snapshot.owner === this.owner) {
+      this.blockedIntentOwner = null;
+    }
+  }
+
+  private clearPendingIntent(): void {
+    this.pendingIntentOwner = null;
+    this.clearIntentTimeout();
+  }
+
+  private clearIntentTimeout(): void {
+    if (this.intentTimeoutTimer !== undefined) {
+      clearTimeout(this.intentTimeoutTimer);
+      this.intentTimeoutTimer = undefined;
+    }
   }
 
   private async updatePhaseFromSnapshot(fallbackPhase: OwnershipFallbackPhase): Promise<void> {
@@ -395,12 +478,13 @@ export class ProtocolService {
     if (this.applyCompatibility(snapshot)) {
       return;
     }
+    this.syncIntentTracking(snapshot);
     this.syncGrantExpiry(snapshot);
     if (snapshot.owner === this.owner) {
       this.setLive();
       return;
     }
-    if (this.isFreshExternalOwner(snapshot)) {
+    if (this.isFreshOtherOwner(snapshot)) {
       this.setReadOnly('handed-over');
       return;
     }
@@ -496,7 +580,7 @@ export class ProtocolService {
     if (this.disposed || !this.isFocused()) {
       return;
     }
-    if (!this.isFreshExternalOwner(snapshot) || snapshot.heartbeatAt === null) {
+    if (!this.isFreshOtherOwner(snapshot) || snapshot.heartbeatAt === null) {
       return;
     }
     const remaining = snapshot.heartbeatAt + snapshot.ttlMs - Date.now();
@@ -568,8 +652,9 @@ export class ProtocolService {
       if (snapshot === undefined || this.applyCompatibility(snapshot)) {
         return;
       }
+      this.syncIntentTracking(snapshot);
       this.syncGrantExpiry(snapshot);
-      if (this.isFreshExternalOwner(snapshot) || !this.isFocused()) {
+      if (this.isFreshOtherOwner(snapshot) || !this.isFocused()) {
         return;
       }
       if (this.currentPhase === 'yielding' || this.currentPhase === 'reconciling') {
@@ -646,11 +731,12 @@ export class ProtocolService {
       return false;
     }
     this.clearGrantExpiryTimer();
+    this.clearPendingIntent();
     this.setReadOnly('incompatible', INCOMPATIBLE_VERSION_BANNER);
     return true;
   }
 
-  private isFreshExternalOwner(snapshot: ProtocolStateSnapshot): boolean {
+  private isFreshOtherOwner(snapshot: ProtocolStateSnapshot): boolean {
     return snapshot.owner !== null && snapshot.owner !== this.owner && !isSnapshotStale(snapshot);
   }
 

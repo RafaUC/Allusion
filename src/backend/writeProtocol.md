@@ -10,7 +10,7 @@ Implemented here:
 
 - Grant storage, triggers, and compare-and-set grant operations.
 - Backend write gate and refusal reporting.
-- App focus-based acquire/release and external intent handoff.
+- App focus-based startup acquire, persistent grant while unfocused, and explicit intent handover.
 - TTL expiry takeover.
 - Change detection by domain versions and a monotonic tag timestamp.
 - Renderer reconciliation of changes and the read-only lock indicator.
@@ -95,11 +95,13 @@ Claim, intent request, handoff grant, heartbeat, and release run as compare-and-
 App behavior:
 
 - On startup, a focused compatible window claims before stores load; an unfocused window does not claim and releases a startup-owned grant.
-- A focused window that sees a free or stale grant reconciles first, then reclaims it.
-- On external intent while live, the app waits 800 ms for writes to settle, waits up to 10 s for `waitForPendingWrites`, captures a new baseline, and grants access. If draining fails, it calls `denyGrant('drain-failed')`, shows an error toast, and remains live.
-- On focus loss, a live window settles and drains, captures a baseline, and releases. Focus returning during the settle window cancels release. A failed drain keeps the grant. The post-release snapshot decides `live`, `handed-over`, or `idle`.
+- Focus loss does not release the grant or make the app read-only, so unfocused background work can continue. Focus regain reconciles and reclaims a free/stale grant.
+- External intent or another app's intent while live starts handover: wait 800 ms for writes to settle, wait up to 10 s for `waitForPendingWrites`, capture a new baseline, and grant access. If draining fails, call `denyGrant('drain-failed')`, show an error toast, and remain live.
+- A focused app seeing a fresh app-owned grant requests intent from that owner and waits up to 15 s for handover, denial, or owner change. On denial/timeout it remains read-only and does not claim until a later focus event retries. Losing focus while waiting clears the pending intent.
 - A focused reader schedules an expiry recheck for a fresh foreign owner (`ttl_ms` plus 50 ms margin) and reclaims when the owner is no longer fresh.
-- Unload disposes the renderer service and stops backend timers; `closeProtocol()` releases the session's own grant.
+- Unload disposes the renderer service and stops backend timers; `closeProtocol()` clears a matching pending intent and releases the session's own grant.
+
+The main window runs with `backgroundThrottling: false` so the snapshot watcher and intent handling stay responsive while unfocused or minimized.
 
 ## Renderer Reconciliation
 
@@ -145,7 +147,8 @@ The toast-container lock icon displays the current protocol message as its toolt
 `Backend` exposes these methods directly or across the Comlink worker backend:
 
 - `getProtocolOwner()`, `getProtocolSnapshot()`
-- `claimProtocolGrant()`, `grantProtocolWrite(toOwner)`, `denyProtocolGrant(reason)`, `releaseProtocolGrant()`, `reclaimProtocolGrant()`
+- `claimProtocolGrant()`, `requestProtocolIntent()`, `clearProtocolIntent()`
+- `grantProtocolWrite(toOwner)`, `denyProtocolGrant(reason)`, `releaseProtocolGrant()`, `reclaimProtocolGrant()`
 - `subscribeProtocolSnapshot(listener)` / `unsubscribeProtocolSnapshot(id)`
 - `closeProtocol()`, `waitForPendingWrites(timeoutMs)`
 

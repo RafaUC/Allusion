@@ -1,6 +1,7 @@
 import {
   CHANGE_DOMAINS,
   ChangeDomain,
+  GRANT_INTENT_TIMEOUT_MS,
   PROTOCOL_VERSION,
   ProtocolStateSnapshot,
   WriteRefusal,
@@ -77,6 +78,16 @@ function createFakeTransport(initial: ProtocolStateSnapshot) {
     claimGrant: async () => {
       record('claimGrant');
       current = createOwnedSnapshot(OWNER);
+    },
+    requestGrantIntent: async () => {
+      record('requestGrantIntent');
+      current = { ...current, intent: 'request-write', intentBy: OWNER };
+    },
+    clearGrantIntent: async () => {
+      record('clearGrantIntent');
+      if (current.intentBy === OWNER) {
+        current = { ...current, intent: null, intentBy: null };
+      }
     },
     grantWriteAccess: async (toOwner: string) => {
       record('grantWriteAccess', toOwner);
@@ -494,7 +505,7 @@ describe('ProtocolService', () => {
 
   it('should hand over a live grant after settling, draining and capturing the baseline', async () => {
     const backend = createFakeBackend();
-    const { service, transport, stores } = setup({
+    const { service, transport, stores, focus } = setup({
       snapshot: createOwnedSnapshot(OWNER),
       backend,
     });
@@ -502,6 +513,7 @@ describe('ProtocolService', () => {
     backend.calls.length = 0;
     stores.calls.ui.length = 0;
     stores.calls.tag.length = 0;
+    focus.value = false;
 
     const intent = createIntentSnapshot(EXT_OWNER);
     const handover = service.handleSnapshot(intent);
@@ -511,7 +523,7 @@ describe('ProtocolService', () => {
     expect(stores.ui.writable).toBe(false);
     expect(stores.ui.workspaceInert).toBe(true);
     expect(stores.ui.protocolBannerVisible).toBe(true);
-    expect(stores.ui.protocolBannerMessage).toBe('Preparing to hand over to an external tool...');
+    expect(stores.ui.protocolBannerMessage).toBe('Preparing to hand over write access...');
     expect(transport.ops).toEqual([]);
     expect(backend.calls).not.toContain('waitForPendingWrites:10000');
 
@@ -532,7 +544,7 @@ describe('ProtocolService', () => {
     expect(stores.calls.ui).toContainEqual([
       'setProtocolBanner',
       true,
-      'Preparing to hand over to an external tool...',
+      'Preparing to hand over write access...',
     ]);
     expect(toasts).toEqual([]);
   });
@@ -569,7 +581,7 @@ describe('ProtocolService', () => {
     ]);
   });
 
-  it('should release the grant on focus loss after settling and draining', async () => {
+  it('should keep the live grant and writable state when focus is lost', async () => {
     const backend = createFakeBackend();
     const { service, transport, stores, focus } = setup({
       snapshot: createOwnedSnapshot(OWNER),
@@ -577,74 +589,130 @@ describe('ProtocolService', () => {
     });
     await service.start();
     backend.calls.length = 0;
+    transport.ops.length = 0;
+    stores.calls.ui.length = 0;
     focus.value = false;
 
-    const release = service.handleWindowBlur();
-    await advance(400);
-
-    expect(service.phase).toBe('yielding');
-    expect(stores.ui.writable).toBe(false);
-    expect(transport.ops).toEqual([]);
-
-    await advance(400);
-    await release;
-
-    expect(service.phase).toBe('idle');
-    expect(transport.ops).toEqual(['releaseGrant']);
-    expect(stores.ui.writable).toBe(false);
-    expect(stores.ui.workspaceInert).toBe(false);
-    expect(stores.ui.protocolBannerVisible).toBe(true);
-    expect(backend.calls).toEqual([
-      'waitForPendingWrites:10000',
-      'fetchChangeVersions',
-      'fetchMaxTagModifiedAt',
-    ]);
-  });
-
-  it('should abort focus-loss release and stay live when draining fails', async () => {
-    const backend = createFakeBackend();
-    const { service, transport, stores, focus } = setup({
-      snapshot: createOwnedSnapshot(OWNER),
-      backend,
-    });
-    await service.start();
-    focus.value = false;
-    backend.setDrainError(new Error('drain failed'));
-
-    const release = service.handleWindowBlur();
-    await advance(800);
-    await release;
+    await service.handleWindowBlur();
+    await advance(1000);
 
     expect(service.phase).toBe('live');
     expect(transport.ops).toEqual([]);
+    expect(backend.calls).toEqual([]);
     expect(stores.ui.writable).toBe(true);
     expect(stores.ui.workspaceInert).toBe(false);
     expect(stores.ui.protocolBannerVisible).toBe(false);
     expect(toasts).toEqual([]);
   });
 
-  it('should cancel focus-loss release if focus returns during the settle window', async () => {
+  it('should request handover from a fresh app owner and complete the app-to-app handover', async () => {
     const backend = createFakeBackend();
-    const { service, transport, stores, focus } = setup({
-      snapshot: createOwnedSnapshot(OWNER),
+    const transport = createFakeTransport(createOwnedSnapshot(OTHER_OWNER));
+    const { service, stores } = setup({
+      snapshot: createOwnedSnapshot(OTHER_OWNER),
+      focused: true,
       backend,
+      transport,
     });
-    await service.start();
-    backend.calls.length = 0;
-    focus.value = false;
 
-    const release = service.handleWindowBlur();
-    await advance(400);
-    focus.value = true;
-    await advance(400);
-    await release;
+    await service.start();
+
+    expect(service.phase).toBe('handed-over');
+    expect(transport.ops).toEqual(['requestGrantIntent']);
+    expect(transport.snapshot.intentBy).toBe(OWNER);
+    expect(stores.ui.writable).toBe(false);
+
+    transport.ops.length = 0;
+    await service.handleSnapshot(
+      createOwnedSnapshot(OTHER_OWNER, { intent: 'request-write', intentBy: OWNER }),
+    );
+    expect(transport.ops).toEqual([]);
+
+    backend.calls.length = 0;
+    transport.setSnapshot(createOwnedSnapshot(OWNER));
+    await service.handleSnapshot(createOwnedSnapshot(OWNER));
 
     expect(service.phase).toBe('live');
-    expect(transport.ops).toEqual([]);
+    expect(transport.ops).toEqual(['reclaimGrant']);
+    expect(backend.calls).toContain('fetchChangeVersions');
     expect(stores.ui.writable).toBe(true);
     expect(stores.ui.workspaceInert).toBe(false);
     expect(stores.ui.protocolBannerVisible).toBe(false);
-    expect(backend.calls).toEqual(['waitForPendingWrites:10000']);
+
+    await advance(GRANT_INTENT_TIMEOUT_MS);
+    expect(transport.ops).toEqual(['reclaimGrant']);
+  });
+
+  it('should block a denied app intent until the next focus event', async () => {
+    const transport = createFakeTransport(createOwnedSnapshot(OTHER_OWNER));
+    const { service } = setup({
+      snapshot: createOwnedSnapshot(OTHER_OWNER),
+      focused: true,
+      transport,
+    });
+
+    await service.start();
+    expect(transport.ops).toEqual(['requestGrantIntent']);
+
+    const denied = createOwnedSnapshot(OTHER_OWNER, {
+      intent: null,
+      intentBy: null,
+      deniedReason: 'drain-failed',
+    });
+    transport.setSnapshot(denied);
+    await service.handleSnapshot(denied);
+
+    expect(service.phase).toBe('handed-over');
+    expect(transport.ops).toEqual(['requestGrantIntent']);
+
+    await service.handleWindowFocus();
+
+    expect(service.phase).toBe('handed-over');
+    expect(transport.ops).toEqual(['requestGrantIntent', 'requestGrantIntent']);
+  });
+
+  it('should clear a pending app intent when the waiting app loses focus', async () => {
+    const transport = createFakeTransport(createOwnedSnapshot(OTHER_OWNER));
+    const { service, focus } = setup({
+      snapshot: createOwnedSnapshot(OTHER_OWNER),
+      focused: true,
+      transport,
+    });
+
+    await service.start();
+    expect(transport.ops).toEqual(['requestGrantIntent']);
+    expect(transport.snapshot.intentBy).toBe(OWNER);
+
+    focus.value = false;
+    await service.handleWindowBlur();
+
+    expect(service.phase).toBe('handed-over');
+    expect(transport.ops).toEqual(['requestGrantIntent', 'clearGrantIntent']);
+    expect(transport.snapshot.intentBy).toBeNull();
+
+    await advance(GRANT_INTENT_TIMEOUT_MS);
+    expect(transport.ops).toEqual(['requestGrantIntent', 'clearGrantIntent']);
+  });
+
+  it('should clear a timed-out app intent without claiming the grant', async () => {
+    const transport = createFakeTransport(createOwnedSnapshot(OTHER_OWNER));
+    const { service } = setup({
+      snapshot: createOwnedSnapshot(OTHER_OWNER),
+      focused: true,
+      transport,
+    });
+
+    await service.start();
+    await advance(GRANT_INTENT_TIMEOUT_MS - 1);
+    expect(transport.ops).toEqual(['requestGrantIntent']);
+
+    await advance(1);
+    expect(service.phase).toBe('handed-over');
+    expect(transport.ops).toEqual(['requestGrantIntent', 'clearGrantIntent']);
+    expect(transport.snapshot.intentBy).toBeNull();
+
+    await advance(GRANT_INTENT_TIMEOUT_MS);
+    expect(transport.ops).toEqual(['requestGrantIntent', 'clearGrantIntent']);
   });
 
   it('should reconcile every changed domain group and reclaim on focus gain', async () => {
@@ -773,20 +841,24 @@ describe('ProtocolService', () => {
     expect(stores.calls.tag).toContainEqual(['setTagSyncedAt', 160]);
   });
 
-  it('should stay handed-over while another owner remains fresh and do nothing when live', async () => {
-    const external = setup({
+  it('should keep waiting for a fresh app owner without repeating the intent request', async () => {
+    const transport = createFakeTransport(createOwnedSnapshot(OTHER_OWNER));
+    const { service, backend } = setup({
       snapshot: createOwnedSnapshot(OTHER_OWNER),
       focused: true,
+      transport,
     });
-    await external.service.start();
-    external.backend.calls.length = 0;
-    external.transport.ops.length = 0;
+    await service.start();
+    expect(service.phase).toBe('handed-over');
+    expect(transport.ops).toEqual(['requestGrantIntent']);
+    backend.calls.length = 0;
+    transport.ops.length = 0;
 
-    await external.service.handleWindowFocus();
+    await service.handleWindowFocus();
 
-    expect(external.service.phase).toBe('handed-over');
-    expect(external.transport.ops).toEqual([]);
-    expect(external.backend.calls).toEqual([]);
+    expect(service.phase).toBe('handed-over');
+    expect(transport.ops).toEqual([]);
+    expect(backend.calls).toEqual([]);
 
     const live = setup({ snapshot: createOwnedSnapshot(OWNER), focused: true });
     await live.service.start();
@@ -977,7 +1049,7 @@ describe('ProtocolService', () => {
   it('should reclaim a stale foreign owner after its grant expires', async () => {
     const backend = createFakeBackend();
     const { service, transport, stores, focus } = setup({
-      snapshot: createOwnedSnapshot(OTHER_OWNER, { ttlMs: 1000 }),
+      snapshot: createOwnedSnapshot(EXT_OWNER, { ttlMs: 1000 }),
       focused: true,
       backend,
     });

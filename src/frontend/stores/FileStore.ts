@@ -583,7 +583,7 @@ class FileStore {
   }
 
   @action.bound async tagSelectedFilesUsingTaggingService(): Promise<void> {
-    if (this.isTaggingWithService) {
+    if (this.isTaggingWithService || !this.rootStore.uiStore.isWritable) {
       return;
     }
     this.isTaggingWithService = true;
@@ -606,6 +606,7 @@ class FileStore {
     let isServiceActive = false;
     let isCancelled = false;
     const cancelled = () => isCancelled;
+    const canWrite = (): boolean => uiStore.isWritable;
     const failedClickAction = { label: 'Open DevTools', onClick: RendererMessenger.toggleDevTools };
 
     // use local counters instead of using the progress argument of the callbacks
@@ -671,6 +672,9 @@ class FileStore {
       // Process files with only N jobs in parallel and a progress + cancel callback
       await promiseAllLimit(
         files.map((file, batchIndex) => async () => {
+          if (!canWrite()) {
+            return;
+          }
           // if the file was in the original selection use that instance instead
           // and replace the file in the batch with it (because the whole batch gets saved at the end
           // and if the unotuched instance gets saved, the changes made get lost)
@@ -687,6 +691,7 @@ class FileStore {
           const generatedTagNames = taggingResult?.tagNames;
           if (
             !isCancelled &&
+            canWrite() &&
             taggingResult !== undefined &&
             generatedTagNames !== undefined &&
             generatedTagNames.length > 0
@@ -729,7 +734,11 @@ class FileStore {
             }
           }
           // if not success, allways for the first one but do not spam if all are fails.
-          if (successCount === currentSuccessCount && (!isServiceActive || successCount > 0)) {
+          if (
+            canWrite() &&
+            successCount === currentSuccessCount &&
+            (!isServiceActive || successCount > 0)
+          ) {
             AppToaster.show(
               {
                 type: 'error',
@@ -745,7 +754,7 @@ class FileStore {
         }),
         N,
         showProgressToaster,
-        cancelled,
+        () => cancelled() || !canWrite(),
       );
     };
 
@@ -2172,9 +2181,9 @@ class FileStore {
     const handleCancelled = () => {
       _isCancelled = true;
     };
-    const isCanceledWrap = () => Boolean(isCanceled?.() || _isCancelled);
-
     const uiStore = this.rootStore.uiStore;
+    const isCanceledWrap = () => Boolean(isCanceled?.() || _isCancelled || !uiStore.isWritable);
+
     this.isDispatchingToBackend = true;
     const total = this.numFilteredFiles;
     let count = 0;
@@ -2213,6 +2222,9 @@ class FileStore {
           clientFiles.forEach((f) => f.dispose());
           // apply changes
           await dispatchClientFiles(clientFiles);
+          if (isCanceledWrap()) {
+            return acc;
+          }
           // save files
           runInAction(() => {
             clientFiles.forEach((f) => this.enqueueFileSave(f.serialize()));

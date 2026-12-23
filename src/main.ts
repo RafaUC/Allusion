@@ -203,8 +203,8 @@ function hasFocusedAppWindow(): boolean {
 /**
  * Coalesces consecutive blur/focus events when focus moves between windows of
  * this same instance (main window, floats, dialogs, preview). The protocol uses
- * this app-level focus state so switching to a child window does not release the
- * write grant, while switching to another app instance does.
+ * this app-level focus state so switching to a child window stays focused and
+ * focus loss does not release the write grant; focus gain can trigger reclaim.
  */
 function scheduleAppFocusUpdate(): void {
   if (appFocusUpdateScheduled) {
@@ -711,6 +711,7 @@ function createWindow() {
       contextIsolation: false,
       spellcheck: false,
       webSecurity: false, // TODO(task follow-up): remove when backend/file access no longer needs it; tracked in Phase 2.3 notes.
+      backgroundThrottling: false,
     },
     minWidth: MIN_WINDOW_WIDTH,
     minHeight: MIN_WINDOW_HEIGHT,

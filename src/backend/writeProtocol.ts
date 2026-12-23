@@ -487,6 +487,29 @@ export class WriteGrantRepository {
     }
   }
 
+  async requestIntent(intentBy: string): Promise<boolean> {
+    try {
+      if (!(await this.hasSchema())) {
+        return false;
+      }
+      return await requestGrantIntent(this.#db, { intentBy });
+    } catch (error) {
+      console.warn(`${LOG_SCOPE} request-intent:failed`, { error });
+      return false;
+    }
+  }
+
+  async clearIntent(intentBy: string): Promise<void> {
+    try {
+      if (!(await this.hasSchema())) {
+        return;
+      }
+      await clearGrantIntent(this.#db, { intentBy });
+    } catch (error) {
+      console.warn(`${LOG_SCOPE} clear-intent:failed`, { error });
+    }
+  }
+
   async grantToExternal(fromOwner: string, toOwner: string): Promise<boolean> {
     try {
       if (!(await this.hasSchema())) {
@@ -495,7 +518,7 @@ export class WriteGrantRepository {
       return await grantWriteAccess(this.#db, {
         fromOwner,
         toOwner,
-        toKind: 'external',
+        toKind: ownerKind(toOwner) ?? 'external',
       });
     } catch (error) {
       console.warn(`${LOG_SCOPE} grant-to-external:failed`, { error });

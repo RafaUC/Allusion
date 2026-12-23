@@ -305,4 +305,43 @@ describe('backend write gate', () => {
     expect(tagExists('tag-1')).toBe(false);
     expect(notifyChange).not.toHaveBeenCalled();
   });
+
+  it('exposes app intent request and clear operations on the backend', async () => {
+    try {
+      await backend.claimProtocolGrant();
+      await backend.requestProtocolIntent();
+
+      expect(await backend.getProtocolSnapshot()).toMatchObject({
+        owner: APP_OWNER,
+        intent: 'request-write',
+        intentBy: APP_OWNER,
+      });
+
+      await backend.clearProtocolIntent();
+      expect(await backend.getProtocolSnapshot()).toMatchObject({
+        owner: APP_OWNER,
+        intent: null,
+        intentBy: null,
+      });
+
+      await backend.requestProtocolIntent();
+      await backend.closeProtocol();
+      const snapshot = externalDb
+        .prepare('SELECT owner, owner_kind, intent, intent_by FROM write_grant WHERE id = 1')
+        .get() as {
+        owner: string | null;
+        owner_kind: string;
+        intent: string | null;
+        intent_by: string | null;
+      };
+      expect(snapshot).toEqual({
+        owner: null,
+        owner_kind: 'app',
+        intent: null,
+        intent_by: null,
+      });
+    } finally {
+      await backend.closeProtocol();
+    }
+  });
 });

@@ -330,6 +330,18 @@ export default class Backend implements DataStorage {
     );
   }
 
+  async requestProtocolIntent(): Promise<ProtocolStateSnapshot> {
+    return this.#runProtocolOperation('request-intent', (repository) =>
+      repository.requestIntent(this.#protocolOwner),
+    );
+  }
+
+  async clearProtocolIntent(): Promise<ProtocolStateSnapshot> {
+    return this.#runProtocolOperation('clear-intent', (repository) =>
+      repository.clearIntent(this.#protocolOwner),
+    );
+  }
+
   async grantProtocolWrite(toOwner: string): Promise<ProtocolStateSnapshot> {
     return this.#runProtocolOperation('grant', (repository) =>
       repository.grantToExternal(this.#protocolOwner, toOwner),
@@ -387,6 +399,9 @@ export default class Backend implements DataStorage {
     }
     try {
       const snapshot = await this.#grantRepository.readSnapshot(this.#protocolOwner);
+      if (snapshot.intentBy === this.#protocolOwner) {
+        await this.#grantRepository.clearIntent(this.#protocolOwner);
+      }
       if (snapshot.owner !== this.#protocolOwner) {
         return;
       }

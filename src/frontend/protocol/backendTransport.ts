@@ -11,6 +11,8 @@ type ProtocolBackend = Pick<
   Backend,
   | 'getProtocolSnapshot'
   | 'claimProtocolGrant'
+  | 'requestProtocolIntent'
+  | 'clearProtocolIntent'
   | 'grantProtocolWrite'
   | 'denyProtocolGrant'
   | 'releaseProtocolGrant'
@@ -68,6 +70,12 @@ export function createBackendProtocolTransport(backend: ProtocolBackend): Protoc
     getSnapshot: () => backend.getProtocolSnapshot(),
     claimGrant: async () => {
       await backend.claimProtocolGrant();
+    },
+    requestGrantIntent: async () => {
+      await backend.requestProtocolIntent();
+    },
+    clearGrantIntent: async () => {
+      await backend.clearProtocolIntent();
     },
     grantWriteAccess: async (toOwner) => {
       await backend.grantProtocolWrite(toOwner);

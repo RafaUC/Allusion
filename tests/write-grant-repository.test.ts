@@ -172,6 +172,38 @@ describe('WriteGrantRepository', () => {
     });
   });
 
+  describe('requestIntent and clearIntent', () => {
+    it('should request only one fresh app intent and clear only the matching requester', async () => {
+      await repository.claimApp(APP_OWNER);
+
+      expect(await repository.requestIntent(OTHER_APP_OWNER)).toBe(true);
+      expect(await repository.requestIntent(EXT_OWNER)).toBe(false);
+
+      let snapshot = await repository.readSnapshot(APP_OWNER);
+      expect(snapshot).toMatchObject({
+        owner: APP_OWNER,
+        intent: 'request-write',
+        intentBy: OTHER_APP_OWNER,
+      });
+
+      await repository.clearIntent(EXT_OWNER);
+      snapshot = await repository.readSnapshot(APP_OWNER);
+      expect(snapshot.intentBy).toBe(OTHER_APP_OWNER);
+
+      await repository.clearIntent(OTHER_APP_OWNER);
+      snapshot = await repository.readSnapshot(APP_OWNER);
+      expect(snapshot).toMatchObject({ intent: null, intentBy: null });
+    });
+
+    it('should ignore intent requests when no fresh app grant exists', async () => {
+      expect(await repository.requestIntent(OTHER_APP_OWNER)).toBe(false);
+
+      await repository.claimApp(APP_OWNER);
+      setGrant(APP_OWNER, { heartbeatAt: Date.now() - GRANT_TTL_MS - 1_000 });
+      expect(await repository.requestIntent(OTHER_APP_OWNER)).toBe(false);
+    });
+  });
+
   describe('grantToExternal', () => {
     it('should grant only to the requester that holds a pending intent', async () => {
       await repository.claimApp(APP_OWNER);
@@ -193,6 +225,21 @@ describe('WriteGrantRepository', () => {
       });
       expect(snapshot.heartbeatAt).not.toBeNull();
       expect(await repository.grantToExternal(APP_OWNER, EXT_OWNER)).toBe(false);
+    });
+
+    it('should preserve app owner metadata when handing over to another app instance', async () => {
+      await repository.claimApp(APP_OWNER);
+      expect(await requestGrantIntent(db, { intentBy: OTHER_APP_OWNER })).toBe(true);
+
+      expect(await repository.grantToExternal(APP_OWNER, OTHER_APP_OWNER)).toBe(true);
+
+      const snapshot = await repository.readSnapshot(APP_OWNER);
+      expect(snapshot).toMatchObject({
+        owner: OTHER_APP_OWNER,
+        ownerKind: 'app',
+        intent: null,
+        intentBy: null,
+      });
     });
   });
 
