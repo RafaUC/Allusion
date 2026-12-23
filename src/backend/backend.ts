@@ -109,6 +109,8 @@ export default class Backend implements DataStorage {
   #isProtocolHeartbeating = false;
   /** State variable that indicates if we need to recompute preAggregateJSON */
   #isQueryDirty: boolean = true;
+  /** Last PRAGMA data_version observed when the temp aggregates were built. */
+  #aggregateDataVersion: number = -1;
   // Seed used to have deterministic order when order by random
   #seed: number = generateSeed();
 
@@ -577,6 +579,10 @@ export default class Backend implements DataStorage {
   // Because creating the jsons takes a lot of time, let's preaggregate them everytime we save our files.
   async preAggregateJSON(): Promise<void> {
     console.info('SQLite: Updating temp aggregates...');
+    // Capture the data version before building the temporary aggregate tables.
+    // If another connection commits while they are built, the next query sees a
+    // different version and rebuilds instead of returning stale tag values.
+    const dataVersion = await this.#readDataVersion();
     await sql`
       DROP TABLE IF EXISTS file_tag_aggregates_temp;
     `.execute(this.#db);
@@ -623,7 +629,26 @@ export default class Backend implements DataStorage {
     await sql`
       CREATE INDEX IF NOT EXISTS idx_file_ep_aggregates_temp_file ON file_ep_aggregates_temp(file_id);
     `.execute(this.#db);
+    this.#aggregateDataVersion = dataVersion;
     this.#isQueryDirty = false;
+  }
+
+  async #readDataVersion(): Promise<number> {
+    try {
+      const result = await sql<{ dataVersion?: number; data_version?: number }>`
+        PRAGMA data_version
+      `.execute(this.#db);
+      const row = result.rows[0] as { dataVersion?: number; data_version?: number } | undefined;
+      return Number(row?.dataVersion ?? row?.data_version ?? 0);
+    } catch (error) {
+      console.warn('SQLite: Could not read PRAGMA data_version', error);
+      return -1;
+    }
+  }
+
+  async #hasExternalAggregateChanges(): Promise<boolean> {
+    const dataVersion = await this.#readDataVersion();
+    return dataVersion >= 0 && dataVersion !== this.#aggregateDataVersion;
   }
 
   async queryFiles<Q extends SelectQueryBuilder<any, any, any>>(
@@ -632,7 +657,11 @@ export default class Backend implements DataStorage {
     modifyQuery?: (qb: Q) => Q,
   ): Promise<FileDTO[]> {
     pagOptions.seed = this.#seed;
-    if (this.#isQueryDirty) {
+    // Temp tables live on this connection and are only valid for the data
+    // version they were built from; another app instance or tool committing
+    // file_tags / ep_values makes them stale even though this process did not
+    // perform the write.
+    if (this.#isQueryDirty || (await this.#hasExternalAggregateChanges())) {
       await this.preAggregateJSON();
     }
     const dbWithTemp = this.#db.withTables<{
