@@ -10,7 +10,7 @@ export const ProtocolBanner = observer(() => {
   }
   const message =
     uiStore.protocolNotice ||
-    'The library is temporarily read-only while an external tool saves changes. Editing resumes automatically.';
+    'The library is temporarily read-only while another Allusion window or external tool saves changes. Editing resumes automatically.';
   return (
     <div className="protocol-banner is-info" role="status" aria-live="polite">
       {message}

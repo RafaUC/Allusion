@@ -198,6 +198,7 @@ export default class Backend implements DataStorage {
           fileCount: 0,
           isFileCountDirty: serializeBoolean(true),
         })
+        .onConflict((oc) => oc.doNothing())
         .execute();
     }
     const rootLocationTag = await db
@@ -220,6 +221,7 @@ export default class Backend implements DataStorage {
           fileCount: 0,
           isFileCountDirty: serializeBoolean(true),
         })
+        .onConflict((oc) => oc.doNothing())
         .execute();
     }
 

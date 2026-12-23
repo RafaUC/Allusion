@@ -1,6 +1,7 @@
 import { BrowserWindow, ipcMain, WebContents } from 'electron';
 import {
   ADD_TAGS_TO_FILE,
+  APP_FOCUS_CHANGED,
   CHECK_FOR_UPDATES,
   CLEAR_DATABASE,
   CLOSED_PREVIEW_WINDOW,
@@ -33,6 +34,7 @@ import {
   ImportExternalImageMessage,
   IMPORT_EXTERNAL_IMAGE,
   INITIALIZED,
+  IS_APP_FOCUSED,
   PreviewFilesMessage,
   RunInBackgroundMessage,
   StoreFileMessage,
@@ -195,6 +197,12 @@ export class MainMessenger {
   static focus = (wc: WebContents) => wc.send(WINDOW_FOCUS);
 
   static blur = (wc: WebContents) => wc.send(WINDOW_BLUR);
+
+  static sendAppFocusChanged = (wc: WebContents, focused: boolean) =>
+    wc.send(APP_FOCUS_CHANGED, focused);
+
+  static onIsAppFocused = (cb: () => boolean) =>
+    ipcMain.on(IS_APP_FOCUSED, (e) => (e.returnValue = cb()));
 
   static onWindowSystemButtonPressed = (cb: (button: WindowSystemButtonPress) => void) =>
     ipcMain.on(WINDOW_SYSTEM_BUTTON_PRESS, (_, button: WindowSystemButtonPress) => cb(button));

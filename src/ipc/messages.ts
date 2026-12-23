@@ -42,6 +42,8 @@ export const WINDOW_MAXIMIZE = 'WINDOW_MAXIMIZE';
 export const WINDOW_UNMAXIMIZE = 'WINDOW_UNMAXIMIZE';
 export const WINDOW_FOCUS = 'WINDOW_FOCUS';
 export const WINDOW_BLUR = 'WINDOW_BLUR';
+export const APP_FOCUS_CHANGED = 'APP_FOCUS_CHANGED';
+export const IS_APP_FOCUSED = 'IS_APP_FOCUSED';
 export const IS_MAXIMIZED = 'IS_MAXIMIZED';
 
 /////////////////// Window system buttons ////////////////////

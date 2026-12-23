@@ -187,6 +187,43 @@ let clipServer: ClipServer | null = null;
 // Prevents window-all-closed from quitting and the old window's 'closed' handler
 // from dereferencing the replacement window.
 let isRecreatingWindow = false;
+let lastAppFocusState = false;
+let appFocusUpdateScheduled = false;
+const APP_FOCUS_SETTLE_MS = 50;
+
+/** True while any window of this Allusion instance owns OS focus. */
+function hasFocusedAppWindow(): boolean {
+  return BrowserWindow.getAllWindows().some(
+    (window) => !window.isDestroyed() && window.isFocused(),
+  );
+}
+
+/**
+ * Coalesces consecutive blur/focus events when focus moves between windows of
+ * this same instance (main window, floats, dialogs, preview). The protocol uses
+ * this app-level focus state so switching to a child window does not release the
+ * write grant, while switching to another app instance does.
+ */
+function scheduleAppFocusUpdate(): void {
+  if (appFocusUpdateScheduled) {
+    return;
+  }
+  appFocusUpdateScheduled = true;
+  setTimeout(() => {
+    appFocusUpdateScheduled = false;
+    const focused = hasFocusedAppWindow();
+    if (focused === lastAppFocusState) {
+      return;
+    }
+    lastAppFocusState = focused;
+    if (mainWindow !== null && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
+      MainMessenger.sendAppFocusChanged(mainWindow.webContents, focused);
+    }
+  }, APP_FOCUS_SETTLE_MS);
+}
+
+app.on('browser-window-focus', scheduleAppFocusUpdate);
+app.on('browser-window-blur', scheduleAppFocusUpdate);
 
 function initialize() {
   console.log('Initializing Allusion...');
@@ -1144,35 +1181,18 @@ app.on('window-all-closed', () => {
   }
 });
 
-// Ensure only a single instance of Allusion can be open
-// https://www.electronjs.org/docs/api/app#apprequestsingleinstancelock
-const HAS_INSTANCE_LOCK = app.requestSingleInstanceLock();
-if (!HAS_INSTANCE_LOCK) {
-  console.log('Another instance of Allusion is already running');
-  app.quit();
-} else {
-  app.on('second-instance', () => {
-    // Someone tried to run a second instance, we should focus our window.
-    if (mainWindow === null || mainWindow.isDestroyed()) {
-      // In case there is no main window (could be running in background): re-initialize
-      initialize();
-    } else {
-      if (mainWindow.isMinimized()) {
-        mainWindow.restore();
-      }
-      mainWindow.focus();
-    }
-  });
-  // Enable manual garbage collector
-  app.commandLine.appendSwitch('js-flags', '--expose-gc');
-  app.commandLine.appendSwitch('enable-features', 'SharedArrayBuffer');
+// Multiple Allusion instances may run at once against the same library. Each
+// instance is a separate protocol participant with its own session owner id,
+// and the database grant serializes writers between instances and external tools.
+// Disable the shared Chromium HTTP/GPU disk caches: only one process can open a
+// cache directory at a time, so a second instance otherwise logs cache errors.
+app.commandLine.appendSwitch('js-flags', '--expose-gc');
+app.commandLine.appendSwitch('enable-features', 'SharedArrayBuffer');
+app.commandLine.appendSwitch('disable-http-cache');
+app.commandLine.appendSwitch('disable-gpu-shader-disk-cache');
+app.commandLine.appendSwitch('disable-gpu-disk-cache');
 
-  // Only initialize window if no other instance is already running:
-  // This method will be called when Electron has finished
-  // initialization and is ready to create browser windows.
-  // Some APIs can only be used after this event occurs.
-  app.whenReady().then(initialize);
-}
+app.whenReady().then(initialize);
 
 app.on('activate', () => {
   // On OS X it's common to re-create a window in the app when the
@@ -1759,6 +1779,7 @@ MainMessenger.onWindowSystemButtonPressed((button: WindowSystemButtonPress) => {
 });
 
 MainMessenger.onIsMaximized(() => mainWindow?.isMaximized() ?? false);
+MainMessenger.onIsAppFocused(hasFocusedAppWindow);
 
 MainMessenger.onGetVersion(getVersion);
 

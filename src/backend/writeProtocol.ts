@@ -1,4 +1,4 @@
-import { Kysely, sql } from 'kysely';
+import { CompiledQuery, Kysely, sql } from 'kysely';
 
 import { AllusionDB_SQL, WriteGrant } from './schemaTypes';
 
@@ -215,14 +215,36 @@ export async function readMaxTagModifiedAt(db: Kysely<AllusionDB_SQL>): Promise<
 
 // --- Grant CAS operations ---
 // Each operation runs in a transaction so the ownership check and the write
-// are atomic against other connections.
+// are atomic against other connections. BEGIN IMMEDIATE takes the write lock
+// before the first read, so concurrent instances serialize instead of failing
+// with SQLITE_BUSY_SNAPSHOT when upgrading a deferred transaction.
+async function runImmediateTransaction<T>(
+  db: Kysely<AllusionDB_SQL>,
+  action: (trx: Kysely<AllusionDB_SQL>) => Promise<T>,
+): Promise<T> {
+  return db.connection().execute(async (connection) => {
+    await connection.executeQuery(CompiledQuery.raw('BEGIN IMMEDIATE'));
+    try {
+      const result = await action(connection);
+      await connection.executeQuery(CompiledQuery.raw('COMMIT'));
+      return result;
+    } catch (error) {
+      try {
+        await connection.executeQuery(CompiledQuery.raw('ROLLBACK'));
+      } catch (rollbackError) {
+        console.warn(`${LOG_SCOPE} rollback:failed`, { error: rollbackError });
+      }
+      throw error;
+    }
+  });
+}
 
 export async function claimGrant(
   db: Kysely<AllusionDB_SQL>,
   params: GrantClaimParams,
 ): Promise<boolean> {
   const now = params.now ?? Date.now();
-  return db.transaction().execute(async (trx) => {
+  return runImmediateTransaction(db, async (trx) => {
     const grant = await readGrant(trx);
     if (!grant) {
       return false;
@@ -261,7 +283,7 @@ export async function requestGrantIntent(
   params: { intentBy: string; now?: number },
 ): Promise<boolean> {
   const now = params.now ?? Date.now();
-  return db.transaction().execute(async (trx) => {
+  return runImmediateTransaction(db, async (trx) => {
     const grant = await readGrant(trx);
     if (!grant || grant.owner === null || grant.owner.startsWith(EXTERNAL_OWNER_PREFIX)) {
       return false;
@@ -311,7 +333,7 @@ export async function grantWriteAccess(
   params: { fromOwner: string; toOwner: string; toKind: Actor; now?: number; ttlMs?: number },
 ): Promise<boolean> {
   const now = params.now ?? Date.now();
-  return db.transaction().execute(async (trx) => {
+  return runImmediateTransaction(db, async (trx) => {
     const grant = await readGrant(trx);
     if (!grant) {
       return false;
@@ -342,7 +364,7 @@ export async function heartbeatGrant(
   params: { owner: string; now?: number },
 ): Promise<boolean> {
   const now = params.now ?? Date.now();
-  return db.transaction().execute(async (trx) => {
+  return runImmediateTransaction(db, async (trx) => {
     const grant = await readGrant(trx);
     if (!grant || grant.owner !== params.owner || isGrantStale(grant, now)) {
       return false;
@@ -362,7 +384,7 @@ export async function releaseGrant(
   params: { owner: string; releaseToKind?: Actor; now?: number },
 ): Promise<boolean> {
   const now = params.now ?? Date.now();
-  return db.transaction().execute(async (trx) => {
+  return runImmediateTransaction(db, async (trx) => {
     const grant = await readGrant(trx);
     if (!grant || grant.owner === null) {
       return false;

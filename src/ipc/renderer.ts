@@ -2,6 +2,7 @@ import { ipcRenderer } from 'electron';
 import path from 'path';
 import {
   ADD_TAGS_TO_FILE,
+  APP_FOCUS_CHANGED,
   CHECK_FOR_UPDATES,
   CLEAR_DATABASE,
   CLOSED_PREVIEW_WINDOW,
@@ -46,6 +47,7 @@ import {
   RunInBackgroundMessage,
   StoreFileMessage,
   StoreFileReplyMessage,
+  IS_APP_FOCUSED,
   IS_CHECK_UPDATES_ON_STARTUP_ENABLED,
   IS_CLIP_SERVER_RUNNING,
   IS_FULL_SCREEN,
@@ -193,6 +195,14 @@ export class RendererMessenger {
   static onBlur = (cb: () => void) => {
     ipcRenderer.on(WINDOW_BLUR, cb);
     return () => ipcRenderer.removeListener(WINDOW_BLUR, cb);
+  };
+
+  static isAppFocused = (): boolean => ipcRenderer.sendSync(IS_APP_FOCUSED);
+
+  static onAppFocusChanged = (cb: (focused: boolean) => void) => {
+    const listener = (_: Electron.IpcRendererEvent, focused: boolean) => cb(focused);
+    ipcRenderer.on(APP_FOCUS_CHANGED, listener);
+    return () => ipcRenderer.removeListener(APP_FOCUS_CHANGED, listener);
   };
 
   static pressWindowSystemButton = (button: WindowSystemButtonPress) =>

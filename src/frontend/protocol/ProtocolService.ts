@@ -13,6 +13,7 @@ import type RootStore from '../stores/RootStore';
 const LOG_SCOPE = '[ProtocolService]';
 const SETTLE_WINDOW_MS = 800;
 const DRAIN_TIMEOUT_MS = 10_000;
+const GRANT_EXPIRY_MARGIN_MS = 50;
 const TOAST_TIMEOUT_MS = 5000;
 const TAG_SUSPECT_DOMAIN = 'tags';
 const REFUSAL_TOAST_ID = 'protocol-write-refused';
@@ -26,7 +27,7 @@ const INCOMPATIBLE_VERSION_BANNER =
   'This library was updated by a newer version of Allusion or its tools. Editing is disabled.';
 
 const DRAIN_FAILED_TOAST = 'Could not save pending changes before handing over write access.';
-const REFUSAL_TOAST = 'Some changes were refused because an external tool holds write access.';
+const REFUSAL_TOAST = 'Some changes were refused because another session holds write access.';
 const RECONCILE_FAILED_TOAST = 'Could not apply external changes. Reloading the window...';
 
 type SuspectDomain = ChangeDomain | typeof TAG_SUSPECT_DOMAIN;
@@ -50,6 +51,18 @@ export type ProtocolTransport = {
   reclaimGrant(): Promise<void>;
   onSnapshot(listener: (snapshot: ProtocolStateSnapshot) => void): () => void;
   reloadWindow(): void;
+};
+
+export type ProtocolBaseline = {
+  versions: Record<string, number>;
+  maxTagModifiedAt: number;
+};
+
+export type ProtocolServiceOptions = {
+  /** App-level focus state; defaults to the main window document focus. */
+  isFocused?: () => boolean;
+  /** Baseline captured before stores load so startup changes are reconciled. */
+  initialBaseline?: ProtocolBaseline;
 };
 
 export type ProtocolBackend = Pick<
@@ -114,6 +127,22 @@ function hasAnyDomain(
   return false;
 }
 
+/** Reads the version and tag baselines used to detect changes since this point. */
+export async function captureProtocolBaseline(
+  backend: ProtocolBackend,
+): Promise<ProtocolBaseline | undefined> {
+  try {
+    const [versions, maxTagModifiedAt] = await Promise.all([
+      backend.fetchChangeVersions(),
+      backend.fetchMaxTagModifiedAt(),
+    ]);
+    return { versions: { ...versions }, maxTagModifiedAt };
+  } catch (error) {
+    console.error(`${LOG_SCOPE} capture-baseline:failed`, error);
+    return undefined;
+  }
+}
+
 /**
  * App-side write-grant state machine: yields on external intent, releases on focus loss,
  * reconciles external changes and reclaims the grant, and repairs refused local writes.
@@ -123,6 +152,8 @@ export class ProtocolService {
   private readonly backend: ProtocolBackend;
   private readonly transport: ProtocolTransport;
   private readonly owner: string;
+  private readonly isFocused: () => boolean;
+  private initialBaseline: ProtocolBaseline | undefined;
 
   private currentPhase: ProtocolPhase = 'idle';
   private disposed = false;
@@ -130,17 +161,21 @@ export class ProtocolService {
   private queue: Promise<void> = Promise.resolve();
   private baselineVersions: Record<string, number> = {};
   private suspectDomains = new Set<SuspectDomain>();
+  private grantExpiryTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     rootStore: RootStore,
     backend: ProtocolBackend,
     transport: ProtocolTransport,
     owner: string,
+    options: ProtocolServiceOptions = {},
   ) {
     this.rootStore = rootStore;
     this.backend = backend;
     this.transport = transport;
     this.owner = owner;
+    this.isFocused = options.isFocused ?? (() => document.hasFocus());
+    this.initialBaseline = options.initialBaseline;
   }
 
   get phase(): ProtocolPhase {
@@ -157,6 +192,15 @@ export class ProtocolService {
         if (snapshot === undefined) {
           this.setReadOnly('idle');
           return;
+        }
+        if (this.applyCompatibility(snapshot)) {
+          return;
+        }
+        if (this.initialBaseline !== undefined) {
+          this.applyBaseline(this.initialBaseline);
+          this.initialBaseline = undefined;
+        } else {
+          await this.captureBaseline();
         }
         await this.startFromSnapshot(snapshot);
       } catch (error) {
@@ -175,10 +219,14 @@ export class ProtocolService {
       if (this.currentPhase !== 'idle' && this.currentPhase !== 'handed-over') {
         return;
       }
+      if (!this.isFocused()) {
+        return;
+      }
       const snapshot = await this.readSnapshot();
       if (snapshot === undefined || this.applyCompatibility(snapshot)) {
         return;
       }
+      this.syncGrantExpiry(snapshot);
       if (this.isFreshExternalOwner(snapshot)) {
         this.setReadOnly('handed-over');
         return;
@@ -189,7 +237,8 @@ export class ProtocolService {
 
   async handleWindowBlur(): Promise<void> {
     return this.enqueue(async () => {
-      if (this.currentPhase !== 'live') {
+      this.clearGrantExpiryTimer();
+      if (this.currentPhase !== 'live' || this.isFocused()) {
         return;
       }
       await this.releaseOnFocusLoss();
@@ -210,6 +259,7 @@ export class ProtocolService {
   /** Stops processing new operations without releasing the grant. */
   dispose(): void {
     this.disposed = true;
+    this.clearGrantExpiryTimer();
     this.unsubscribeSnapshot?.();
     this.unsubscribeSnapshot = undefined;
   }
@@ -233,25 +283,33 @@ export class ProtocolService {
     if (this.applyCompatibility(snapshot)) {
       return;
     }
-    await this.captureBaseline();
+    this.syncGrantExpiry(snapshot);
     if (this.isFreshExternalOwner(snapshot)) {
       this.setReadOnly('handed-over');
       return;
     }
-    if (!document.hasFocus()) {
+    if (!this.isFocused()) {
+      if (this.ownsFreshGrant(snapshot)) {
+        await this.callTransport(() => this.transport.releaseGrant(), 'release-grant');
+      }
       this.setReadOnly('idle');
       return;
     }
-    if (!this.ownsFreshGrant(snapshot)) {
-      await this.callTransport(() => this.transport.claimGrant(), 'claim-grant');
+    if (this.ownsFreshGrant(snapshot)) {
+      this.setLive();
+      return;
     }
-    this.setLive();
+    // The grant was free or stale after the startup load. Reconcile against the
+    // pre-load baseline before claiming so changes from another instance or tool
+    // that landed during startup are not skipped.
+    await this.reconcileAndReclaim();
   }
 
   private async processSnapshot(snapshot: ProtocolStateSnapshot): Promise<void> {
     if (this.currentPhase === 'incompatible' || this.applyCompatibility(snapshot)) {
       return;
     }
+    this.syncGrantExpiry(snapshot);
     if (snapshot.owner === this.owner && snapshot.intentBy !== null) {
       if (this.currentPhase === 'live') {
         await this.yieldToExternal(snapshot.intentBy);
@@ -263,13 +321,22 @@ export class ProtocolService {
       return;
     }
     if (this.ownsFreshGrant(snapshot)) {
-      if (this.currentPhase !== 'live') {
+      if (this.currentPhase === 'live') {
+        return;
+      }
+      if (this.currentPhase === 'yielding' || this.currentPhase === 'reconciling') {
+        return;
+      }
+      if (this.isFocused()) {
         await this.reconcileAndReclaim();
+      } else {
+        await this.callTransport(() => this.transport.releaseGrant(), 'release-grant');
+        this.setReadOnly('idle');
       }
       return;
     }
     // The grant is free or stale: only reconcile and reclaim while focused.
-    if (document.hasFocus()) {
+    if (this.isFocused()) {
       if (this.currentPhase !== 'yielding' && this.currentPhase !== 'reconciling') {
         await this.reconcileAndReclaim();
       }
@@ -306,6 +373,11 @@ export class ProtocolService {
       this.setLive();
       return;
     }
+    if (this.isFocused()) {
+      // Focus returned during the settle window; keep the grant.
+      this.setLive();
+      return;
+    }
     await this.captureBaseline();
     await this.callTransport(() => this.transport.releaseGrant(), 'release-grant');
     await this.updatePhaseFromSnapshot('idle');
@@ -320,6 +392,7 @@ export class ProtocolService {
     if (this.applyCompatibility(snapshot)) {
       return;
     }
+    this.syncGrantExpiry(snapshot);
     if (snapshot.owner === this.owner) {
       this.setLive();
       return;
@@ -400,16 +473,67 @@ export class ProtocolService {
   }
 
   private async captureBaseline(): Promise<void> {
-    try {
-      const [versions, maxTagModifiedAt] = await Promise.all([
-        this.backend.fetchChangeVersions(),
-        this.backend.fetchMaxTagModifiedAt(),
-      ]);
-      this.baselineVersions = { ...versions };
-      this.rootStore.tagStore.setTagSyncedAt(maxTagModifiedAt);
-    } catch (error) {
-      console.error(`${LOG_SCOPE} capture-baseline:failed`, error);
+    const baseline = await captureProtocolBaseline(this.backend);
+    if (baseline !== undefined) {
+      this.applyBaseline(baseline);
     }
+  }
+
+  private applyBaseline(baseline: ProtocolBaseline): void {
+    this.baselineVersions = { ...baseline.versions };
+    this.rootStore.tagStore.setTagSyncedAt(baseline.maxTagModifiedAt);
+  }
+
+  private syncGrantExpiry(snapshot: ProtocolStateSnapshot): void {
+    this.clearGrantExpiryTimer();
+    if (this.disposed || !this.isFocused()) {
+      return;
+    }
+    if (!this.isFreshExternalOwner(snapshot) || snapshot.heartbeatAt === null) {
+      return;
+    }
+    const remaining = snapshot.heartbeatAt + snapshot.ttlMs - Date.now();
+    if (remaining <= 0) {
+      return;
+    }
+    this.grantExpiryTimer = setTimeout(() => {
+      this.grantExpiryTimer = undefined;
+      void this.handleGrantExpired();
+    }, remaining + GRANT_EXPIRY_MARGIN_MS);
+  }
+
+  private clearGrantExpiryTimer(): void {
+    if (this.grantExpiryTimer !== undefined) {
+      clearTimeout(this.grantExpiryTimer);
+      this.grantExpiryTimer = undefined;
+    }
+  }
+
+  /** Rechecks a foreign owner after its TTL so a crashed instance or tool can be replaced. */
+  private handleGrantExpired(): Promise<void> {
+    return this.enqueue(async () => {
+      if (this.disposed || this.currentPhase === 'incompatible') {
+        return;
+      }
+      const snapshot = await this.readSnapshot();
+      if (snapshot === undefined || this.applyCompatibility(snapshot)) {
+        return;
+      }
+      this.syncGrantExpiry(snapshot);
+      if (this.isFreshExternalOwner(snapshot) || !this.isFocused()) {
+        return;
+      }
+      if (this.currentPhase === 'yielding' || this.currentPhase === 'reconciling') {
+        return;
+      }
+      if (this.ownsFreshGrant(snapshot)) {
+        if (this.currentPhase !== 'live') {
+          this.setLive();
+        }
+        return;
+      }
+      await this.reconcileAndReclaim();
+    });
   }
 
   private async settleAndDrain(): Promise<boolean> {
@@ -472,6 +596,7 @@ export class ProtocolService {
     if (!isIncompatibleSnapshot(snapshot)) {
       return false;
     }
+    this.clearGrantExpiryTimer();
     this.setReadOnly('incompatible', INCOMPATIBLE_VERSION_BANNER);
     return true;
   }
@@ -485,6 +610,7 @@ export class ProtocolService {
   }
 
   private setLive(): void {
+    this.clearGrantExpiryTimer();
     this.currentPhase = 'live';
     const { uiStore } = this.rootStore;
     uiStore.setWritable(true);
@@ -501,6 +627,7 @@ export class ProtocolService {
   }
 
   private setBusy(phase: ProtocolPhase, message: string): void {
+    this.clearGrantExpiryTimer();
     this.currentPhase = phase;
     const { uiStore } = this.rootStore;
     uiStore.setWritable(false);

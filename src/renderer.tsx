@@ -32,7 +32,7 @@ import fse from 'fs-extra';
 import { USE_BACKEND_AS_WORKER } from 'src/backend/config';
 import { BackendService } from 'src/frontend/workers/BackendService';
 import { PROTOCOL_VERSION, ProtocolInitOptions, WriteRefusal } from 'src/backend/writeProtocol';
-import { ProtocolService } from './frontend/protocol/ProtocolService';
+import { ProtocolService, captureProtocolBaseline } from './frontend/protocol/ProtocolService';
 import { createBackendProtocolTransport } from './frontend/protocol/backendTransport';
 import { BackupSchedulerService } from './frontend/workers/BackupSchedulerService';
 import { initializeRendererLogger } from './logger/logger-renderer';
@@ -98,6 +98,20 @@ async function runMainApp(dbPath: string, dbDirectory: string, root: Root): Prom
     onWriteRefused,
   );
 
+  let isAppFocused = false;
+  const removeAppFocusListener = RendererMessenger.onAppFocusChanged((focused) => {
+    isAppFocused = focused;
+    if (protocolBridge.service === undefined) {
+      return;
+    }
+    if (focused) {
+      void protocolBridge.service.handleWindowFocus();
+    } else {
+      void protocolBridge.service.handleWindowBlur();
+    }
+  });
+  isAppFocused = RendererMessenger.isAppFocused();
+
   const [owner, initialProtocol] = await Promise.all([
     backend.getProtocolOwner(),
     backend.getProtocolSnapshot(),
@@ -105,46 +119,43 @@ async function runMainApp(dbPath: string, dbDirectory: string, root: Root): Prom
   const protocolCompatible =
     initialProtocol.protocolVersion === null || initialProtocol.protocolVersion <= PROTOCOL_VERSION;
   // Do not take a grant from a newer protocol version; start read-only instead.
-  if (protocolCompatible && document.hasFocus()) {
+  if (protocolCompatible && isAppFocused) {
     try {
       await backend.claimProtocolGrant();
     } catch (error) {
       console.error('Cannot claim write grant on startup', error);
     }
   }
+  // Capture the baseline before stores load so writes from another app instance
+  // or an external tool during startup are reconciled rather than skipped.
+  const initialBaseline = protocolCompatible ? await captureProtocolBaseline(backend) : undefined;
 
   const rootStore = await RootStore.main(backend, backupScheduler);
 
   RendererMessenger.initialized();
 
   const protocolTransport = createBackendProtocolTransport(backend);
-  const protocolService = new ProtocolService(rootStore, backend, protocolTransport, owner);
+  const protocolService = new ProtocolService(rootStore, backend, protocolTransport, owner, {
+    isFocused: () => isAppFocused,
+    initialBaseline,
+  });
   protocolBridge.service = protocolService;
   await protocolService.start();
   for (const refusal of pendingRefusals.splice(0)) {
     await protocolService.handleWriteRefused(refusal);
   }
 
-  const handleWindowFocus = (): void => {
-    void protocolService.handleWindowFocus();
-  };
-  const handleWindowBlur = (): void => {
-    void protocolService.handleWindowBlur();
-  };
   const handleVisibilityChange = (): void => {
     if (document.hidden) {
-      handleWindowBlur();
-    } else if (document.hasFocus()) {
-      handleWindowFocus();
+      void protocolService.handleWindowBlur();
+    } else if (isAppFocused) {
+      void protocolService.handleWindowFocus();
     }
   };
-  window.addEventListener('focus', handleWindowFocus);
-  window.addEventListener('blur', handleWindowBlur);
   document.addEventListener('visibilitychange', handleVisibilityChange);
 
   const disposeProtocol = (): void => {
-    window.removeEventListener('focus', handleWindowFocus);
-    window.removeEventListener('blur', handleWindowBlur);
+    removeAppFocusListener();
     document.removeEventListener('visibilitychange', handleVisibilityChange);
     protocolService.dispose();
   };
