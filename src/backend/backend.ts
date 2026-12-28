@@ -23,6 +23,7 @@ import {
 } from './schemaTypes';
 import {
   Kysely,
+  Transaction,
   SqliteDialect,
   ParseJSONResultsPlugin,
   CamelCasePlugin,
@@ -1223,34 +1224,7 @@ export default class Backend implements DataStorage {
         throw new Error('Group rank updates require a numeric Extra Property');
       }
 
-      for (const { fileId, rank } of updates) {
-        if (rank === null) {
-          await trx
-            .deleteFrom('epValues')
-            .where('fileId', '=', fileId)
-            .where('epId', '=', groupId)
-            .execute();
-          continue;
-        }
-
-        await trx
-          .insertInto('epValues')
-          .values({
-            fileId,
-            epId: groupId,
-            textValue: null,
-            numberValue: rank,
-            timestampValue: null,
-          })
-          .onConflict((oc) =>
-            oc.columns(['fileId', 'epId']).doUpdateSet({
-              textValue: null,
-              numberValue: rank,
-              timestampValue: null,
-            }),
-          )
-          .execute();
-      }
+      await applyGroupRankUpdates(trx, groupId, updates);
     });
 
     this.#isQueryDirty = true;
@@ -1990,6 +1964,120 @@ function mapToDTO(
     tags: dbFile.tags ?? [],
     extraProperties: extraProperties,
   };
+}
+
+async function getGroupRankDomain(
+  trx: Transaction<AllusionDB_SQL>,
+  groupId: ID,
+): Promise<'integer' | 'fractional'> {
+  const domain = await sql<{ memberCount: number; fractionalCount: number }>`
+    SELECT COUNT(*) AS memberCount,
+           SUM(
+             CASE
+               WHEN number_value IS NULL OR number_value != CAST(number_value AS INTEGER)
+               THEN 1
+               ELSE 0
+             END
+           ) AS fractionalCount
+    FROM ep_values
+    WHERE ep_id = ${groupId}
+  `.execute(trx);
+  const row = domain.rows[0];
+  return Number(row.fractionalCount ?? 0) === 0 ? 'integer' : 'fractional';
+}
+
+async function applyFractionalGroupRankUpdates(
+  trx: Transaction<AllusionDB_SQL>,
+  groupId: ID,
+  updates: GroupFileRankUpdate[],
+): Promise<void> {
+  for (const { fileId, rank } of updates) {
+    if (rank === null) {
+      await trx
+        .deleteFrom('epValues')
+        .where('fileId', '=', fileId)
+        .where('epId', '=', groupId)
+        .execute();
+      continue;
+    }
+
+    await trx
+      .insertInto('epValues')
+      .values({
+        fileId,
+        epId: groupId,
+        textValue: null,
+        numberValue: rank,
+        timestampValue: null,
+      })
+      .onConflict((oc) =>
+        oc.columns(['fileId', 'epId']).doUpdateSet({
+          textValue: null,
+          numberValue: rank,
+          timestampValue: null,
+        }),
+      )
+      .execute();
+  }
+}
+
+async function applyIntegerGroupRankUpdates(
+  trx: Transaction<AllusionDB_SQL>,
+  groupId: ID,
+  updates: GroupFileRankUpdate[],
+): Promise<void> {
+  for (const { fileId, rank } of updates) {
+    if (rank === null) {
+      continue;
+    }
+    await trx
+      .updateTable('epValues')
+      .set({ numberValue: rank })
+      .where('fileId', '=', fileId)
+      .where('epId', '=', groupId)
+      .execute();
+  }
+
+  await sql`
+    WITH ordered AS (
+      SELECT file_id,
+             ROW_NUMBER() OVER (
+               ORDER BY number_value ASC, file_id ASC
+             ) AS new_rank
+      FROM ep_values
+      WHERE ep_id = ${groupId}
+    )
+    UPDATE ep_values
+    SET number_value = (
+      SELECT ordered.new_rank
+      FROM ordered
+      WHERE ordered.file_id = ep_values.file_id
+    )
+    WHERE ep_id = ${groupId}
+  `.execute(trx);
+
+  for (const { fileId, rank } of updates) {
+    if (rank === null) {
+      await trx
+        .deleteFrom('epValues')
+        .where('fileId', '=', fileId)
+        .where('epId', '=', groupId)
+        .execute();
+    }
+  }
+}
+
+async function applyGroupRankUpdates(
+  trx: Transaction<AllusionDB_SQL>,
+  groupId: ID,
+  updates: GroupFileRankUpdate[],
+): Promise<void> {
+  const domain = await getGroupRankDomain(trx, groupId);
+  if (domain === 'integer') {
+    await applyIntegerGroupRankUpdates(trx, groupId, updates);
+  } else {
+    await applyFractionalGroupRankUpdates(trx, groupId, updates);
+  }
 }
 
 export async function getSqliteMaxVariables(db: Kysely<AllusionDB_SQL>): Promise<number> {

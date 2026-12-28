@@ -22,6 +22,15 @@ export type GroupPage = {
   lastCursor: Cursor | undefined;
 };
 
+// Reject UI input that cannot represent a finite numeric rank.
+export function parseFiniteRank(input: string): number | undefined {
+  if (input.trim().length === 0) {
+    return undefined;
+  }
+  const rank = Number(input);
+  return Number.isFinite(rank) ? rank : undefined;
+}
+
 export interface TaggingServiceExtraPropertyDefinition {
   id: string;
   name: string;
@@ -149,6 +158,7 @@ class ExtraPropertyStore {
 
   static GROUP_PAGE_SIZE = 250;
 
+  // Panel state remains independent of the Gallery's selected file and active filters.
   @observable activeGroupId: ID | undefined = undefined;
   @observable isGroupActiveFileRecenteringEnabled: boolean = true;
 
@@ -234,6 +244,7 @@ class ExtraPropertyStore {
       return { files: [], firstCursor: undefined, lastCursor: undefined };
     }
 
+    // Center the independent group page around the active file only when it is a member.
     const activeFiles = await this.backend.fetchFilesByID([activeFileId]);
     const activeFile = activeFiles[0];
     const rank = activeFile.extraProperties[groupId];
@@ -267,6 +278,7 @@ class ExtraPropertyStore {
       groupId,
     );
 
+    // Split the initial page around the active member and remove cursor overlaps.
     const orderedFiles = [...beforePage.reverse(), activeFile, ...afterPage];
     const seen = new Set<ID>();
     const uniqueFiles: FileDTO[] = [];
@@ -284,6 +296,41 @@ class ExtraPropertyStore {
       firstCursor: firstFile ? this.getGroupFileCursor(firstFile, groupId) : undefined,
       lastCursor: lastFile ? this.getGroupFileCursor(lastFile, groupId) : undefined,
     };
+  }
+
+  // Direct input is validated before the store or backend receives a rank mutation.
+  @action.bound async setFileRankInGroup(
+    groupId: ID,
+    fileId: ID,
+    rankInput: string,
+  ): Promise<boolean> {
+    const rank = parseFiniteRank(rankInput);
+    if (rank === undefined) {
+      return false;
+    }
+    const group = this.extraPropertiesMap.get(groupId);
+    if (group === undefined || !group.isGroup || group.type !== ExtraPropertyType.number) {
+      return false;
+    }
+
+    await this.backend.updateGroupFileRanks(groupId, [{ fileId, rank }]);
+    await this.rootStore.fileStore.refetch({ preserveSlideModeIfActiveFileRemains: true });
+    return true;
+  }
+
+  // DnD supplies a finite target rank; persistence and reconciliation stay narrow.
+  @action.bound async moveFileInGroup(groupId: ID, fileId: ID, rank: number): Promise<boolean> {
+    if (!Number.isFinite(rank)) {
+      return false;
+    }
+    const group = this.extraPropertiesMap.get(groupId);
+    if (group === undefined || !group.isGroup || group.type !== ExtraPropertyType.number) {
+      return false;
+    }
+
+    await this.backend.updateGroupFileRanks(groupId, [{ fileId, rank }]);
+    await this.rootStore.fileStore.refetch({ preserveSlideModeIfActiveFileRemains: true });
+    return true;
   }
 
   @action.bound async fetchNextGroupPage(

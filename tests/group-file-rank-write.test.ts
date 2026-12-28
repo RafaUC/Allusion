@@ -114,6 +114,8 @@ describe('group file rank writes', () => {
       ]),
     ).rejects.toThrow('Group rank updates cannot contain duplicate file IDs');
 
+    await backend.updateGroupFileRanks('group-1', [{ fileId: 'file-1', rank: 1 }]);
+
     jest.restoreAllMocks();
   });
 });

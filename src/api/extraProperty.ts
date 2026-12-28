@@ -13,7 +13,7 @@ export type ExtraProperties = { [id: ID]: ExtraPropertyValue };
 
 export type GroupFileRankUpdate = {
   fileId: ID;
-  rank: number | null;
+  rank: number | null; // null indicates removal of the rank for this file within the group
 };
 
 // ToDo: Add an "exifTag" property to specify the corresponding EXIF tag each custom ExtraProperty targets.
