@@ -1,6 +1,7 @@
 import { action, makeObservable, observable } from 'mobx';
 
 import { DataStorage } from '../../api/data-storage';
+import { FileSearchDTO } from '../../api/file-search';
 import { ID, generateId } from '../../api/id';
 import { ClientFileSearchItem, ClientSearchGroup } from '../entities/SearchItem';
 import RootStore from './RootStore';
@@ -25,16 +26,22 @@ class SearchStore {
   async init(): Promise<void> {
     try {
       const fetchedSearches = await this.backend.fetchSearches();
-      fetchedSearches.sort((a, b) => a.index - b.index);
-
-      this.searchList.push(
-        ...fetchedSearches.map(
-          (s, i) => new ClientFileSearchItem(s.id, s.name, s.rootGroup, s.index ?? i),
-        ),
-      );
+      this.updateSearchList(fetchedSearches);
     } catch (err) {
       console.log('Could not load searches', err);
     }
+  }
+
+  /**
+   * Replaces the saved searches with a backend snapshot. Search items have no autosave
+   * reactions, so fresh instances are constructed instead of updating existing ones.
+   */
+  @action updateSearchList(dtos: FileSearchDTO[]): void {
+    const sortedDtos = [...dtos].sort((a, b) => a.index - b.index);
+    const searchItems = sortedDtos.map(
+      (dto) => new ClientFileSearchItem(dto.id, dto.name, dto.rootGroup, dto.index),
+    );
+    this.searchList.replace(searchItems);
   }
 
   @action.bound get(search: ID): ClientFileSearchItem | undefined {

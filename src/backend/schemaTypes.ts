@@ -45,6 +45,8 @@ export type AllusionDB_SQL = {
   searchCriteria: SearchCriteria;
   tagPalettes: TagPalettes;
   tagPaletteItems: TagPaletteItems;
+  writeGrant: WriteGrant;
+  changeVersions: ChangeVersions;
 };
 
 ///// TAGS /////
@@ -60,6 +62,8 @@ export type Tags = {
   description: string;
   fileCount: number;
   isFileCountDirty: BooleanAsNumber;
+  /** Monotonic timestamp maintained by triggers; used to detect externally changed tags. */
+  modifiedAt: ColumnType<number, number | undefined, never>;
 };
 
 export type SubTags = {
@@ -192,4 +196,26 @@ export type TagPaletteItems = {
   paletteId: ID; // pk fk
   tagId: ID; // pk fk
   idx: number; // pk, this allow to have the same tag added multiple times to a pallete.
+};
+
+/// WRITE LEASE PROTOCOL ///
+
+/** Single-row write grant shared by the app and external writers. */
+export type WriteGrant = {
+  id: number;
+  version: number;
+  owner: string | null;
+  ownerKind: 'app' | 'external';
+  intent: string | null;
+  intentBy: string | null;
+  heartbeatAt: number | null;
+  grantedAt: number | null;
+  ttlMs: number;
+  deniedReason: string | null;
+};
+
+/** Per-domain change counters advanced by triggers on every write. */
+export type ChangeVersions = {
+  domain: string;
+  version: number;
 };

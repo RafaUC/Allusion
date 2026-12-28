@@ -14,7 +14,7 @@ import FileInput from 'src/frontend/components/FileInput';
 
 export const ImportExport = observer(() => {
   const rootStore = useStore();
-  const { fileStore, tagStore, exifTool } = rootStore;
+  const { fileStore, tagStore, exifTool, uiStore } = rootStore;
   const [isOptimizing, setIsOptimizing] = useState(false);
   const [isConfirmingMetadataExport, setConfirmingMetadataExport] = useState(false);
   const [isConfirmingFileImport, setConfirmingFileImport] = useState<{
@@ -61,7 +61,7 @@ export const ImportExport = observer(() => {
   };
 
   const handleOptimizeDatabase = async () => {
-    if (isOptimizing) {
+    if (isOptimizing || !uiStore.isWritable) {
       return;
     }
     setIsOptimizing(true);
@@ -201,6 +201,9 @@ export const ImportExport = observer(() => {
           primaryButtonText="Import"
           onClick={async (button) => {
             if (isConfirmingFileImport && button === DialogButton.PrimaryButton) {
+              if (!uiStore.isWritable) {
+                return;
+              }
               AppToaster.show({
                 message:
                   'Restoring database, please do not close any windows... Allusion will restart automatically.',

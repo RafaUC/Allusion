@@ -62,6 +62,7 @@ import INFO from 'resources/icons/info.svg?react';
 import ITEM_MOVE_DOWN from 'resources/icons/item-move-down.svg?react';
 import ITEM_MOVE_UP from 'resources/icons/item-move-up.svg?react';
 import LOADING from 'resources/icons/loading.svg?react';
+import LOCK from 'resources/icons/lock.svg?react';
 import LOGO from 'resources/logo/svg/white/allusion-logomark-white.svg?react';
 // import LOGOMARK_BLACK from 'resources/logo/svg/full-color/allusion-logo-ver-fc-black.svg?react';
 // import LOGOMARK_WHITE from 'resources/logo/svg/full-color/allusion-logo-ver-fc-white.svg?react';
@@ -171,6 +172,7 @@ const IconSet = {
   ITEM_MOVE_UP: toSvg(ITEM_MOVE_UP),
   OUTLINER4: toSvg(OUTLINER4),
   LOADING: toSvg(LOADING),
+  LOCK: toSvg(LOCK),
   LOGO: toSvg(LOGO),
   // LOGO_MARK_BLACK: toSvg(LOGOMARK_BLACK),
   // LOGO_MARK_WHITE: toSvg(LOGOMARK_WHITE),

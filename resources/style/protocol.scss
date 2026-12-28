@@ -1,0 +1,31 @@
+// External write protocol: read-only affordances, handover inert state and
+// the floating lock indicator.
+//
+// The `is-writable` / `is-read-only` class and the `data-writable` attribute on
+// `#layout-container` are mirrored to floating and dialog document roots by
+// `styleBridge.mirrorTheme`, so these selectors work in every app document.
+
+#layout-container.is-read-only {
+  #tag-editor,
+  .extra-property-editor,
+  .tag-properties-dialog fieldset {
+    outline: 0.0625rem dashed var(--border-color);
+    outline-offset: -0.0625rem;
+    opacity: 0.75;
+
+    // Disable editing controls as one visual group while read-only. The
+    // backend write gate remains the enforcement boundary.
+    input,
+    textarea,
+    select,
+    button,
+    [role='combobox'] {
+      pointer-events: none;
+      cursor: default;
+    }
+  }
+}
+
+.app-workspace.is-workspace-inert {
+  pointer-events: none;
+}

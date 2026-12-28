@@ -65,6 +65,20 @@ import { LocationDTO, SubLocationDTO } from 'src/api/location';
 import { ROOT_LOCATIONS_TAG_ID, ROOT_TAG_ID, TagDTO } from 'src/api/tag';
 import { jsonArrayFrom } from 'kysely/helpers/sqlite';
 import { IS_DEV } from 'common/process';
+import {
+  appOwner,
+  baseProtocolSnapshot,
+  checkWriteAccess,
+  GRANT_HEARTBEAT_MS,
+  GRANT_INTENT_POLL_MS,
+  ProtocolInitOptions,
+  ProtocolStateSnapshot,
+  readChangeVersions,
+  readMaxTagModifiedAt,
+  WriteGrantRepository,
+  WriteRefusal,
+  WriteRefusalReason,
+} from './writeProtocol';
 import { UpdateObject } from 'kysely/dist/cjs/parser/update-set-parser';
 import { TagPaletteDTO } from 'src/api/tagPalette';
 
@@ -80,14 +94,30 @@ export default class Backend implements DataStorage {
   #dbPath!: string;
   #notifyChange!: () => void;
   #restoreEmpty!: () => Promise<void>;
+  /** Write protocol configuration; when absent every write is allowed (legacy behaviour). */
+  #protocol?: Required<ProtocolInitOptions>;
+  #onWriteRefused?: (refusal: WriteRefusal) => void;
+  #protocolOwner: string = '';
+  #grantRepository?: WriteGrantRepository;
+  #protocolListeners = new Map<number, (snapshot: ProtocolStateSnapshot) => void>();
+  #nextProtocolListenerId = 0;
+  #protocolHeartbeatTimer?: ReturnType<typeof setInterval>;
+  #protocolWatcherTimer?: ReturnType<typeof setInterval>;
+  #lastProtocolDataVersion = -1;
+  #lastProtocolSnapshotJson = '';
+  #isProtocolPolling = false;
+  #isProtocolHeartbeating = false;
   /** State variable that indicates if we need to recompute preAggregateJSON */
   #isQueryDirty: boolean = true;
+  /** Last PRAGMA data_version observed when the temp aggregates were built. */
+  #aggregateDataVersion: number = -1;
   // Seed used to have deterministic order when order by random
   #seed: number = generateSeed();
 
   constructor() {
     // Must call init() before using to init the properties.
-    return USE_TIMING_PROXY ? createTimingProxy(this) : this;
+    const tracked = createWriteTrackingProxy(this);
+    return USE_TIMING_PROXY ? createTimingProxy(tracked) : tracked;
   }
 
   async init(
@@ -96,6 +126,8 @@ export default class Backend implements DataStorage {
     notifyChange: () => void,
     restoreEmpty: () => Promise<void>,
     mode: 'default' | 'migrate' | 'readonly' = 'default',
+    protocol?: ProtocolInitOptions,
+    onWriteRefused?: (refusal: WriteRefusal) => void,
   ): Promise<void> {
     console.info(`SQLite3: Initializing database "${dbPath}"...`);
     // For some reason, if initializing the better-sqlite3 db with readonly true, later when disposing the instance,
@@ -123,12 +155,16 @@ export default class Backend implements DataStorage {
     this.#dbPath = dbPath;
     this.#notifyChange = notifyChange;
     this.#restoreEmpty = restoreEmpty;
+    this.#protocolOwner = protocol?.owner ?? appOwner(generateId());
+    this.#protocol = protocol ? { actor: protocol.actor, owner: this.#protocolOwner } : undefined;
+    this.#onWriteRefused = onWriteRefused;
     (this as any).MAX_VARS = await getSqliteMaxVariables(db);
 
     // Run migrations if required
     if (mode === 'default' || mode === 'migrate') {
       await migrateToLatest(db, { jsonToImport });
     }
+    this.#grantRepository = new WriteGrantRepository(db);
 
     if (mode === 'migrate' || mode === 'readonly') {
       return;
@@ -164,6 +200,7 @@ export default class Backend implements DataStorage {
           fileCount: 0,
           isFileCountDirty: serializeBoolean(true),
         })
+        .onConflict((oc) => oc.doNothing())
         .execute();
     }
     const rootLocationTag = await db
@@ -186,6 +223,7 @@ export default class Backend implements DataStorage {
           fileCount: 0,
           isFileCountDirty: serializeBoolean(true),
         })
+        .onConflict((oc) => oc.doNothing())
         .execute();
     }
 
@@ -196,58 +234,370 @@ export default class Backend implements DataStorage {
     this.#seed = seed ?? generateSeed();
   }
 
-  async fetchTags(): Promise<TagDTO[]> {
-    console.info('SQLite: Fetching tags...');
-    const tags = (
-      await this.#db
-        .selectFrom('tags')
-        .selectAll('tags')
-        .select((eb) => [
-          jsonArrayFrom(
-            eb
-              .selectFrom('subTags')
-              .select('subTags.subTagId')
-              .whereRef('subTags.tagId', '=', 'tags.id')
-              .orderBy('subTags.idx'),
-          ).as('subTags'),
-          jsonArrayFrom(
-            eb
-              .selectFrom('tagImplications')
-              .select('tagImplications.impliedTagId')
-              .whereRef('tagImplications.tagId', '=', 'tags.id'),
-          ).as('impliedTags'),
-          jsonArrayFrom(
-            eb
-              .selectFrom('tagAliases')
-              .select('tagAliases.alias')
-              .whereRef('tagAliases.tagId', '=', 'tags.id'),
-          ).as('aliases'),
-        ])
-        .execute()
-    )
-      // convert data into TagDTO format
-      .map((dbTag) => ({
-        id: dbTag.id,
-        name: dbTag.name,
-        dateAdded: deserializeDate(dbTag.dateAdded),
-        color: dbTag.color,
-        subTags: dbTag.subTags.map((st) => st.subTagId),
-        impliedTags: dbTag.impliedTags.map((it) => it.impliedTagId),
-        isHidden: deserializeBoolean(dbTag.isHidden),
-        isVisibleInherited: deserializeBoolean(dbTag.isVisibleInherited),
-        isHeader: deserializeBoolean(dbTag.isHeader),
-        aliases: dbTag.aliases.map((a) => a.alias),
-        description: dbTag.description,
-        fileCount: dbTag.fileCount,
-        isFileCountDirty: deserializeBoolean(dbTag.isFileCountDirty),
-      }));
-    return tags;
+  /**
+   * Write gate. Reads the grant from the database on every call so a grant lost
+   * to another process is detected on the next write. Never throws: a failing
+   * check refuses the write and a failing refusal callback is logged only.
+   */
+  async #requireWriteAccess(
+    operation: string,
+    entity: string,
+    ids: ID[] = [],
+    count: number = ids.length,
+  ): Promise<boolean> {
+    if (!this.#protocol) {
+      return true;
+    }
+    let allowed = false;
+    let reason: WriteRefusalReason = 'protocol-unavailable';
+    try {
+      const access = await checkWriteAccess(this.#db, this.#protocol.owner);
+      allowed = access.allowed;
+      reason = access.reason ?? 'protocol-unavailable';
+    } catch (error) {
+      console.error('SQLite: Write access check failed', error);
+      allowed = false;
+    }
+    if (allowed) {
+      return true;
+    }
+    const refusal: WriteRefusal = { operation, entity, ids, count, reason };
+    console.warn('SQLite: Write refused', refusal);
+    if (this.#onWriteRefused) {
+      try {
+        this.#onWriteRefused(refusal);
+      } catch (error) {
+        console.error('SQLite: Write refusal callback failed', error);
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Waits until every tracked mutating backend call has settled. Used by the
+   * write protocol before handing the grant over or releasing it.
+   */
+  async waitForPendingWrites(timeoutMs: number = PENDING_WRITES_TIMEOUT_MS): Promise<void> {
+    const tracker = writeTrackers.get(this);
+    if (!tracker) {
+      return;
+    }
+    const deadline = Date.now() + timeoutMs;
+    while (tracker.pending.size > 0) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        // The timeout is the failure reported to the caller, so a write that
+        // rejected while another was still pending does not resurface later.
+        tracker.errors.length = 0;
+        throw new Error(`Timed out waiting for ${tracker.pending.size} pending backend writes`);
+      }
+      let timeoutId: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<never>((_, reject) => {
+        timeoutId = setTimeout(
+          () => reject(new Error('Timed out waiting for pending backend writes')),
+          remaining,
+        );
+      });
+      try {
+        await Promise.race([Promise.allSettled(Array.from(tracker.pending)), timeout]);
+      } catch (error) {
+        tracker.errors.length = 0;
+        throw error;
+      } finally {
+        clearTimeout(timeoutId);
+      }
+    }
+    if (tracker.errors.length > 0) {
+      const [error] = tracker.errors;
+      tracker.errors.length = 0;
+      throw error;
+    }
+  }
+
+  getProtocolOwner(): string {
+    return this.#protocolOwner;
+  }
+
+  async getProtocolSnapshot(): Promise<ProtocolStateSnapshot> {
+    const snapshot = await this.#readProtocolSnapshot();
+    this.#syncProtocolHeartbeat(snapshot);
+    return snapshot;
+  }
+
+  async claimProtocolGrant(): Promise<ProtocolStateSnapshot> {
+    return this.#runProtocolOperation('claim', (repository) =>
+      repository.claimApp(this.#protocolOwner),
+    );
+  }
+
+  async requestProtocolIntent(): Promise<ProtocolStateSnapshot> {
+    return this.#runProtocolOperation('request-intent', (repository) =>
+      repository.requestIntent(this.#protocolOwner),
+    );
+  }
+
+  async clearProtocolIntent(): Promise<ProtocolStateSnapshot> {
+    return this.#runProtocolOperation('clear-intent', (repository) =>
+      repository.clearIntent(this.#protocolOwner),
+    );
+  }
+
+  async grantProtocolWrite(toOwner: string): Promise<ProtocolStateSnapshot> {
+    return this.#runProtocolOperation('grant', (repository) =>
+      repository.grantToExternal(this.#protocolOwner, toOwner),
+    );
+  }
+
+  async denyProtocolGrant(reason: string): Promise<ProtocolStateSnapshot> {
+    return this.#runProtocolOperation('deny', (repository) => repository.denyPendingIntent(reason));
+  }
+
+  async releaseProtocolGrant(): Promise<ProtocolStateSnapshot> {
+    return this.#runProtocolOperation('release', (repository) =>
+      repository.releaseOwner(this.#protocolOwner),
+    );
+  }
+
+  async reclaimProtocolGrant(): Promise<ProtocolStateSnapshot> {
+    return this.#runProtocolOperation('reclaim', (repository) =>
+      repository.claimApp(this.#protocolOwner),
+    );
+  }
+
+  subscribeProtocolSnapshot(listener: (snapshot: ProtocolStateSnapshot) => void): number {
+    const listenerId = ++this.#nextProtocolListenerId;
+    this.#protocolListeners.set(listenerId, listener);
+    if (this.#protocolWatcherTimer === undefined) {
+      this.#protocolWatcherTimer = setInterval(() => {
+        void this.#pollProtocolDataVersion();
+      }, GRANT_INTENT_POLL_MS);
+    }
+    return listenerId;
+  }
+
+  unsubscribeProtocolSnapshot(listenerId: number): void {
+    this.#protocolListeners.delete(listenerId);
+    if (this.#protocolListeners.size === 0 && this.#protocolWatcherTimer !== undefined) {
+      clearInterval(this.#protocolWatcherTimer);
+      this.#protocolWatcherTimer = undefined;
+    }
+  }
+
+  /** Stops protocol timers and releases this session's grant when unloaded. */
+  async closeProtocol(): Promise<void> {
+    if (this.#protocolHeartbeatTimer !== undefined) {
+      clearInterval(this.#protocolHeartbeatTimer);
+      this.#protocolHeartbeatTimer = undefined;
+    }
+    if (this.#protocolWatcherTimer !== undefined) {
+      clearInterval(this.#protocolWatcherTimer);
+      this.#protocolWatcherTimer = undefined;
+    }
+    this.#protocolListeners.clear();
+    if (!this.#grantRepository) {
+      return;
+    }
+    try {
+      const snapshot = await this.#grantRepository.readSnapshot(this.#protocolOwner);
+      if (snapshot.intentBy === this.#protocolOwner) {
+        await this.#grantRepository.clearIntent(this.#protocolOwner);
+      }
+      if (snapshot.owner !== this.#protocolOwner) {
+        return;
+      }
+      await this.#grantRepository.releaseOwner(this.#protocolOwner);
+    } catch (error) {
+      console.error('SQLite: Write grant release failed', error);
+    }
+  }
+
+  async #readProtocolSnapshot(): Promise<ProtocolStateSnapshot> {
+    if (!this.#grantRepository) {
+      return baseProtocolSnapshot(this.#protocolOwner);
+    }
+    return this.#grantRepository.readSnapshot(this.#protocolOwner);
+  }
+
+  async #runProtocolOperation(
+    label: string,
+    action: (repository: WriteGrantRepository) => Promise<unknown>,
+  ): Promise<ProtocolStateSnapshot> {
+    try {
+      if (this.#grantRepository) {
+        await action(this.#grantRepository);
+      }
+    } catch (error) {
+      console.warn(`SQLite: Write grant ${label} failed`, error);
+    }
+    return this.#publishProtocolSnapshot(true);
+  }
+
+  async #publishProtocolSnapshot(force: boolean): Promise<ProtocolStateSnapshot> {
+    const snapshot = await this.#readProtocolSnapshot();
+    this.#syncProtocolHeartbeat(snapshot);
+    const serialized = JSON.stringify(snapshot);
+    if (!force && serialized === this.#lastProtocolSnapshotJson) {
+      return snapshot;
+    }
+    this.#lastProtocolSnapshotJson = serialized;
+    this.#notifyProtocolSnapshot(snapshot);
+    return snapshot;
+  }
+
+  #notifyProtocolSnapshot(snapshot: ProtocolStateSnapshot): void {
+    for (const listener of Array.from(this.#protocolListeners.values())) {
+      try {
+        listener(snapshot);
+      } catch (error) {
+        console.error('SQLite: Write grant snapshot listener failed', error);
+      }
+    }
+  }
+
+  #syncProtocolHeartbeat(snapshot: ProtocolStateSnapshot): void {
+    const ownsFreshGrant =
+      snapshot.owner === this.#protocolOwner &&
+      snapshot.heartbeatAt !== null &&
+      snapshot.heartbeatAt + snapshot.ttlMs > Date.now();
+    if (ownsFreshGrant) {
+      if (this.#protocolHeartbeatTimer === undefined) {
+        this.#protocolHeartbeatTimer = setInterval(() => {
+          void this.#runProtocolHeartbeat();
+        }, GRANT_HEARTBEAT_MS);
+      }
+      return;
+    }
+    if (this.#protocolHeartbeatTimer !== undefined) {
+      clearInterval(this.#protocolHeartbeatTimer);
+      this.#protocolHeartbeatTimer = undefined;
+    }
+  }
+
+  async #runProtocolHeartbeat(): Promise<void> {
+    if (this.#isProtocolHeartbeating || !this.#grantRepository) {
+      return;
+    }
+    this.#isProtocolHeartbeating = true;
+    try {
+      const alive = await this.#grantRepository.heartbeat(this.#protocolOwner);
+      if (alive) {
+        return;
+      }
+      if (this.#protocolHeartbeatTimer !== undefined) {
+        clearInterval(this.#protocolHeartbeatTimer);
+        this.#protocolHeartbeatTimer = undefined;
+      }
+      console.warn('SQLite: Write grant heartbeat lost', { owner: this.#protocolOwner });
+      await this.#publishProtocolSnapshot(true);
+    } catch (error) {
+      console.error('SQLite: Write grant heartbeat failed', error);
+    } finally {
+      this.#isProtocolHeartbeating = false;
+    }
+  }
+
+  async #pollProtocolDataVersion(): Promise<void> {
+    if (this.#isProtocolPolling || !this.#grantRepository) {
+      return;
+    }
+    this.#isProtocolPolling = true;
+    try {
+      const dataVersion = await this.#grantRepository.readDataVersion();
+      if (dataVersion < 0 || dataVersion === this.#lastProtocolDataVersion) {
+        return;
+      }
+      this.#lastProtocolDataVersion = dataVersion;
+      await this.#publishProtocolSnapshot(false);
+    } catch (error) {
+      console.error('SQLite: Write grant watcher failed', error);
+    } finally {
+      this.#isProtocolPolling = false;
+    }
+  }
+
+  async fetchTags(ids?: ID[]): Promise<TagDTO[]> {
+    console.info('SQLite: Fetching tags...', ids ? { ids: ids.length } : undefined);
+    return this.queryTags(ids);
+  }
+
+  async fetchTagsModifiedSince(modifiedAt: number): Promise<TagDTO[]> {
+    console.info('SQLite: Fetching tags modified since...', modifiedAt);
+    return this.queryTags(undefined, modifiedAt);
+  }
+
+  async fetchMaxTagModifiedAt(): Promise<number> {
+    return readMaxTagModifiedAt(this.#db);
+  }
+
+  async fetchChangeVersions(): Promise<Record<string, number>> {
+    const versions = await readChangeVersions(this.#db);
+    return { ...versions };
+  }
+
+  /** Shared tag query used by the full, id-filtered and modified-since reads. */
+  private async queryTags(ids?: ID[], modifiedSince?: number): Promise<TagDTO[]> {
+    if (ids !== undefined && ids.length === 0) {
+      return [];
+    }
+    let query = this.#db
+      .selectFrom('tags')
+      .selectAll('tags')
+      .select((eb) => [
+        jsonArrayFrom(
+          eb
+            .selectFrom('subTags')
+            .select('subTags.subTagId')
+            .whereRef('subTags.tagId', '=', 'tags.id')
+            .orderBy('subTags.idx'),
+        ).as('subTags'),
+        jsonArrayFrom(
+          eb
+            .selectFrom('tagImplications')
+            .select('tagImplications.impliedTagId')
+            .whereRef('tagImplications.tagId', '=', 'tags.id'),
+        ).as('impliedTags'),
+        jsonArrayFrom(
+          eb
+            .selectFrom('tagAliases')
+            .select('tagAliases.alias')
+            .whereRef('tagAliases.tagId', '=', 'tags.id'),
+        ).as('aliases'),
+      ]);
+    if (ids !== undefined) {
+      query = query.where('tags.id', 'in', ids);
+    }
+    if (modifiedSince !== undefined) {
+      query = query.where('tags.modifiedAt', '>', modifiedSince);
+    }
+    return (
+      (await query.execute())
+        // convert data into TagDTO format
+        .map((dbTag) => ({
+          id: dbTag.id,
+          name: dbTag.name,
+          dateAdded: deserializeDate(dbTag.dateAdded),
+          color: dbTag.color,
+          subTags: dbTag.subTags.map((st) => st.subTagId),
+          impliedTags: dbTag.impliedTags.map((it) => it.impliedTagId),
+          isHidden: deserializeBoolean(dbTag.isHidden),
+          isVisibleInherited: deserializeBoolean(dbTag.isVisibleInherited),
+          isHeader: deserializeBoolean(dbTag.isHeader),
+          aliases: dbTag.aliases.map((a) => a.alias),
+          description: dbTag.description,
+          fileCount: dbTag.fileCount,
+          isFileCountDirty: deserializeBoolean(dbTag.isFileCountDirty),
+        }))
+    );
   }
 
   // Original implementation by Pianissi
   // Because creating the jsons takes a lot of time, let's preaggregate them everytime we save our files.
   async preAggregateJSON(): Promise<void> {
     console.info('SQLite: Updating temp aggregates...');
+    // Capture the data version before building the temporary aggregate tables.
+    // If another connection commits while they are built, the next query sees a
+    // different version and rebuilds instead of returning stale tag values.
+    const dataVersion = await this.#readDataVersion();
     await sql`
       DROP TABLE IF EXISTS file_tag_aggregates_temp;
     `.execute(this.#db);
@@ -294,7 +644,26 @@ export default class Backend implements DataStorage {
     await sql`
       CREATE INDEX IF NOT EXISTS idx_file_ep_aggregates_temp_file ON file_ep_aggregates_temp(file_id);
     `.execute(this.#db);
+    this.#aggregateDataVersion = dataVersion;
     this.#isQueryDirty = false;
+  }
+
+  async #readDataVersion(): Promise<number> {
+    try {
+      const result = await sql<{ dataVersion?: number; data_version?: number }>`
+        PRAGMA data_version
+      `.execute(this.#db);
+      const row = result.rows[0] as { dataVersion?: number; data_version?: number } | undefined;
+      return Number(row?.dataVersion ?? row?.data_version ?? 0);
+    } catch (error) {
+      console.warn('SQLite: Could not read PRAGMA data_version', error);
+      return -1;
+    }
+  }
+
+  async #hasExternalAggregateChanges(): Promise<boolean> {
+    const dataVersion = await this.#readDataVersion();
+    return dataVersion >= 0 && dataVersion !== this.#aggregateDataVersion;
   }
 
   async queryFiles<Q extends SelectQueryBuilder<any, any, any>>(
@@ -303,7 +672,11 @@ export default class Backend implements DataStorage {
     modifyQuery?: (qb: Q) => Q,
   ): Promise<FileDTO[]> {
     pagOptions.seed = this.#seed;
-    if (this.#isQueryDirty) {
+    // Temp tables live on this connection and are only valid for the data
+    // version they were built from; another app instance or tool committing
+    // file_tags / ep_values makes them stale even though this process did not
+    // perform the write.
+    if (this.#isQueryDirty || (await this.#hasExternalAggregateChanges())) {
       await this.preAggregateJSON();
     }
     const dbWithTemp = this.#db.withTables<{
@@ -606,6 +979,16 @@ export default class Backend implements DataStorage {
   // Creates many files at once, and checks for duplicates in the path they are in
   async createFilesFromPath(path: string, filesDTO: FileDTO[]): Promise<void> {
     console.info('SQLite: Creating files...', path, filesDTO.length);
+    if (
+      !(await this.#requireWriteAccess(
+        'createFilesFromPath',
+        'files',
+        filesDTO.map((file) => file.id),
+        filesDTO.length,
+      ))
+    ) {
+      return;
+    }
 
     if (filesDTO.length === 0) {
       return;
@@ -657,6 +1040,9 @@ export default class Backend implements DataStorage {
   }
 
   async upsertTag(tag: TagDTO): Promise<void> {
+    if (!(await this.#requireWriteAccess('upsertTag', 'tags', [tag.id], 1))) {
+      return;
+    }
     const { tagIds, tags, subTags, tagImplications, tagAliases } = normalizeTags([tag]);
     if (tags.length === 0) {
       return;
@@ -681,6 +1067,16 @@ export default class Backend implements DataStorage {
 
   async saveFiles(filesDTO: FileDTO[]): Promise<void> {
     console.info('SQLite: Saving files...', { filesDTO });
+    if (
+      !(await this.#requireWriteAccess(
+        'saveFiles',
+        'files',
+        filesDTO.map((file) => file.id),
+        filesDTO.length,
+      ))
+    ) {
+      return;
+    }
     if (filesDTO.length === 0) {
       return;
     }
@@ -792,6 +1188,9 @@ export default class Backend implements DataStorage {
   }
 
   async upsertLocation(location: LocationDTO): Promise<void> {
+    if (!(await this.#requireWriteAccess('upsertLocation', 'locations', [location.id], 1))) {
+      return;
+    }
     const { nodeIds, locationNodes, locations, subLocations, locationTags } = normalizeLocations([
       location,
     ]);
@@ -821,6 +1220,9 @@ export default class Backend implements DataStorage {
   }
 
   async upsertSearch(search: FileSearchDTO): Promise<void> {
+    if (!(await this.#requireWriteAccess('upsertSearch', 'searches', [search.id], 1))) {
+      return;
+    }
     const { savedSearchesIds, savedSearches, searchGroups, searchCriteria } =
       normalizeSavedSearches([search]);
     if (savedSearches.length === 0) {
@@ -845,6 +1247,16 @@ export default class Backend implements DataStorage {
   }
 
   async upsertExtraProperty(extraProperty: ExtraPropertyDTO): Promise<void> {
+    if (
+      !(await this.#requireWriteAccess(
+        'upsertExtraProperty',
+        'extra_properties',
+        [extraProperty.id],
+        1,
+      ))
+    ) {
+      return;
+    }
     const extraProperties: Insertable<DbExtraProperties>[] = [extraProperty].map((ep) => ({
       id: ep.id,
       type: ep.type,
@@ -863,6 +1275,9 @@ export default class Backend implements DataStorage {
   }
 
   async upsertTagPalette(palette: TagPaletteDTO): Promise<void> {
+    if (!(await this.#requireWriteAccess('upsertTagPalette', 'tag_palettes', [palette.id], 1))) {
+      return;
+    }
     const { paletteIds, tagPalettes, tagPaletteItems } = normalizeTagPalettes([palette]);
     if (tagPalettes.length === 0) {
       return;
@@ -884,6 +1299,11 @@ export default class Backend implements DataStorage {
 
   async mergeTags(tagToBeRemoved: ID, tagToMergeWith: ID): Promise<void> {
     console.info('SQLite: Merging tags...', { tagToBeRemoved, tagToMergeWith });
+    if (
+      !(await this.#requireWriteAccess('mergeTags', 'tags', [tagToBeRemoved, tagToMergeWith], 2))
+    ) {
+      return;
+    }
 
     await this.#db.transaction().execute(async (trx) => {
       // Merge in FileTags
@@ -923,6 +1343,9 @@ export default class Backend implements DataStorage {
 
   async removeTags(tags: ID[]): Promise<void> {
     console.info('SQLite: Removing tags...', { tags });
+    if (!(await this.#requireWriteAccess('removeTags', 'tags', tags, tags.length))) {
+      return;
+    }
     // Cascade delte in other tables deleting from tags table.
     await this.#db.deleteFrom('tags').where('id', 'in', tags).execute();
     this.#notifyChange();
@@ -930,6 +1353,9 @@ export default class Backend implements DataStorage {
 
   async removeFiles(files: ID[]): Promise<void> {
     console.info('SQLite: Removing files...', { files });
+    if (!(await this.#requireWriteAccess('removeFiles', 'files', files, files.length))) {
+      return;
+    }
     // Cascade delte in other tables deleting from files table.
     await this.#db.deleteFrom('files').where('id', 'in', files).execute();
     this.#notifyChange();
@@ -937,6 +1363,9 @@ export default class Backend implements DataStorage {
 
   async removeLocation(location: ID): Promise<void> {
     console.info('SQLite: Removing location...', { location });
+    if (!(await this.#requireWriteAccess('removeLocation', 'locations', [location], 1))) {
+      return;
+    }
     // Cascade delte in other tables deleting from locationNodes table.
     await this.#db.deleteFrom('locationNodes').where('id', '=', location).execute();
     // Run VACUUM to free disk space after large deletions.
@@ -946,6 +1375,9 @@ export default class Backend implements DataStorage {
 
   async optimizeDatabase(): Promise<void> {
     console.info('SQLite: Optimize database and free space...');
+    if (!(await this.#requireWriteAccess('optimizeDatabase', 'database', [], 0))) {
+      return;
+    }
     await sql`PRAGMA optimize;`.execute(this.#db);
     await sql`VACUUM;`.execute(this.#db);
     this.#notifyChange();
@@ -953,6 +1385,9 @@ export default class Backend implements DataStorage {
 
   async removeSearch(search: ID): Promise<void> {
     console.info('SQLite: Removing search...', { search });
+    if (!(await this.#requireWriteAccess('removeSearch', 'searches', [search], 1))) {
+      return;
+    }
     // Cascade delte in other tables deleting from savedSearches table.
     await this.#db.deleteFrom('savedSearches').where('id', '=', search).execute();
     this.#notifyChange();
@@ -960,6 +1395,16 @@ export default class Backend implements DataStorage {
 
   async removeExtraProperties(extraPropertyIDs: ID[]): Promise<void> {
     console.info('SQLite: Removing extra properties...', { extraPropertyIDs });
+    if (
+      !(await this.#requireWriteAccess(
+        'removeExtraProperties',
+        'extra_properties',
+        extraPropertyIDs,
+        extraPropertyIDs.length,
+      ))
+    ) {
+      return;
+    }
     // Cascade delte in other tables deleting from extraProperties table.
     await this.#db.deleteFrom('extraProperties').where('id', 'in', extraPropertyIDs).execute();
     this.#notifyChange();
@@ -967,6 +1412,16 @@ export default class Backend implements DataStorage {
 
   async removeTagPalettes(paletteIds: ID[]): Promise<void> {
     console.info('SQLite: Removing tag palettes...', { paletteIds });
+    if (
+      !(await this.#requireWriteAccess(
+        'removeTagPalettes',
+        'tag_palettes',
+        paletteIds,
+        paletteIds.length,
+      ))
+    ) {
+      return;
+    }
     // Cascade delte in tagPaletteItems deleting from tagPalettes table.
     await this.#db.deleteFrom('tagPalettes').where('id', 'in', paletteIds).execute();
     this.#notifyChange();
@@ -974,6 +1429,9 @@ export default class Backend implements DataStorage {
 
   async addTagsToFiles(tagIds: ID[], criteria?: ConditionGroupDTO<FileDTO>): Promise<void> {
     console.info('SQLite: Add tags to filtered files...', { criteria, tagIds });
+    if (!(await this.#requireWriteAccess('addTagsToFiles', 'file_tags', tagIds, tagIds.length))) {
+      return;
+    }
     // Subquery tipado correctamente
     let fileSubquery = this.#db.selectFrom('files').select('files.id as fileId');
     fileSubquery = applyFileFilters(fileSubquery, criteria);
@@ -1000,6 +1458,11 @@ export default class Backend implements DataStorage {
 
   async removeTagsFromFiles(tagIds: ID[], criteria?: ConditionGroupDTO<FileDTO>): Promise<void> {
     console.info('SQLite: Remove tags from filtered files...', { criteria, tagIds });
+    if (
+      !(await this.#requireWriteAccess('removeTagsFromFiles', 'file_tags', tagIds, tagIds.length))
+    ) {
+      return;
+    }
 
     let fileSubquery = this.#db.selectFrom('files').select('files.id');
     fileSubquery = applyFileFilters(fileSubquery, criteria);
@@ -1015,6 +1478,9 @@ export default class Backend implements DataStorage {
 
   async clearTagsFromFiles(criteria?: ConditionGroupDTO<FileDTO>): Promise<void> {
     console.info('SQLite: Clear tags from filtered files...', { criteria });
+    if (!(await this.#requireWriteAccess('clearTagsFromFiles', 'file_tags', [], 0))) {
+      return;
+    }
     let fileSubquery = this.#db.selectFrom('files').select('files.id');
     fileSubquery = applyFileFilters(fileSubquery, criteria);
 
@@ -1282,6 +1748,9 @@ export default class Backend implements DataStorage {
 
   async clear(): Promise<void> {
     console.info('SQLite: Clearing database...');
+    if (!(await this.#requireWriteAccess('clear', 'database', [], 0))) {
+      return;
+    }
     /*
     const tables = await this.#db
       .selectFrom('sqlite_master' as any)
@@ -1301,6 +1770,84 @@ export default class Backend implements DataStorage {
     // reinit and restore it at startup relying in the backup-scheduler checkAndRestoreDB behaviour.
     await this.#restoreEmpty();
   }
+}
+
+// Creates a proxy that tracks the promises of mutating Backend methods so the
+// write protocol can drain them before a handover. Composable with the timing
+// proxy and always active, unlike the dev-only timing wrapper.
+const PENDING_WRITES_TIMEOUT_MS = 10_000;
+
+/** Backend methods that persist data; tracked so a handover can drain them. */
+const MUTATING_METHODS: ReadonlySet<string> = new Set([
+  'createTag',
+  'createFilesFromPath',
+  'createLocation',
+  'createSearch',
+  'createExtraProperty',
+  'createTagPalette',
+  'saveTag',
+  'upsertTag',
+  'saveFiles',
+  'saveLocation',
+  'upsertLocation',
+  'saveSearch',
+  'upsertSearch',
+  'saveExtraProperty',
+  'upsertExtraProperty',
+  'saveTagPalette',
+  'upsertTagPalette',
+  'mergeTags',
+  'removeTags',
+  'removeFiles',
+  'removeLocation',
+  'optimizeDatabase',
+  'removeSearch',
+  'removeExtraProperties',
+  'removeTagPalettes',
+  'addTagsToFiles',
+  'removeTagsFromFiles',
+  'clearTagsFromFiles',
+  'clear',
+]);
+
+type WriteTracker = {
+  pending: Set<Promise<void>>;
+  errors: unknown[];
+};
+
+const writeTrackers = new WeakMap<object, WriteTracker>();
+
+function createWriteTrackingProxy<T extends object>(obj: T): T {
+  writeTrackers.set(obj, { pending: new Set(), errors: [] });
+  return new Proxy(obj, {
+    get(target, prop, receiver) {
+      const original = Reflect.get(target, prop, receiver);
+      if (typeof original !== 'function') {
+        return original;
+      }
+      if (typeof prop !== 'string' || !MUTATING_METHODS.has(prop)) {
+        return (...args: unknown[]) => original.apply(target, args);
+      }
+      const tracker = writeTrackers.get(target);
+      return (...args: unknown[]) => {
+        const result = original.apply(target, args);
+        if (tracker) {
+          const tracked = Promise.resolve(result) as Promise<void>;
+          tracker.pending.add(tracked);
+          // Observe settlement for the tracker without swallowing the
+          // rejection the caller still receives through `result`.
+          tracked.then(
+            () => tracker.pending.delete(tracked),
+            (error) => {
+              tracker.pending.delete(tracked);
+              tracker.errors.push(error);
+            },
+          );
+        }
+        return result;
+      };
+    },
+  });
 }
 
 // Creates a proxy that wraps the Backend instance to log the execution time of its methods.
@@ -1687,7 +2234,11 @@ function applyStringCondition(
     case 'contains':
       return eb(sql`lower_unicode(${sql.ref(`files.${key}`)})`, 'like', `%${value.toLowerCase()}%`);
     case 'notContains':
-      return eb(sql`lower_unicode(${sql.ref(`files.${key}`)})`, 'not like', `%${value.toLowerCase()}%`);
+      return eb(
+        sql`lower_unicode(${sql.ref(`files.${key}`)})`,
+        'not like',
+        `%${value.toLowerCase()}%`,
+      );
     case 'startsWith':
       return eb(`files.${key}`, 'like', `${value}%`);
     case 'startsWithIgnoreCase':
@@ -1886,7 +2437,7 @@ function applyExtraPropertyCondition(
           subquery = subquery.where(sql`lower_unicode(${sql.ref('epValues.textValue')})`, '=', innerValue.toLowerCase());
           break;
         case 'notEqual':
-          subquery = subquery.where('epValues.textValue', '=', innerValue);
+          subquery = subquery.where('epValues.textValue', '!=', innerValue);
           break;
         case 'contains':
           subquery = subquery.where('epValues.textValue', 'like', `%${innerValue}%`);

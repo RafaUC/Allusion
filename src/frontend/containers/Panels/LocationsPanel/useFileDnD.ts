@@ -106,7 +106,7 @@ export const useFileDropHandling = (
   expansion: IExpansionState,
   setExpansion: (s: IExpansionState) => void,
 ) => {
-  const { fileStore, locationStore } = useStore();
+  const { fileStore, locationStore, uiStore } = useStore();
   // Don't expand immediately, only after hovering over it for a second or so
   const [expandTimeoutId, setExpandTimeoutId] = useState<number>();
   const expandDelayed = useCallback(() => {
@@ -125,6 +125,9 @@ export const useFileDropHandling = (
       if (!event.dataTransfer.types.includes('Files')) {
         return;
       }
+      if (!uiStore.isWritable || uiStore.isWorkspaceInert) {
+        return;
+      }
       event.stopPropagation();
       event.preventDefault();
       const canDrop = onDragOver(event);
@@ -132,12 +135,16 @@ export const useFileDropHandling = (
         expandDelayed();
       }
     },
-    [expansion, expansionId, expandDelayed],
+    [expansion, expansionId, expandDelayed, uiStore],
   );
 
   const handleDrop = useCallback(
     async (event: React.DragEvent<HTMLDivElement>) => {
       event.currentTarget.dataset[DnDAttribute.Target] = 'false';
+
+      if (!uiStore.isWritable || uiStore.isWorkspaceInert) {
+        return;
+      }
 
       if (isAcceptableType(event)) {
         event.dataTransfer.dropEffect = 'none';
@@ -170,7 +177,7 @@ export const useFileDropHandling = (
         AppToaster.show({ message: 'File type not supported :(', timeout: 4000 });
       }
     },
-    [fullPath],
+    [fullPath, uiStore],
   );
 
   const handleDragLeaveWrapper = useCallback(

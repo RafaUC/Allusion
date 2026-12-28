@@ -549,6 +549,13 @@ class LocationStore {
     return this.rootStore.tagStore.get(locaiton.id);
   }
 
+  /**
+   * Location domains are app-owned and are not rebuilt on external location-domain version
+   * changes. Reconcile reacts to the `locations` version event only by refreshing location tags
+   * in TagStore in memory via `{ persist: false }` (backend writes suppressed so no echoes are
+   * created), relying on the filesystem watcher and location tree to stay current instead of
+   * rescanning locations.
+   */
   refreshLocationTags(locaitons: ClientLocation[]): Promise<void> {
     return this.rootStore.tagStore.refreshLocationTags(locaitons);
   }

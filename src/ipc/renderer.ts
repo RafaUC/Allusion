@@ -2,8 +2,10 @@ import { ipcRenderer } from 'electron';
 import path from 'path';
 import {
   ADD_TAGS_TO_FILE,
+  APP_FOCUS_CHANGED,
   CHECK_FOR_UPDATES,
   CLEAR_DATABASE,
+  CLEAR_SHARED_LOCAL_STORAGE,
   CLOSED_PREVIEW_WINDOW,
   DOCK_FLOAT_CLOSE,
   DOCK_FLOAT_CLOSED,
@@ -33,8 +35,10 @@ import {
   DockFloatVisibilityMessage,
   FULL_SCREEN_CHANGED,
   GET_PATH,
+  GET_SHARED_LOCAL_STORAGE,
   GET_TAGS,
   GET_VERSION,
+  SEED_SHARED_LOCAL_STORAGE_ITEM,
   GET_ZOOM_FACTOR,
   AddTagsToFileMessage,
   ClipServerEnabledMessage,
@@ -46,6 +50,7 @@ import {
   RunInBackgroundMessage,
   StoreFileMessage,
   StoreFileReplyMessage,
+  IS_APP_FOCUSED,
   IS_CHECK_UPDATES_ON_STARTUP_ENABLED,
   IS_CLIP_SERVER_RUNNING,
   IS_FULL_SCREEN,
@@ -61,11 +66,13 @@ import {
   RELOAD,
   RECREATE_WINDOW,
   RECREATE_RENDERER,
+  REMOVE_SHARED_LOCAL_STORAGE_ITEM,
   SEND_PREVIEW_FILES,
   SET_CLIP_SERVER_ENABLED,
   SET_CLIP_SERVER_IMPORT_LOCATION,
   SET_FULL_SCREEN,
   SET_RUN_IN_BACKGROUND,
+  SET_SHARED_LOCAL_STORAGE_ITEM,
   SET_THEME,
   SET_ZOOM_FACTOR,
   STORE_FILE,
@@ -193,6 +200,32 @@ export class RendererMessenger {
   static onBlur = (cb: () => void) => {
     ipcRenderer.on(WINDOW_BLUR, cb);
     return () => ipcRenderer.removeListener(WINDOW_BLUR, cb);
+  };
+
+  static isAppFocused = (): boolean => ipcRenderer.sendSync(IS_APP_FOCUSED);
+
+  static onAppFocusChanged = (cb: (focused: boolean) => void) => {
+    const listener = (_: Electron.IpcRendererEvent, focused: boolean) => cb(focused);
+    ipcRenderer.on(APP_FOCUS_CHANGED, listener);
+    return () => ipcRenderer.removeListener(APP_FOCUS_CHANGED, listener);
+  };
+
+  static getSharedLocalStorage = (): Record<string, string> =>
+    ipcRenderer.sendSync(GET_SHARED_LOCAL_STORAGE);
+
+  static seedSharedLocalStorageItem = (key: string, value: string): boolean =>
+    ipcRenderer.sendSync(SEED_SHARED_LOCAL_STORAGE_ITEM, key, value) === true;
+
+  static setSharedLocalStorageItem = (key: string, value: string): void => {
+    ipcRenderer.sendSync(SET_SHARED_LOCAL_STORAGE_ITEM, key, value);
+  };
+
+  static removeSharedLocalStorageItem = (key: string): void => {
+    ipcRenderer.sendSync(REMOVE_SHARED_LOCAL_STORAGE_ITEM, key);
+  };
+
+  static clearSharedLocalStorage = (): void => {
+    ipcRenderer.sendSync(CLEAR_SHARED_LOCAL_STORAGE);
   };
 
   static pressWindowSystemButton = (button: WindowSystemButtonPress) =>

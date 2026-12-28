@@ -204,60 +204,80 @@ class ClipServer {
 
   private startServer() {
     console.log('Running clip server...');
-    this.server = http
-      .createServer(async (req, res) => {
-        if (req.method === 'POST') {
-          // Parse the content of the POST request
-          let body = '';
-          req.on('data', (chunk) => (body += chunk));
-          req.on('end', async () => {
-            try {
-              // Check what kind of message has been sent
-              if (req.url && req.url.endsWith('import-image')) {
-                const directory = this.preferences.importLocation;
-                const { filename, imgBase64, pageUrl, tagNames = [] } = JSON.parse(body);
+    const server = http.createServer(async (req, res) => {
+      if (req.method === 'POST') {
+        // Parse the content of the POST request
+        let body = '';
+        req.on('data', (chunk) => (body += chunk));
+        req.on('end', async () => {
+          try {
+            // Check what kind of message has been sent
+            if (req.url && req.url.endsWith('import-image')) {
+              const directory = this.preferences.importLocation;
+              const { filename, imgBase64, pageUrl, tagNames = [] } = JSON.parse(body);
 
-                console.log('Received file', filename);
+              console.log('Received file', filename);
 
-                await this.storeAndImportImage(directory, filename, imgBase64, pageUrl, tagNames);
+              await this.storeAndImportImage(directory, filename, imgBase64, pageUrl, tagNames);
 
-                res.write(JSON.stringify({ message: 'OK!' }));
-                res.end();
-              } else if (req.url && req.url.endsWith('/set-tags')) {
-                const { tagNames, filename } = JSON.parse(body);
+              res.write(JSON.stringify({ message: 'OK!' }));
+              res.end();
+            } else if (req.url && req.url.endsWith('/set-tags')) {
+              const { tagNames, filename } = JSON.parse(body);
 
-                const directory = this.preferences.importLocation;
-                const downloadPath = await ClipServer.createDownloadPath(directory, filename, true);
+              const directory = this.preferences.importLocation;
+              const downloadPath = await ClipServer.createDownloadPath(directory, filename, true);
 
-                const item: IImportItem = {
-                  filePath: downloadPath,
-                  tagNames,
-                  dateAdded: new Date(),
-                };
+              const item: IImportItem = {
+                filePath: downloadPath,
+                tagNames,
+                dateAdded: new Date(),
+              };
 
-                const isUpdated = await this.addTagsToFile(item);
-                if (!isUpdated) {
-                  await this.replaceLastQueueItem(item);
-                }
-                res.writeHead(200, { 'Content-Type': 'application/json' });
-                res.write(JSON.stringify({ message: 'OK!' }));
-                res.end();
+              const isUpdated = await this.addTagsToFile(item);
+              if (!isUpdated) {
+                await this.replaceLastQueueItem(item);
               }
-            } catch (e) {
-              console.error('An error occurred while decoding clip server request', e);
-              res.writeHead(500, { 'Content-Type': 'application/json' });
-              res.write(JSON.stringify({ message: e.toString() }));
+              res.writeHead(200, { 'Content-Type': 'application/json' });
+              res.write(JSON.stringify({ message: 'OK!' }));
               res.end();
             }
-          });
-        } else if (req.method === 'GET') {
-          if (req.url?.endsWith('/tags')) {
-            const tags = await this.requestTags();
-            res.end(JSON.stringify(tags));
+          } catch (e) {
+            console.error('An error occurred while decoding clip server request', e);
+            res.writeHead(500, { 'Content-Type': 'application/json' });
+            res.write(JSON.stringify({ message: e.toString() }));
+            res.end();
           }
+        });
+      } else if (req.method === 'GET') {
+        if (req.url?.endsWith('/tags')) {
+          const tags = await this.requestTags();
+          res.end(JSON.stringify(tags));
         }
-      })
-      .listen(SERVER_PORT, 'localhost');
+      }
+    });
+    this.server = server;
+    server.on('error', (error: NodeJS.ErrnoException) => {
+      // Only one Allusion instance can host the fixed clip-server port. A
+      // second instance keeps running normally without the browser extension
+      // endpoint instead of crashing on EADDRINUSE.
+      if (error.code === 'EADDRINUSE') {
+        console.warn('Clip server port is already in use by another Allusion instance', {
+          port: SERVER_PORT,
+        });
+      } else {
+        console.error('Clip server error', error);
+      }
+      if (this.server === server) {
+        this.server = null;
+      }
+      try {
+        server.close();
+      } catch {
+        // The server may not have started listening.
+      }
+    });
+    server.listen(SERVER_PORT, 'localhost');
   }
 
   private stopServer() {

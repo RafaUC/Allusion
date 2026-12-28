@@ -38,8 +38,11 @@ const App = observer(() => {
         <div
           data-os={PLATFORM}
           data-fullscreen={uiStore.isFullScreen}
+          data-writable={uiStore.isWritable ? 'true' : 'false'}
           id="layout-container"
-          className={`${uiStore.theme} scrollbar-${uiStore.scrollbarsStyle}`}
+          className={`${uiStore.theme} scrollbar-${uiStore.scrollbarsStyle} ${
+            uiStore.isWritable ? 'is-writable' : 'is-read-only'
+          }`}
         >
           {!uiStore.isFullScreen && <WindowTitlebar />}
 

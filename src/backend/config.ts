@@ -27,6 +27,7 @@ class InlineMigrationProvider implements MigrationProvider {
       '001_migrateJSON': (await import('./migrations/001_migrateJSON')).default(context),
       '002_files_add_generated_directory_path': await import('./migrations/002_files_add_generated_directory_path'), // eslint-disable-line prettier/prettier
       '003_tag_palettes': await import('./migrations/003_tag_palettes'),
+      '004_write_grant': await import('./migrations/004_write_grant'),
     };
   }
 }

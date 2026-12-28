@@ -31,10 +31,17 @@ import { DB_NAME } from './backend/config';
 import fse from 'fs-extra';
 import { USE_BACKEND_AS_WORKER } from 'src/backend/config';
 import { BackendService } from 'src/frontend/workers/BackendService';
+import { PROTOCOL_VERSION, ProtocolInitOptions, WriteRefusal } from 'src/backend/writeProtocol';
+import { ProtocolService, captureProtocolBaseline } from './frontend/protocol/ProtocolService';
+import { createBackendProtocolTransport } from './frontend/protocol/backendTransport';
+import { initializeSharedLocalStorage } from './frontend/sharedLocalStorage';
 import { BackupSchedulerService } from './frontend/workers/BackupSchedulerService';
 import { initializeRendererLogger } from './logger/logger-renderer';
 
 async function main(): Promise<void> {
+  if (!IS_PREVIEW_WINDOW) {
+    initializeSharedLocalStorage();
+  }
   initializeRendererLogger({ maxDepth: 8 });
   // Render our react components in the div with id 'app' in the html file
   const container = document.getElementById('app');
@@ -59,6 +66,16 @@ async function main(): Promise<void> {
 }
 
 async function runMainApp(dbPath: string, dbDirectory: string, root: Root): Promise<void> {
+  const pendingRefusals: WriteRefusal[] = [];
+  const protocolBridge: { service?: ProtocolService } = {};
+  const onWriteRefused = (refusal: WriteRefusal): void => {
+    if (protocolBridge.service !== undefined) {
+      void protocolBridge.service.handleWriteRefused(refusal);
+    } else {
+      pendingRefusals.push(refusal);
+    }
+  };
+
   // Check if the database file already exists
   const defaultBackupDirectory = await RendererMessenger.getDefaultBackupDirectory();
   const { backupScheduler, tempJsonToImport } = await initBackupSchedulerOrWorker(
@@ -80,11 +97,80 @@ async function runMainApp(dbPath: string, dbDirectory: string, root: Root): Prom
     tempJsonToImport,
     notifyChange,
     restoreEmpty,
+    undefined,
+    { actor: 'app' },
+    onWriteRefused,
   );
+
+  let isAppFocused = false;
+  const removeAppFocusListener = RendererMessenger.onAppFocusChanged((focused) => {
+    isAppFocused = focused;
+    if (protocolBridge.service === undefined) {
+      return;
+    }
+    if (focused) {
+      void protocolBridge.service.handleWindowFocus();
+    } else {
+      void protocolBridge.service.handleWindowBlur();
+    }
+  });
+  isAppFocused = RendererMessenger.isAppFocused();
+
+  const [owner, initialProtocol] = await Promise.all([
+    backend.getProtocolOwner(),
+    backend.getProtocolSnapshot(),
+  ]);
+  const protocolCompatible =
+    initialProtocol.protocolVersion === null || initialProtocol.protocolVersion <= PROTOCOL_VERSION;
+  // Do not take a grant from a newer protocol version; start read-only instead.
+  if (protocolCompatible && isAppFocused) {
+    try {
+      await backend.claimProtocolGrant();
+    } catch (error) {
+      console.error('Cannot claim write grant on startup', error);
+    }
+  }
+  // Capture the baseline before stores load so writes from another app instance
+  // or an external tool during startup are reconciled rather than skipped.
+  const initialBaseline = protocolCompatible ? await captureProtocolBaseline(backend) : undefined;
 
   const rootStore = await RootStore.main(backend, backupScheduler);
 
   RendererMessenger.initialized();
+
+  const protocolTransport = createBackendProtocolTransport(backend);
+  const protocolService = new ProtocolService(rootStore, backend, protocolTransport, owner, {
+    isFocused: () => isAppFocused,
+    initialBaseline,
+  });
+  protocolBridge.service = protocolService;
+  await protocolService.start();
+  for (const refusal of pendingRefusals.splice(0)) {
+    await protocolService.handleWriteRefused(refusal);
+  }
+
+  const handleVisibilityChange = (): void => {
+    if (document.hidden) {
+      void protocolService.handleWindowBlur();
+    } else if (isAppFocused) {
+      void protocolService.handleWindowFocus();
+    }
+  };
+  document.addEventListener('visibilitychange', handleVisibilityChange);
+
+  const disposeProtocol = (): void => {
+    removeAppFocusListener();
+    document.removeEventListener('visibilitychange', handleVisibilityChange);
+    protocolService.dispose();
+  };
+
+  const closeProtocolSession = async (): Promise<void> => {
+    try {
+      await backend.closeProtocol();
+    } catch (error) {
+      console.error('Cannot close write protocol session', error);
+    }
+  };
 
   // Recover global preferences
   try {
@@ -154,11 +240,16 @@ async function runMainApp(dbPath: string, dbDirectory: string, root: Root): Prom
       return;
     }
     isRecreatingWindow = true;
+    disposeProtocol();
     try {
       // Close file watchers and the exiftool child process so the teardown below
       // does not orphan them. Bounded so a stuck close cannot block the reload.
       await Promise.race([
-        Promise.all([rootStore.locationStore.close(), rootStore.exifTool.close()]),
+        Promise.all([
+          rootStore.locationStore.close(),
+          rootStore.exifTool.close(),
+          closeProtocolSession(),
+        ]),
         new Promise<void>((resolve) => setTimeout(resolve, 3000)),
       ]);
     } catch (error) {
@@ -252,10 +343,12 @@ async function runMainApp(dbPath: string, dbDirectory: string, root: Root): Prom
   let asyncOperationDone = false;
   const handleBeforeUnload = async (event: BeforeUnloadEvent) => {
     if (!asyncOperationDone) {
+      disposeProtocol();
       event.preventDefault();
       event.returnValue = false;
       // TODO: Show a warning to prevent closing if rootStore.fileStore.isSaving is true.
       await rootStore.close();
+      await closeProtocolSession();
       asyncOperationDone = true;
       console.log('async operation done, closing');
       if (f5Reload !== undefined) {
@@ -385,6 +478,8 @@ async function initBackendOrWorker(
   notifyChange: () => void,
   restoreEmpty: () => Promise<void>,
   defaultBackupDirectory?: string | undefined,
+  protocol?: ProtocolInitOptions,
+  onWriteRefused?: (refusal: WriteRefusal) => void,
 ): Promise<Backend> {
   //const dbExists = await fse.pathExists(dbPath);
   let backend: Backend;
@@ -392,7 +487,14 @@ async function initBackendOrWorker(
   if (useWorker) {
     const backendService = new BackendService();
     const [remoteBackend] = await Promise.all([
-      backendService.init(dbPath, tempJsonToImport, notifyChange, restoreEmpty),
+      backendService.init(
+        dbPath,
+        tempJsonToImport,
+        notifyChange,
+        restoreEmpty,
+        protocol,
+        onWriteRefused,
+      ),
       defaultBackupDirectory ? fse.ensureDir(defaultBackupDirectory) : Promise.resolve(),
     ]);
     backend = remoteBackend as unknown as Backend;
@@ -401,7 +503,15 @@ async function initBackendOrWorker(
     // initialize backend in the main thread to safely run migrations
     backend = new Backend();
     await Promise.all([
-      backend.init(dbPath, tempJsonToImport, notifyChange, restoreEmpty),
+      backend.init(
+        dbPath,
+        tempJsonToImport,
+        notifyChange,
+        restoreEmpty,
+        'default',
+        protocol,
+        onWriteRefused,
+      ),
       defaultBackupDirectory ? fse.ensureDir(defaultBackupDirectory) : Promise.resolve(),
     ]);
   }

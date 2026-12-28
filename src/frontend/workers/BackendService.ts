@@ -1,5 +1,6 @@
 import { proxy, Remote, wrap } from 'comlink';
 import Backend from 'src/backend/backend';
+import { ProtocolInitOptions, WriteRefusal } from 'src/backend/writeProtocol';
 import { RendererLoggerController } from 'src/logger/logger-renderer';
 
 export class BackendService {
@@ -12,6 +13,8 @@ export class BackendService {
     jsonToImport: string | undefined,
     notifyChange: () => void,
     restoreEmpty: () => Promise<void>,
+    protocol?: ProtocolInitOptions,
+    onWriteRefused?: (refusal: WriteRefusal) => void,
   ): Promise<Remote<Backend> | undefined> {
     if (this.initialized) {
       console.warn('BackendService: Already initialized');
@@ -33,7 +36,15 @@ export class BackendService {
     RendererLoggerController.registerWorker(worker, 'Backend');
 
     console.log('BackendService: Initializing worker backend...');
-    await this.worker.init(dbPath, jsonToImport, proxy(notifyChange), proxy(restoreEmpty));
+    await this.worker.init(
+      dbPath,
+      jsonToImport,
+      proxy(notifyChange),
+      proxy(restoreEmpty),
+      'default',
+      protocol,
+      onWriteRefused ? proxy(onWriteRefused) : undefined,
+    );
 
     this.initialized = true;
     console.log('BackendService: Ready!');

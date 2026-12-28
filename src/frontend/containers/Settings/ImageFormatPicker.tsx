@@ -6,7 +6,7 @@ import { Button, Checkbox, IconSet, Toggle } from 'widgets';
 import { useStore } from '../../contexts/StoreContext';
 
 export const ImageFormatPicker = observer(() => {
-  const { locationStore, fileStore } = useStore();
+  const { locationStore, fileStore, uiStore } = useStore();
 
   const [removeDisabledImages, setRemoveDisabledImages] = useState(true);
   const toggleRemoveDisabledImages = useCallback(() => setRemoveDisabledImages((val) => !val), []);
@@ -28,20 +28,30 @@ export const ImageFormatPicker = observer(() => {
   );
 
   const onSubmit = useCallback(async () => {
+    const canWrite = () => Boolean(uiStore.isWritable);
+    if (!canWrite()) {
+      return;
+    }
     if (removeDisabledImages) {
       const extensionsToDelete = IMG_EXTENSIONS.filter((ext) => !newEnabledFileExtensions.has(ext));
 
       for (const ext of extensionsToDelete) {
+        if (!canWrite()) {
+          return;
+        }
         await fileStore.deleteFilesByExtension(ext);
       }
     }
 
+    if (!canWrite()) {
+      return;
+    }
     locationStore.setSupportedImageExtensions(newEnabledFileExtensions);
 
     window.alert('Allusion will restart to load your new preferences.');
 
     RendererMessenger.reload();
-  }, [fileStore, locationStore, newEnabledFileExtensions, removeDisabledImages]);
+  }, [fileStore, locationStore, newEnabledFileExtensions, removeDisabledImages, uiStore]);
 
   // TODO: group extensions by type: JPG+JPEG+JFIF, TIF+TIFF, etc
   return (

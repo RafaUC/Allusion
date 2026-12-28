@@ -109,12 +109,20 @@ export default class BackupScheduler implements DataBackup {
       createBackup = true;
     }
     if (createBackup) {
+      const tempPath = `${targetPath}.${process.pid}-${Date.now()}.tmp`;
       try {
-        await fse.copyFile(srcPath, targetPath);
+        await fse.copyFile(srcPath, tempPath);
+        await fse.move(tempPath, targetPath, { overwrite: true });
         console.log('Created backup', targetPath);
         return true;
       } catch (e) {
         console.error('Could not create backup', targetPath, e);
+      } finally {
+        try {
+          await fse.remove(tempPath);
+        } catch {
+          // The temporary file was already moved or never created.
+        }
       }
     }
     return false;
@@ -130,12 +138,14 @@ export default class BackupScheduler implements DataBackup {
       this.#backupDirectory,
       `auto-backup-${this.#lastBackupIndex}.sqlite`,
     );
+    const tempFilePath = `${filePath}.${process.pid}-${Date.now()}.tmp`;
 
     this.#lastBackupDate = new Date();
     this.#lastBackupIndex = (this.#lastBackupIndex + 1) % NUM_AUTO_BACKUPS;
 
     try {
-      await this.backupToFile(filePath);
+      await this.backupToFile(tempFilePath);
+      await fse.move(tempFilePath, filePath, { overwrite: true });
 
       console.log('Created automatic backup', filePath);
 
@@ -154,6 +164,12 @@ export default class BackupScheduler implements DataBackup {
       );
     } catch (e) {
       console.error('Could not create periodic backup', filePath, e);
+    } finally {
+      try {
+        await fse.remove(tempFilePath);
+      } catch {
+        // The temporary file was already moved or never created.
+      }
     }
   }, 10000);
 

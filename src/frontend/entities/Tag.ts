@@ -80,6 +80,22 @@ export class ClientTag {
     makeObservable(this);
   }
 
+  /**
+   * Updates serializable fields from a database DTO without changing identity or links.
+   * Used when the store applies externally changed tag rows.
+   */
+  @action.bound applyDTO(tagProps: TagDTO): void {
+    this.name = tagProps.name;
+    this.color = tagProps.color;
+    this.isHidden = tagProps.isHidden;
+    this.isVisibleInherited = tagProps.isVisibleInherited;
+    this.isHeader = tagProps.isHeader;
+    this.description = tagProps.description;
+    this.fileCount = tagProps.fileCount;
+    this.isFileCountDirty = tagProps.isFileCountDirty;
+    this.aliases.replace(tagProps.aliases);
+  }
+
   /** Get a number reference which changes if its sub hierarchy is updated */
   @computed get subtreeVersion(): number {
     for (let i = 0; i < this.subTags.length; i++) {
@@ -98,15 +114,38 @@ export class ClientTag {
     return this._parent;
   }
 
-  initImpliedTags(impliedTagIds: ID[]): void {
-    if (this._impliedTags.length > 0) {
-      return;
-    }
+  /**
+   * Resolves implied tag ids and replaces this tag's outgoing implied links without validation
+   * toasts or recently-used side effects.
+   */
+  @action.bound applyImpliedTagIds(impliedTagIds: ID[]): void {
+    const impliedTags = new Set<ClientTag>();
     for (const id of impliedTagIds) {
       const impliedTag = this.store.get(id);
-      if (impliedTag !== undefined) {
-        this._impliedTags.push(impliedTag);
-        impliedTag._impliedByTags.push(this);
+      if (impliedTag === undefined) {
+        console.warn(`Tag "${this.id}" references unknown implied tag "${id}".`);
+        continue;
+      }
+      impliedTags.add(impliedTag);
+    }
+    this.applyImpliedTagObjects(Array.from(impliedTags));
+  }
+
+  /**
+   * Replaces this tag's outgoing implied-tag links (updating both sides of each link) without
+   * validation, recents or autosave side effects. Exclusive to store updates after external
+   * database modifications.
+   */
+  @action.bound applyImpliedTagObjects(tags: ClientTag[]): void {
+    for (const tag of this._impliedTags.slice()) {
+      this.removeImpliedTag(tag);
+    }
+    for (const tag of tags) {
+      if (!this._impliedTags.includes(tag)) {
+        this._impliedTags.push(tag);
+      }
+      if (!tag._impliedByTags.includes(this)) {
+        tag._impliedByTags.push(this);
       }
     }
   }
@@ -345,6 +384,13 @@ export class ClientTag {
 
   @action setParent(parent: ClientTag): void {
     this._parent = parent;
+  }
+
+  @action.bound clearParent(): void {
+    if (this._parent !== undefined) {
+      this._parent.subTags.remove(this);
+    }
+    this._parent = undefined;
   }
 
   @action.bound rename(name: string): void {

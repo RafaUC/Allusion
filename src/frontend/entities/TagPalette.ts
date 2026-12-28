@@ -50,6 +50,16 @@ export class ClientTagPalette {
     this.name = name;
   }
 
+  /**
+   * Updates serializable fields from a database DTO without changing identity.
+   * Used when the store applies an externally changed palette snapshot.
+   */
+  @action.bound applyDTO(palette: TagPaletteDTO): void {
+    this.name = palette.name;
+    this.index = palette.index;
+    this.tags.replace(this.store.resolveTags(palette.tags));
+  }
+
   @action.bound clearTags(): void {
     this.tags.replace([]);
   }
