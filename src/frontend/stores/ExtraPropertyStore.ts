@@ -1,9 +1,13 @@
 import { action, computed, makeObservable, observable } from 'mobx';
+import { ConditionGroupDTO, Cursor, PaginationDirection } from '../../api/data-storage-search';
+import { FileDTO } from '../../api/file';
+import { OrderDirection } from '../../api/data-storage-search';
 import { timeout as wait } from 'common/timeout';
 import { DataStorage } from '../../api/data-storage';
 import { ExtraPropertyDTO, ExtraPropertyType, ExtraPropertyValue } from '../../api/extraProperty';
 import { generateId, ID } from '../../api/id';
 import { ClientExtraProperty } from '../entities/ExtraProperty';
+import { ClientExtraPropertySearchCriteria } from '../entities/SearchCriteria';
 import RootStore from './RootStore';
 import { ClientFile } from '../entities/File';
 
@@ -11,6 +15,12 @@ const TAGGING_EXTRA_PROPERTY_TEXT_MAX_LENGTH = 500;
 const AUTO_SAVE_DISABLE_TIMEOUT_MS = 30_000;
 const APPLY_EXTRA_PROPERTY_SNAPSHOT_HANDLER_ID = 'apply-extra-property-snapshot';
 let autoSaveHandlerCounter = 0;
+
+export type GroupPage = {
+  files: readonly FileDTO[];
+  firstCursor: Cursor | undefined;
+  lastCursor: Cursor | undefined;
+};
 
 export interface TaggingServiceExtraPropertyDefinition {
   id: string;
@@ -135,6 +145,166 @@ class ExtraPropertyStore {
 
   @computed get isEmpty(): boolean {
     return this.count === 0;
+  }
+
+  static GROUP_PAGE_SIZE = 250;
+
+  @observable activeGroupId: ID | undefined = undefined;
+  @observable isGroupActiveFileRecenteringEnabled: boolean = true;
+
+  @action.bound setActiveGroup(groupId: ID | undefined): void {
+    this.activeGroupId = groupId;
+  }
+
+  @action.bound setGroupActiveFileRecenteringEnabled(enabled: boolean): void {
+    this.isGroupActiveFileRecenteringEnabled = enabled;
+  }
+
+  private getGroupPresenceCriteria(groupId: ID): ConditionGroupDTO<FileDTO> {
+    const presence = new ClientExtraPropertySearchCriteria(
+      undefined,
+      'extraProperties',
+      [groupId, 0],
+      'existsInFile',
+    ).toCondition();
+    return {
+      conjunction: 'and',
+      children: [
+        {
+          key: presence.key,
+          valueType: presence.valueType,
+          operator: presence.operator,
+          value: presence.value,
+        },
+      ],
+    };
+  }
+
+  private getGroupFileCursor(file: FileDTO, groupId: ID): Cursor {
+    const rank = file.extraProperties[groupId];
+    return {
+      id: file.id,
+      orderValue: typeof rank === 'number' && Number.isFinite(rank) ? rank : null,
+    };
+  }
+
+  @action.bound async fetchGroupPage(
+    groupId: ID,
+    pagination: PaginationDirection,
+    cursor: Cursor | undefined,
+    limit = ExtraPropertyStore.GROUP_PAGE_SIZE,
+  ): Promise<GroupPage> {
+    const group = this.extraPropertiesMap.get(groupId);
+    if (group === undefined || !group.isGroup || group.type !== ExtraPropertyType.number) {
+      return { files: [], firstCursor: undefined, lastCursor: undefined };
+    }
+
+    const pageSize = Math.max(1, Math.trunc(limit));
+    const files = await this.backend.searchFiles(
+      this.getGroupPresenceCriteria(groupId),
+      'extraProperties',
+      OrderDirection.Asc,
+      false,
+      pageSize,
+      pagination,
+      cursor,
+      groupId,
+    );
+
+    const firstFile = files[0];
+    const lastFile = files.at(-1);
+    return {
+      files,
+      firstCursor: firstFile ? this.getGroupFileCursor(firstFile, groupId) : undefined,
+      lastCursor: lastFile ? this.getGroupFileCursor(lastFile, groupId) : undefined,
+    };
+  }
+
+  @action.bound async fetchFirstGroupPage(
+    groupId: ID,
+    limit = ExtraPropertyStore.GROUP_PAGE_SIZE,
+    activeFileId?: ID,
+  ): Promise<GroupPage> {
+    if (activeFileId === undefined) {
+      return this.fetchGroupPage(groupId, 'after', undefined, limit);
+    }
+
+    const group = this.extraPropertiesMap.get(groupId);
+    if (group === undefined || !group.isGroup || group.type !== ExtraPropertyType.number) {
+      return { files: [], firstCursor: undefined, lastCursor: undefined };
+    }
+
+    const activeFiles = await this.backend.fetchFilesByID([activeFileId]);
+    const activeFile = activeFiles[0];
+    const rank = activeFile.extraProperties[groupId];
+    if (activeFile === undefined || typeof rank !== 'number' || !Number.isFinite(rank)) {
+      return this.fetchGroupPage(groupId, 'after', undefined, limit);
+    }
+
+    const pageSize = Math.max(1, Math.trunc(limit));
+    const beforeSize = Math.max(1, Math.floor(pageSize / 2));
+    const afterSize = Math.max(1, pageSize - beforeSize);
+    const activeCursor = this.getGroupFileCursor(activeFile, groupId);
+
+    const beforePage = await this.backend.searchFiles(
+      this.getGroupPresenceCriteria(groupId),
+      'extraProperties',
+      OrderDirection.Asc,
+      false,
+      beforeSize,
+      'before',
+      activeCursor,
+      groupId,
+    );
+    const afterPage = await this.backend.searchFiles(
+      this.getGroupPresenceCriteria(groupId),
+      'extraProperties',
+      OrderDirection.Asc,
+      false,
+      afterSize,
+      'after',
+      activeCursor,
+      groupId,
+    );
+
+    const orderedFiles = [...beforePage.reverse(), activeFile, ...afterPage];
+    const seen = new Set<ID>();
+    const uniqueFiles: FileDTO[] = [];
+    for (const file of orderedFiles) {
+      if (!seen.has(file.id)) {
+        seen.add(file.id);
+        uniqueFiles.push(file);
+      }
+    }
+
+    const firstFile = uniqueFiles[0];
+    const lastFile = uniqueFiles.at(-1);
+    return {
+      files: uniqueFiles,
+      firstCursor: firstFile ? this.getGroupFileCursor(firstFile, groupId) : undefined,
+      lastCursor: lastFile ? this.getGroupFileCursor(lastFile, groupId) : undefined,
+    };
+  }
+
+  @action.bound async fetchNextGroupPage(
+    groupId: ID,
+    lastFile: FileDTO,
+    limit = ExtraPropertyStore.GROUP_PAGE_SIZE,
+  ): Promise<GroupPage> {
+    return this.fetchGroupPage(groupId, 'after', this.getGroupFileCursor(lastFile, groupId), limit);
+  }
+
+  @action.bound async fetchPreviousGroupPage(
+    groupId: ID,
+    firstFile: FileDTO,
+    limit = ExtraPropertyStore.GROUP_PAGE_SIZE,
+  ): Promise<GroupPage> {
+    return this.fetchGroupPage(
+      groupId,
+      'before',
+      this.getGroupFileCursor(firstFile, groupId),
+      limit,
+    );
   }
 
   @action.bound async createExtraProperty(
