@@ -5,7 +5,7 @@ import { DockSplitPane } from './DockSplitPane';
 import { useObservedSync } from './hooks/useObservedSync';
 import type { DockAxis, DockNode } from './types';
 import { cx } from 'widgets/utility';
-import { MIN_SPLIT_RATIO, normalizePaneGrow, normalizeSizes } from './geometry';
+import { normalizePaneGrow, normalizeSizes, resizeSplitSizes } from './geometry';
 
 // Split collapse overlays that share a leaf's corner stack leftwards in header
 // slots so their controls stay beside the leaf's actions. The overlay offset
@@ -110,18 +110,7 @@ export const DockSplit = React.memo(({ id, axis, sizes, panes, renderNode }: Doc
       const isPointerDrag = dragIndexRef.current === index && dragBaseSizes !== null;
       const baseSizes = isPointerDrag ? dragBaseSizes : sizesRef.current;
       const deltaRatio = deltaPx / currentRectSize;
-      const nextSizes = baseSizes.slice();
-      const minRatio = MIN_SPLIT_RATIO;
-      const totalPair = nextSizes[index] + nextSizes[index + 1];
-      if (totalPair <= 0) {
-        return;
-      }
-      const clampedLeft = Math.min(
-        totalPair - minRatio,
-        Math.max(minRatio, nextSizes[index] + deltaRatio),
-      );
-      nextSizes[index] = clampedLeft;
-      nextSizes[index + 1] = totalPair - clampedLeft;
+      const nextSizes = resizeSplitSizes(baseSizes, index, deltaRatio);
       controller.resizeSplit(id, nextSizes);
     },
     [controller, id],

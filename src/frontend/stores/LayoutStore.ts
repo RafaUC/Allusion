@@ -22,7 +22,9 @@ import {
   DEFAULT_FLOAT_SIZE,
   expandFloatingBounds,
   floatingBoundsEqual,
+  insertPaneSizes,
   MIN_SPLIT_RATIO,
+  planPaneInsertion,
   splitSpecForMode,
 } from '../../../widgets/dock/geometry';
 import type { FloatArea } from '../../../widgets/dock/geometry';
@@ -1795,20 +1797,38 @@ export default class LayoutStore {
     if (!spec || !anchor) {
       return false;
     }
-    const ratio = clampShare(share);
-    const inverse = 1 - ratio;
     const oldParent = anchor.group.parent;
     const oldIndex = oldParent?.indexOf(anchor.group) ?? -1;
+    if (oldParent && oldIndex < 0) {
+      return false;
+    }
+    if (!oldParent && this._root !== anchor.group) {
+      return false;
+    }
 
-    // Reuse a single-child parent on the same axis instead of nesting a new
-    // split. The content-only root is exactly that shape, and nesting would
-    // change the tree depth: normalization then flattens the outer split and the
-    // root id changes, which remounts the content pane on the next mode switch.
-    if (oldParent && oldParent.children.length === 1 && oldParent.axis === spec.axis) {
-      oldParent.setChildren(
-        spec.before ? [inserted, anchor.group] : [anchor.group, inserted],
-        spec.before ? [ratio, inverse] : [inverse, ratio],
-      );
+    const parentSizes = oldParent ? oldParent.sizes.slice() : [1];
+    const plan = planPaneInsertion(parentSizes, oldParent ? oldIndex : 0, clampShare(share));
+    if (!plan) {
+      return false;
+    }
+
+    const pairChildren = spec.before ? [inserted, anchor.group] : [anchor.group, inserted];
+
+    // Same-axis insertion lands directly in the parent split. Keeping the
+    // parent id preserves the root wrapper and closed-panel placement homes
+    // that normalization would otherwise flatten into a new split.
+    if (oldParent && oldParent.axis === spec.axis) {
+      const children: ClientDockNode[] = [
+        ...oldParent.children.slice(0, oldIndex),
+        ...pairChildren,
+        ...oldParent.children.slice(oldIndex + 1),
+      ];
+      const sizes = plan.parentSizes.slice();
+      const pairSizes = spec.before
+        ? [plan.insertedSize, plan.anchorSize]
+        : [plan.anchorSize, plan.insertedSize];
+      sizes.splice(oldIndex, 1, ...pairSizes);
+      oldParent.setChildren(children, sizes);
       return true;
     }
 
@@ -1816,18 +1836,17 @@ export default class LayoutStore {
     this.nodeRegistry.set(split.id, split);
     if (oldParent) {
       oldParent.replaceChild(oldIndex, split);
-    } else if (this._root === anchor.group) {
+    } else {
       this._root = split;
       split.attachTo(undefined);
-    } else {
-      this.nodeRegistry.delete(split.id);
-      split.dispose();
-      return false;
     }
-    split.setChildren(
-      spec.before ? [inserted, anchor.group] : [anchor.group, inserted],
-      spec.before ? [ratio, inverse] : [inverse, ratio],
-    );
+    const pairRatios = spec.before
+      ? [plan.insertedRatio, plan.anchorRatio]
+      : [plan.anchorRatio, plan.insertedRatio];
+    split.setChildren(pairChildren, pairRatios);
+    if (oldParent) {
+      oldParent.setSizes(plan.parentSizes);
+    }
     return true;
   }
 
@@ -2100,20 +2119,16 @@ export default class LayoutStore {
       placement.share && placement.share > 0
         ? placement.share
         : 1 / (container.children.length + 1);
-    const sizes = container.sizes.slice();
     const donorPanelId = placement.donorPanelId;
     const donorIndex = donorPanelId
       ? container.children.findIndex((child) => this._containsPanel(child, donorPanelId))
       : -1;
-    if (donorIndex >= 0 && sizes[donorIndex] > share) {
-      sizes[donorIndex] -= share;
-    } else {
-      // No recorded donor left: take a proportional bite from every sibling.
-      for (let i = 0; i < sizes.length; i++) {
-        sizes[i] *= 1 - share;
-      }
-    }
-    sizes.splice(index, 0, share);
+    const sizes = insertPaneSizes(
+      container.sizes.slice(),
+      index,
+      share,
+      donorIndex >= 0 ? donorIndex : undefined,
+    );
     const children = container.children.slice();
     const leaf = this._createLeaf(panelId);
     children.splice(index, 0, leaf);

@@ -109,6 +109,258 @@ export function normalizePaneGrow(collapsed: boolean[], sizes: number[]): number
   return sizes.map((size, index) => (collapsed[index] ? 0 : total > 0 ? size / total : 0));
 }
 
+/** Minimum that can actually be honored by a split with `count` panes. */
+function feasibleMinRatio(count: number, minRatio: number): number {
+  if (count <= 0) {
+    return 0;
+  }
+  const safeMin = Number.isFinite(minRatio) && minRatio > 0 ? minRatio : 0;
+  return Math.min(safeMin, 1 / count);
+}
+
+/**
+ * Distributes `total` among panes in proportion to `weights`, raising panes
+ * that would fall below `minRatio` and letting the remaining panes absorb the
+ * difference.
+ */
+function allocateGroupSizes(total: number, weights: readonly number[], minRatio: number): number[] {
+  const count = weights.length;
+  if (count === 0) {
+    return [];
+  }
+  const result = new Array<number>(count).fill(0);
+  if (!Number.isFinite(total) || total <= 0) {
+    return result;
+  }
+  const weightSum = weights.reduce((sum, weight) => sum + weight, 0);
+  if (total < count * minRatio - 1e-12) {
+    const divisor = weightSum > 0 ? weightSum : count;
+    return weights.map((weight) => (total * (weightSum > 0 ? weight : 1)) / divisor);
+  }
+  const pending = new Set<number>(weights.map((_, index) => index));
+  let remainingTotal = total;
+  while (pending.size > 0) {
+    let pendingWeight = 0;
+    for (const index of pending) {
+      pendingWeight += weights[index];
+    }
+    const useEqual = pendingWeight <= 0;
+    const divisor = useEqual ? pending.size : pendingWeight;
+    const below: number[] = [];
+    for (const index of pending) {
+      const weight = useEqual ? 1 : weights[index];
+      if ((remainingTotal * weight) / divisor < minRatio - 1e-12) {
+        below.push(index);
+      }
+    }
+    if (below.length > 0) {
+      for (const index of below) {
+        result[index] = minRatio;
+        remainingTotal -= minRatio;
+        pending.delete(index);
+      }
+      continue;
+    }
+    for (const index of pending) {
+      const weight = useEqual ? 1 : weights[index];
+      result[index] = (remainingTotal * weight) / divisor;
+    }
+    pending.clear();
+  }
+  return result;
+}
+
+/**
+ * Resizes a split at the handle between `splitIndex` and `splitIndex + 1`.
+ *
+ * The handle takes space from the group of panes on the side it moves toward:
+ * that group's total shrinks by the drag delta and is reallocated
+ * proportionally from its drag-start sizes, with every pane clamped to
+ * `MIN_SPLIT_RATIO`. On the opposite side only the pane adjacent to the handle
+ * receives the freed space; its siblings keep their anchored sizes. Pointer
+ * drags pass the sizes captured at drag start so dragging back restores the
+ * original proportions exactly.
+ */
+export function resizeSplitSizes(
+  sizes: readonly number[],
+  splitIndex: number,
+  deltaRatio: number,
+  minRatio: number = MIN_SPLIT_RATIO,
+): number[] {
+  const count = sizes.length;
+  if (count < 2 || splitIndex < 0 || splitIndex >= count - 1) {
+    return sizes.slice();
+  }
+  const base = normalizeSizes([...sizes]);
+  const delta = Number.isFinite(deltaRatio) ? deltaRatio : 0;
+  if (delta === 0) {
+    return base;
+  }
+  const min = feasibleMinRatio(count, minRatio);
+  const leftCount = splitIndex + 1;
+  const rightCount = count - leftCount;
+  if (delta > 0) {
+    const rightBase = base.slice(leftCount);
+    const rightTotal = rightBase.reduce((sum, size) => sum + size, 0);
+    const targetRight = Math.max(min * rightCount, rightTotal - delta);
+    const right = allocateGroupSizes(targetRight, rightBase, min);
+    const left = base.slice(0, leftCount);
+    left[splitIndex] += rightTotal - targetRight;
+    return [...left, ...right];
+  }
+  const leftBase = base.slice(0, leftCount);
+  const leftTotal = leftBase.reduce((sum, size) => sum + size, 0);
+  const targetLeft = Math.max(min * leftCount, leftTotal + delta);
+  const left = allocateGroupSizes(targetLeft, leftBase, min);
+  const right = base.slice(leftCount);
+  right[0] += leftTotal - targetLeft;
+  return [...left, ...right];
+}
+
+/** Allocation details for inserting one pane next to another split pane. */
+export interface PaneInsertionPlan {
+  /** Parent sizes with the anchor slot resized to hold both panes. */
+  parentSizes: number[];
+  /** Inserted pane share inside the pair split (0..1). */
+  insertedRatio: number;
+  /** Anchor pane share inside the pair split (0..1). */
+  anchorRatio: number;
+  /** Inserted pane size as a share of the parent split. */
+  insertedSize: number;
+  /** Anchor pane size as a share of the parent split. */
+  anchorSize: number;
+  /** Combined size reserved for both panes in the parent split. */
+  pairSize: number;
+}
+
+/**
+ * Plans splitting `anchorIndex`'s slot in two around a new pane.
+ *
+ * A slot large enough to honor the requested share keeps its current total;
+ * the inserted and anchor panes are clamped to `MIN_SPLIT_RATIO` within it.
+ * When the slot is too small, the pair grows to twice the minimum and other
+ * siblings in the split cede the difference proportionally.
+ */
+export function planPaneInsertion(
+  parentSizes: readonly number[],
+  anchorIndex: number,
+  share: number,
+  minRatio: number = MIN_SPLIT_RATIO,
+): PaneInsertionPlan | null {
+  const count = parentSizes.length;
+  if (count === 0 || anchorIndex < 0 || anchorIndex >= count) {
+    return null;
+  }
+  const sizes = normalizeSizes([...parentSizes]);
+  const min = feasibleMinRatio(count + 1, minRatio);
+  const ratio = clamp(Number.isFinite(share) ? share : 0.5, 0, 1);
+  const anchorOldSize = sizes[anchorIndex];
+  const pairMin = 2 * min;
+  let pairSize = anchorOldSize;
+  let insertedSize: number;
+  let anchorSize: number;
+
+  if (pairSize >= pairMin - 1e-12) {
+    insertedSize = clamp(pairSize * ratio, min, pairSize - min);
+    anchorSize = pairSize - insertedSize;
+  } else {
+    pairSize = pairMin;
+    insertedSize = min;
+    anchorSize = min;
+  }
+
+  const extraNeeded = Math.max(0, pairSize - anchorOldSize);
+  const otherIndices = sizes.map((_, index) => index).filter((index) => index !== anchorIndex);
+  const nextParentSizes = sizes.slice();
+  let actualExtra = 0;
+  if (extraNeeded > 0 && otherIndices.length > 0) {
+    const otherWeights = otherIndices.map((index) => sizes[index]);
+    const otherTotal = otherWeights.reduce((sum, size) => sum + size, 0);
+    const capacity = otherIndices.reduce((sum, index) => sum + Math.max(0, sizes[index] - min), 0);
+    actualExtra = Math.min(extraNeeded, capacity);
+    const allocated = allocateGroupSizes(otherTotal - actualExtra, otherWeights, min);
+    otherIndices.forEach((index, position) => {
+      nextParentSizes[index] = allocated[position];
+    });
+  }
+
+  const effectivePairSize = anchorOldSize + actualExtra;
+  if (Math.abs(effectivePairSize - pairSize) > 1e-12) {
+    pairSize = effectivePairSize;
+    if (pairSize >= pairMin - 1e-12) {
+      insertedSize = clamp(pairSize * ratio, min, pairSize - min);
+      anchorSize = pairSize - insertedSize;
+    } else if (pairSize > 0) {
+      insertedSize = pairSize * ratio;
+      anchorSize = pairSize - insertedSize;
+    } else {
+      insertedSize = 0;
+      anchorSize = 0;
+    }
+  }
+  nextParentSizes[anchorIndex] = pairSize;
+
+  return {
+    parentSizes: nextParentSizes,
+    insertedRatio: pairSize > 0 ? insertedSize / pairSize : 0.5,
+    anchorRatio: pairSize > 0 ? anchorSize / pairSize : 0.5,
+    insertedSize,
+    anchorSize,
+    pairSize,
+  };
+}
+
+/**
+ * Inserts a pane into an existing split at `insertIndex` with an absolute
+ * `share`. The donor cedes as much as it can without dropping below
+ * `MIN_SPLIT_RATIO`; any remainder comes proportionally from the other
+ * siblings. The inserted pane never shrinks below the minimum.
+ */
+export function insertPaneSizes(
+  sizes: readonly number[],
+  insertIndex: number,
+  share: number,
+  donorIndex?: number,
+  minRatio: number = MIN_SPLIT_RATIO,
+): number[] {
+  const count = sizes.length;
+  const at = Math.max(0, Math.min(Math.round(insertIndex), count));
+  const base = normalizeSizes([...sizes]);
+  const min = feasibleMinRatio(count + 1, minRatio);
+  const maxInserted = Math.max(min, 1 - count * min);
+  const desired = Number.isFinite(share) && share > 0 ? share : 1 / (count + 1);
+  const plannedInserted = Math.min(Math.max(desired, min), maxInserted);
+  const remaining = base.slice();
+
+  let ceded = 0;
+  let need = plannedInserted;
+  const validDonor = donorIndex !== undefined && donorIndex >= 0 && donorIndex < count;
+  if (validDonor) {
+    const available = Math.max(0, remaining[donorIndex] - min);
+    const take = Math.min(need, available);
+    remaining[donorIndex] -= take;
+    need -= take;
+    ceded += take;
+  }
+
+  if (need > 1e-12) {
+    const reduceIndices = remaining
+      .map((_, index) => index)
+      .filter((index) => !validDonor || index !== donorIndex);
+    const weights = reduceIndices.map((index) => remaining[index]);
+    const groupTotal = weights.reduce((sum, size) => sum + size, 0);
+    const allocated = allocateGroupSizes(Math.max(0, groupTotal - need), weights, min);
+    reduceIndices.forEach((index, position) => {
+      remaining[index] = allocated[position];
+    });
+    ceded += groupTotal - allocated.reduce((sum, size) => sum + size, 0);
+  }
+
+  const insertedSize = ceded;
+  remaining.splice(at, 0, insertedSize);
+  return remaining;
+}
+
 export const DEFAULT_FLOAT_SIZE = { width: 360, height: 480 };
 
 /** Smallest usable float; work areas smaller than this win and shrink the float. */
