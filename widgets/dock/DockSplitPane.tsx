@@ -1,4 +1,4 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import { DockResizeHandle } from './DockResizeHandle';
 import type { DockAxis, DockNode } from './types';
 
@@ -79,6 +79,10 @@ export const DockSplitPane = React.memo(
       onResizePaneEnd(index);
     }, [index, onResizePaneEnd]);
 
+    // Keep the child element stable across grow-factor updates so resizing a
+    // split does not recreate the pane's subtree element on every frame.
+    const paneContent = useMemo(() => renderNode(node), [node, renderNode]);
+
     if (hidden) {
       return null;
     }
@@ -86,7 +90,7 @@ export const DockSplitPane = React.memo(
     return (
       <>
         <div className={paneClassName} style={style}>
-          {renderNode(node)}
+          {paneContent}
         </div>
         {!isLast ? (
           <DockResizeHandle

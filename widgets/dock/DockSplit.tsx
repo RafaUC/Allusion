@@ -1,22 +1,24 @@
 import React, { useCallback, useRef } from 'react';
-import { useDockRenderContext } from './DockRoot';
+import { useDockChromeContext, useDockRenderContext } from './DockRoot';
 import { DockHeaderActions } from './DockHeaderActions';
 import { DockSplitPane } from './DockSplitPane';
 import { useObservedSync } from './hooks/useObservedSync';
 import type { DockAxis, DockNode } from './types';
 import { cx } from 'widgets/utility';
-import { MIN_SPLIT_RATIO, normalizePaneGrow, normalizeSizes } from './geometry';
+import { normalizePaneGrow, normalizeSizes, resizeSplitSizes } from './geometry';
 
 // Split collapse overlays that share a leaf's corner stack leftwards in header
 // slots so their controls stay beside the leaf's actions. The overlay offset
 // itself lives in `dock.scss`, computed from the shared header metrics and the
 // published slot count, so TypeScript and Sass cannot drift.
 
-/** One rendered pane of a split, with its collapsed flag already resolved. */
+/** One rendered pane of a split, with its resolved layout flags. */
 export interface DockSplitPaneView {
   /** Pane node; passed back to `renderNode`. */
   node: DockNode;
   collapsed: boolean;
+  /** Hidden panes take no layout space and render nothing. */
+  hidden: boolean;
 }
 
 interface DockSplitProps {
@@ -35,7 +37,8 @@ interface DockSplitProps {
  * Renders a split node and translates resize-handle deltas into normalized sizes.
  */
 export const DockSplit = React.memo(({ id, axis, sizes, panes, renderNode }: DockSplitProps) => {
-  const { controller, collapseHandles, splitSlotByNode, splitSlotsByLeaf } = useDockRenderContext();
+  const { controller } = useDockRenderContext();
+  const { collapseHandles, splitSlotByNode, splitSlotsByLeaf } = useDockChromeContext();
   const containerRef = useRef<HTMLDivElement>(null);
   const rectSizeRef = useRef(0);
   // Pointer drags report a cumulative delta from drag start. We capture the
@@ -69,12 +72,12 @@ export const DockSplit = React.memo(({ id, axis, sizes, panes, renderNode }: Doc
   // hidden sibling's space is fully reclaimed by the others instead of leaving
   // a gap.
   const paneGrow = normalizePaneGrow(
-    panes.map((pane) => pane.collapsed || !!pane.node.hidden),
+    panes.map((pane) => pane.collapsed || pane.hidden),
     normalizedSizes,
   );
   let lastVisibleIndex = -1;
   panes.forEach((pane, index) => {
-    if (!pane.node.hidden) {
+    if (!pane.hidden) {
       lastVisibleIndex = index;
     }
   });
@@ -107,18 +110,7 @@ export const DockSplit = React.memo(({ id, axis, sizes, panes, renderNode }: Doc
       const isPointerDrag = dragIndexRef.current === index && dragBaseSizes !== null;
       const baseSizes = isPointerDrag ? dragBaseSizes : sizesRef.current;
       const deltaRatio = deltaPx / currentRectSize;
-      const nextSizes = baseSizes.slice();
-      const minRatio = MIN_SPLIT_RATIO;
-      const totalPair = nextSizes[index] + nextSizes[index + 1];
-      if (totalPair <= 0) {
-        return;
-      }
-      const clampedLeft = Math.min(
-        totalPair - minRatio,
-        Math.max(minRatio, nextSizes[index] + deltaRatio),
-      );
-      nextSizes[index] = clampedLeft;
-      nextSizes[index + 1] = totalPair - clampedLeft;
+      const nextSizes = resizeSplitSizes(baseSizes, index, deltaRatio);
       controller.resizeSplit(id, nextSizes);
     },
     [controller, id],
@@ -152,8 +144,8 @@ export const DockSplit = React.memo(({ id, axis, sizes, panes, renderNode }: Doc
         // the rail width rule in dock.scss).
         const headerSplitSlots =
           pane.node.kind === 'tab-group' ? splitSlotsByLeaf.get(`group:${pane.node.id}`) ?? 0 : 0;
-        const hidden = !!pane.node.hidden;
-        const hasNextVisiblePane = index < panes.length - 1 && !panes[index + 1].node.hidden;
+        const hidden = pane.hidden;
+        const hasNextVisiblePane = index < panes.length - 1 && !panes[index + 1].hidden;
         return (
           <DockSplitPane
             key={key}

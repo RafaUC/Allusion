@@ -113,6 +113,22 @@ interface DockRootContextValue {
   controller: DockController;
   capabilities: DockPanelCapabilities;
   renderPanel: (props: DockPanelRenderProps) => React.ReactNode;
+  registerCandidate: (key: string, candidate: AnchorCandidate | null) => void;
+  startPanelDrag: (panelId: string, event: React.PointerEvent<HTMLElement>) => void;
+  startGroupDrag: (
+    groupId: string,
+    panelIds: string[],
+    activePanelId: string,
+    event: React.PointerEvent<HTMLElement>,
+  ) => void;
+}
+
+/**
+ * Derived layout chrome consumed only by components that render collapse
+ * controls or header slot reservations. Kept separate from the stable render
+ * context so tree edits do not re-render leaves that never read these maps.
+ */
+interface DockChromeContextValue {
   /** Collapse handles keyed by node (`split:<id>`/`group:<id>`). */
   collapseHandles: Map<string, DockCollapseHandle>;
   /**
@@ -123,14 +139,6 @@ interface DockRootContextValue {
   splitSlotsByLeaf: Map<string, number>;
   /** Header slot of each split's collapse control (0 = rightmost). */
   splitSlotByNode: Map<string, DockSplitSlot>;
-  registerCandidate: (key: string, candidate: AnchorCandidate | null) => void;
-  startPanelDrag: (panelId: string, event: React.PointerEvent<HTMLElement>) => void;
-  startGroupDrag: (
-    groupId: string,
-    panelIds: string[],
-    activePanelId: string,
-    event: React.PointerEvent<HTMLElement>,
-  ) => void;
 }
 
 /**
@@ -159,6 +167,7 @@ interface DockDragGestureState extends PointerGestureState {
 }
 
 const DockRootContext = createContext<DockRootContextValue | null>(null);
+const DockChromeContext = createContext<DockChromeContextValue | null>(null);
 const DockDragContext = createContext<DockDragContextValue>({
   activeDragPanelId: null,
   hoveredAnchor: null,
@@ -175,6 +184,15 @@ export function useDockRenderContext(): DockRootContextValue {
   const context = useContext(DockRootContext);
   if (!context) {
     throw new Error('useDockRenderContext must be used within DockRoot');
+  }
+  return context;
+}
+
+/** Accessor for derived collapse handles and header slots. */
+export function useDockChromeContext(): DockChromeContextValue {
+  const context = useContext(DockChromeContext);
+  if (!context) {
+    throw new Error('useDockChromeContext must be used within DockRoot');
   }
   return context;
 }
@@ -579,24 +597,20 @@ export const DockRoot = (props: DockRootProps) => {
       controller,
       capabilities,
       renderPanel,
-      collapseHandles,
-      splitSlotsByLeaf,
-      splitSlotByNode,
       registerCandidate,
       startPanelDrag,
       startGroupDrag,
     }),
-    [
-      controller,
-      capabilities,
-      renderPanel,
+    [controller, capabilities, renderPanel, registerCandidate, startPanelDrag, startGroupDrag],
+  );
+
+  const chromeContextValue = useMemo<DockChromeContextValue>(
+    () => ({
       collapseHandles,
       splitSlotsByLeaf,
       splitSlotByNode,
-      registerCandidate,
-      startPanelDrag,
-      startGroupDrag,
-    ],
+    }),
+    [collapseHandles, splitSlotsByLeaf, splitSlotByNode],
   );
 
   const activeDragPanelId = activeDragSession?.panelId ?? null;
@@ -605,16 +619,12 @@ export const DockRoot = (props: DockRootProps) => {
     [activeDragPanelId, hoveredAnchor],
   );
 
-  // Memoized so a pointer move (drag position state) does not rebuild the tree
-  // element and re-render every node. Reactivity still flows through the
-  // consumer's observers, which read the nodes they render; `renderNode` must be
-  // referentially stable (see `DockRootProps.renderNode`). Collapse/hidden
-  // metadata changes rebuild the element so panes can drop hidden subtrees.
-  const tree = useMemo(
-    () => renderNode(root),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [renderNode, root, collapseHandles, splitSlotsByLeaf, splitSlotByNode],
-  );
+  // Memoized so a pointer move (drag position state) or a chrome metadata
+  // update does not rebuild the tree element and re-render every node.
+  // Reactivity still flows through the consumer's observers and the contexts
+  // below; `renderNode` must be referentially stable (see
+  // `DockRootProps.renderNode`).
+  const tree = useMemo(() => renderNode(root), [renderNode, root]);
 
   const rootClassName = cx('dock-root', className);
   const dragLabel = activeDragSession
@@ -625,12 +635,14 @@ export const DockRoot = (props: DockRootProps) => {
 
   return (
     <DockRootContext.Provider value={rootContextValue}>
-      <DockDragContext.Provider value={dragContextValue}>
-        <div ref={rootRef} className={rootClassName} data-dock-root>
-          {tree}
-          <DockDragLayer anchor={hoveredAnchor} dragPos={dragPosition} label={dragLabel} />
-        </div>
-      </DockDragContext.Provider>
+      <DockChromeContext.Provider value={chromeContextValue}>
+        <DockDragContext.Provider value={dragContextValue}>
+          <div ref={rootRef} className={rootClassName} data-dock-root>
+            {tree}
+            <DockDragLayer anchor={hoveredAnchor} dragPos={dragPosition} label={dragLabel} />
+          </div>
+        </DockDragContext.Provider>
+      </DockChromeContext.Provider>
     </DockRootContext.Provider>
   );
 };
