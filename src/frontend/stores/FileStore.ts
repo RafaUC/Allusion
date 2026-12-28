@@ -19,6 +19,7 @@ import { AppToaster, IToastProps } from '../components/Toaster';
 import { ClientFile, mergeMovedFile } from '../entities/File';
 import { ClientLocation } from '../entities/Location';
 import {
+  ClientExtraPropertySearchCriteria,
   ClientFileSearchCriteria,
   ClientStringSearchCriteria,
   ClientTagSearchCriteria,
@@ -845,6 +846,23 @@ class FileStore {
     this.setOrderBy('extraProperties');
     this.setOrderByExtraProperty(extraProperty.id);
     this.refetch();
+  }
+
+  @action.bound async viewExtraPropertyInGallery(
+    extraProperty: ClientExtraProperty,
+  ): Promise<void> {
+    const membership = new ClientExtraPropertySearchCriteria(
+      undefined,
+      'extraProperties',
+      [extraProperty.id, 0],
+      'existsInFile',
+    );
+
+    this.rootStore.uiStore.replaceSearchCriteriaWithoutRefetch(membership);
+    this.setOrderBy('extraProperties');
+    this.setOrderByExtraProperty(extraProperty.id);
+    this.setOrderDirection(OrderDirection.Asc);
+    await this.fetchFilesByQuery();
   }
 
   @computed get activeAverageFetchTimeKey(): string {

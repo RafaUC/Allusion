@@ -10,7 +10,11 @@ import { generateId, ID } from '../../api/id';
 import { SearchCriteria } from '../../api/search-criteria';
 import { RendererMessenger } from '../../ipc/renderer';
 import { ClientFile } from '../entities/File';
-import { ClientFileSearchCriteria, ClientTagSearchCriteria } from '../entities/SearchCriteria';
+import {
+  ClientExtraPropertySearchCriteria,
+  ClientFileSearchCriteria,
+  ClientTagSearchCriteria,
+} from '../entities/SearchCriteria';
 import { ClientTag } from '../entities/Tag';
 import { ClientLocation, ClientSubLocation } from '../entities/Location';
 import { ClientExtraProperty } from '../entities/ExtraProperty';
@@ -1571,6 +1575,24 @@ class UiStore {
     } else {
       this.viewAllContent();
     }
+  }
+
+  @action.bound replaceSearchWithExtraPropertyPresence(extraProperty: ClientExtraProperty): void {
+    this.replaceSearchCriteriaWithoutRefetch(
+      new ClientExtraPropertySearchCriteria(
+        undefined,
+        'extraProperties',
+        [extraProperty.id, 0],
+        'existsInFile',
+      ),
+    );
+  }
+
+  @action.bound replaceSearchCriteriaWithoutRefetch(
+    query: Exclude<ClientFileSearchCriteria, 'key'>,
+  ): void {
+    this.searchRootGroup.dispose();
+    this.searchRootGroup.children.replace([query]);
   }
 
   @action.bound replaceSearchCriteria(query: Exclude<ClientFileSearchCriteria, 'key'>): void {
