@@ -27,7 +27,15 @@ export type ExtraPropertyDTO = {
   type: ExtraPropertyType;
   name: string;
   dateAdded: Date;
+  isGroup?: boolean;
 };
+
+export function normalizeExtraPropertyDTO(extraProperty: ExtraPropertyDTO): ExtraPropertyDTO {
+  return {
+    ...extraProperty,
+    isGroup: extraProperty.type === ExtraPropertyType.number && extraProperty.isGroup === true,
+  };
+}
 
 export function detectExtraPropertyType(value: any): ExtraPropertyType | undefined {
   switch (typeof value) {

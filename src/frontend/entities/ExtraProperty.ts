@@ -13,6 +13,7 @@ export class ClientExtraProperty {
 
   readonly id: ID;
   @observable name: string = '';
+  @observable isGroup: boolean = false;
   readonly type: ExtraPropertyType;
   readonly dateAdded: Date;
 
@@ -22,12 +23,14 @@ export class ClientExtraProperty {
     type: ExtraPropertyType,
     name: string,
     dateAdded: Date,
+    isGroup = false,
   ) {
     this.store = store;
     this.id = id;
     this.type = type;
     this.name = name;
     this.dateAdded = dateAdded;
+    this.isGroup = type === ExtraPropertyType.number && isGroup;
 
     makeObservable(this);
     // observe all changes to observable fields
@@ -46,12 +49,21 @@ export class ClientExtraProperty {
     this.name = name;
   }
 
+  @action.bound setIsGroup(isGroup: boolean): void {
+    if (this.type !== ExtraPropertyType.number) {
+      this.isGroup = false;
+      return;
+    }
+    this.isGroup = isGroup;
+  }
+
   /**
    * Updates serializable fields from a database DTO without changing identity.
    * Used when the store applies an externally changed extra property snapshot.
    */
   @action.bound applyDTO(extraProperty: ExtraPropertyDTO): void {
     this.name = extraProperty.name;
+    this.isGroup = this.type === ExtraPropertyType.number && extraProperty.isGroup === true;
   }
 
   async delete(): Promise<void> {
@@ -64,6 +76,7 @@ export class ClientExtraProperty {
       type: this.type,
       name: this.name,
       dateAdded: this.dateAdded,
+      isGroup: this.isGroup,
     };
   }
 

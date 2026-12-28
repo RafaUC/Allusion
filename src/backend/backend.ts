@@ -62,6 +62,7 @@ import {
   ExtraPropertyDTO,
   ExtraPropertyType,
   GroupFileRankUpdate,
+  normalizeExtraPropertyDTO,
 } from 'src/api/extraProperty';
 import { FileDTO, FileStats } from 'src/api/file';
 import { FileSearchDTO, SearchGroupDTO } from 'src/api/file-search';
@@ -941,12 +942,14 @@ export default class Backend implements DataStorage {
     const eProperties = (
       await this.#db.selectFrom('extraProperties').selectAll().orderBy('name').execute()
     ).map(
-      (dbEp): ExtraPropertyDTO => ({
-        id: dbEp.id,
-        type: dbEp.type,
-        name: dbEp.name,
-        dateAdded: deserializeDate(dbEp.dateAdded),
-      }),
+      (dbEp): ExtraPropertyDTO =>
+        normalizeExtraPropertyDTO({
+          id: dbEp.id,
+          type: dbEp.type,
+          name: dbEp.name,
+          dateAdded: deserializeDate(dbEp.dateAdded),
+          isGroup: deserializeBoolean(dbEp.isGroup),
+        }),
     );
     return eProperties;
   }
@@ -1329,11 +1332,16 @@ export default class Backend implements DataStorage {
     ) {
       return;
     }
-    const extraProperties: Insertable<DbExtraProperties>[] = [extraProperty].map((ep) => ({
+    const normalized = normalizeExtraPropertyDTO(extraProperty);
+    if (normalized.isGroup === true && normalized.type !== ExtraPropertyType.number) {
+      throw new Error('Only numeric Extra Properties can be groups');
+    }
+    const extraProperties: Insertable<DbExtraProperties>[] = [normalized].map((ep) => ({
       id: ep.id,
       type: ep.type,
       name: ep.name,
       dateAdded: serializeDate(ep.dateAdded),
+      isGroup: serializeBoolean(ep.isGroup === true),
     }));
     await this.#db.transaction().execute(async (trx) => {
       await upsertTable(this.MAX_VARS, trx, 'extraProperties', extraProperties, ['id'], ['dateAdded']); // eslint-disable-line prettier/prettier

@@ -84,7 +84,14 @@ class ExtraPropertyStore {
     try {
       const fetchedExtraProperties = await this.backend.fetchExtraProperties();
       for (const sp of fetchedExtraProperties) {
-        const extraProperty = new ClientExtraProperty(this, sp.id, sp.type, sp.name, sp.dateAdded);
+        const extraProperty = new ClientExtraProperty(
+          this,
+          sp.id,
+          sp.type,
+          sp.name,
+          sp.dateAdded,
+          sp.isGroup,
+        );
         this.extraPropertiesMap.set(extraProperty.id, extraProperty);
       }
       this.isInitialized = true;
@@ -135,7 +142,7 @@ class ExtraPropertyStore {
     type: ExtraPropertyType,
   ): Promise<ClientExtraProperty> {
     const id = generateId();
-    const extraProperty = new ClientExtraProperty(this, id, type, propertyName, new Date());
+    const extraProperty = new ClientExtraProperty(this, id, type, propertyName, new Date(), false);
     this.extraPropertiesMap.set(extraProperty.id, extraProperty);
     await this.backend.createExtraProperty(extraProperty.serialize());
     return extraProperty;
@@ -168,6 +175,7 @@ class ExtraPropertyStore {
             dto.type,
             dto.name,
             dto.dateAdded,
+            dto.isGroup,
           );
           this.extraPropertiesMap.set(extraProperty.id, extraProperty);
         } else {
