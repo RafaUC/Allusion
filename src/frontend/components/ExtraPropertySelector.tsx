@@ -23,13 +23,28 @@ interface IExtraPropertySelectorProps {
   onSelect: (item: ClientExtraProperty) => void;
   onChange?: () => void;
   disabled?: boolean;
+  groupOnly?: boolean;
   onContextMenu?: (e: React.MouseEvent<HTMLElement>, extraProperty: ClientExtraProperty) => void;
+}
+
+export function filterExtraPropertiesForSelector(
+  extraProperties: readonly ClientExtraProperty[],
+  inputText: string,
+  groupOnly: boolean,
+): readonly ClientExtraProperty[] {
+  const textLower = inputText.toLowerCase();
+  return extraProperties.filter((extraProperty) => {
+    if (groupOnly && !extraProperty.isGroup) {
+      return false;
+    }
+    return inputText.length === 0 || extraProperty.name.toLowerCase().includes(textLower);
+  });
 }
 
 export const ExtraPropertySelector = (props: IExtraPropertySelectorProps) => {
   const gridId = useId();
   const tagSelectorID = useId();
-  const { counter, onSelect, onContextMenu, onChange } = props;
+  const { counter, onSelect, onContextMenu, onChange, groupOnly = false } = props;
   const [inputText, setInputText] = useState('');
 
   const inputRef = useRef<HTMLInputElement>(null);
@@ -136,6 +151,7 @@ export const ExtraPropertySelector = (props: IExtraPropertySelectorProps) => {
         resetTextBox={resetTextBox}
         onSelect={onSelect}
         onContextMenu={onContextMenu}
+        groupOnly={groupOnly}
       />
     </div>
   );
@@ -147,29 +163,35 @@ interface ExtraPropertyListProps {
   inputText: string;
   resetTextBox: () => void;
   onSelect: (extraProperty: ClientExtraProperty) => void;
+  groupOnly?: boolean;
   onContextMenu?: (e: React.MouseEvent<HTMLElement>, ExtraProperty: ClientExtraProperty) => void;
 }
 
 const ExtraPropertyList = observer(
   React.forwardRef(function MatchingTagsList(
-    { id, counter, inputText, resetTextBox, onSelect, onContextMenu }: ExtraPropertyListProps,
+    {
+      id,
+      counter,
+      inputText,
+      resetTextBox,
+      onSelect,
+      onContextMenu,
+      groupOnly = false,
+    }: ExtraPropertyListProps,
     ref: ForwardedRef<HTMLDivElement>,
   ) {
     const { extraPropertyStore } = useStore();
 
     const matches = useMemo(
       () =>
-        computed(() => {
-          if (inputText.length === 0) {
-            return extraPropertyStore.extraPropertiesList;
-          } else {
-            const textLower = inputText.toLowerCase();
-            return extraPropertyStore.extraPropertiesList.filter((t) =>
-              t.name.toLowerCase().includes(textLower),
-            );
-          }
-        }),
-      [inputText, extraPropertyStore],
+        computed(() =>
+          filterExtraPropertiesForSelector(
+            extraPropertyStore.extraPropertiesList,
+            inputText,
+            groupOnly,
+          ),
+        ),
+      [inputText, extraPropertyStore, groupOnly],
     ).get();
 
     return (
@@ -192,11 +214,20 @@ const ExtraPropertyList = observer(
             />
           );
         })}
-        <CreateOptions
-          inputText={inputText}
-          hasMatches={matches.length > 0}
-          resetTextBox={resetTextBox}
-        />
+        {groupOnly ? (
+          <CreateGroupOption
+            inputText={inputText}
+            hasMatches={matches.length > 0}
+            resetTextBox={resetTextBox}
+            onSelect={onSelect}
+          />
+        ) : (
+          <CreateOptions
+            inputText={inputText}
+            hasMatches={matches.length > 0}
+            resetTextBox={resetTextBox}
+          />
+        )}
       </Grid>
     );
   }),
@@ -250,6 +281,54 @@ export const ExtraPropertyOption = observer(
     );
   },
 );
+
+interface CreateGroupOptionProps {
+  inputText: string;
+  hasMatches: boolean;
+  resetTextBox: () => void;
+  onSelect: (extraProperty: ClientExtraProperty) => void;
+}
+
+const CreateGroupOption = ({
+  inputText,
+  hasMatches,
+  resetTextBox,
+  onSelect,
+}: CreateGroupOptionProps) => {
+  const { extraPropertyStore } = useStore();
+
+  const createGroup = useCallback(async () => {
+    if (inputText.length === 0 || extraPropertyStore.exists(inputText)) {
+      return;
+    }
+    const newGroup = await extraPropertyStore.createExtraProperty(
+      inputText,
+      ExtraPropertyType.number,
+      true,
+    );
+    onSelect(newGroup);
+    resetTextBox();
+  }, [extraPropertyStore, inputText, onSelect, resetTextBox]);
+
+  if (inputText.length === 0 || extraPropertyStore.exists(inputText)) {
+    return null;
+  }
+
+  return (
+    <>
+      {hasMatches && <RowSeparator />}
+      <Row
+        id="extra-property-create-group-option"
+        selected={false}
+        value={`Create Group "${inputText}"`}
+        onClick={createGroup}
+        icon={IconSet.PLUS}
+      >
+        <GridCell className="tag-option-hint" __html="numeric group" />
+      </Row>
+    </>
+  );
+};
 
 interface CreateOptionProps {
   inputText: string;

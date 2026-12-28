@@ -1,0 +1,71 @@
+import { ExtraPropertyType } from '../src/api/extraProperty';
+import { filterExtraPropertiesForSelector } from '../src/frontend/components/ExtraPropertySelector';
+import { ClientExtraProperty } from '../src/frontend/entities/ExtraProperty';
+import { createGroupPresenceCriterion } from '../src/frontend/containers/AdvancedSearch/data';
+
+function createExtraProperty(id: string, name: string, type: ExtraPropertyType, isGroup: boolean) {
+  return new ClientExtraProperty(
+    {
+      save: jest.fn(),
+      deleteExtraProperty: jest.fn(),
+    } as any,
+    id,
+    type,
+    name,
+    new Date(1),
+    isGroup,
+  );
+}
+
+describe('Extra Property group search criteria', () => {
+  it('should create an exists-in-file criterion with a numeric rank placeholder', () => {
+    const criterion = createGroupPresenceCriterion(undefined, 'group-1');
+
+    expect(criterion.key).toBe('extraProperties');
+    expect(criterion.value).toEqual(['group-1', 0]);
+    expect(criterion.operator).toBe('existsInFile');
+  });
+
+  it('should filter group-only selectors and preserve ordinary selector behavior', () => {
+    const numericGroup = createExtraProperty(
+      'group-1',
+      'Comic references',
+      ExtraPropertyType.number,
+      true,
+    );
+    const numericProperty = createExtraProperty(
+      'number-1',
+      'Page count',
+      ExtraPropertyType.number,
+      false,
+    );
+    const textProperty = createExtraProperty('text-1', 'Caption', ExtraPropertyType.text, false);
+
+    expect(
+      filterExtraPropertiesForSelector([numericGroup, numericProperty, textProperty], '', true),
+    ).toEqual([numericGroup]);
+    expect(
+      filterExtraPropertiesForSelector([numericGroup, numericProperty, textProperty], '', false),
+    ).toEqual([numericGroup, numericProperty, textProperty]);
+  });
+
+  it('should filter groups by name in group-only mode', () => {
+    const matchingGroup = createExtraProperty(
+      'group-1',
+      'Comic references',
+      ExtraPropertyType.number,
+      true,
+    );
+    const otherGroup = createExtraProperty('group-2', 'Moodboard', ExtraPropertyType.number, true);
+
+    expect(filterExtraPropertiesForSelector([matchingGroup, otherGroup], 'comic', true)).toEqual([
+      matchingGroup,
+    ]);
+  });
+
+  it('should keep text properties out of group-only selectors', () => {
+    const textGroupMarker = createExtraProperty('text-1', 'Caption', ExtraPropertyType.text, true);
+
+    expect(filterExtraPropertiesForSelector([textGroupMarker], '', true)).toEqual([]);
+  });
+});

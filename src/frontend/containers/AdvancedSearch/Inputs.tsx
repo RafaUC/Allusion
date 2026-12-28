@@ -201,7 +201,7 @@ export const KeySelector = forwardRef(function KeySelector(
   const handleChange = useCallback(
     (e: React.ChangeEvent<HTMLSelectElement>) => {
       const key = e.target.value as Key;
-      if (key === 'extraProperties') {
+      if (key === 'extraProperties' || key === 'groups') {
         setShowExtraSelector(true);
       } else {
         dispatch((criteria) => {
@@ -222,6 +222,14 @@ export const KeySelector = forwardRef(function KeySelector(
     (eventExtraProperty: ClientExtraProperty) => {
       setShowExtraSelector(false);
       dispatch((criteria) => {
+        if (criteria.key === 'groups') {
+          return {
+            ...criteria,
+            extraProperty: eventExtraProperty.id,
+            value: 0,
+            operator: 'existsInFile',
+          } as Criteria;
+        }
         if (
           criteria.key === 'extraProperties' &&
           'extraProperty' in criteria &&
@@ -277,7 +285,11 @@ export const KeySelector = forwardRef(function KeySelector(
 
       {showExtraSelector && (
         <div ref={floating} data-popover data-open={showExtraSelector} style={style}>
-          <ExtraPropertySelector counter={counter} onSelect={handleExtraPropertySelect} />
+          <ExtraPropertySelector
+            counter={counter}
+            onSelect={handleExtraPropertySelect}
+            groupOnly={keyValue === 'groups'}
+          />
         </div>
       )}
     </div>
@@ -338,6 +350,8 @@ export const ValueInput = ({
     case 'dateModified':
     case 'dateModifiedOS':
       return <DateAddedInput labelledby={labelledby} value={value as Date} dispatch={dispatch} />;
+    case 'groups':
+      return <input disabled className="input criteria-input" type="text" />;
     case 'extraProperties': {
       if (extraProperty !== undefined && operator !== undefined) {
         if (isExtraPropertyOperatorType(operator)) {
@@ -554,6 +568,10 @@ function getOperatorOptions(key: Key, extraPropertyType?: ExtraPropertyType) {
       return StringOperators.map((op) => toOperatorOption(op, StringOperatorLabels));
     case 'tags':
       return TagOperators.map((op) => toOperatorOption(op, TagOperatorLabels));
+    case 'groups':
+      return ExtraPropertyOperators.filter((operator) => operator === 'existsInFile').map((op) =>
+        toOperatorOption(op, ExtraPropertyOperatorLabels),
+      );
     case 'extraProperties': {
       if (extraPropertyType !== undefined) {
         const epOperators = ExtraPropertyOperators.map((op) =>

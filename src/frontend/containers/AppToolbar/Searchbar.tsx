@@ -58,7 +58,13 @@ import { OperatorType } from 'src/api/search-criteria';
 import { usePopover } from 'widgets/popovers/usePopover';
 import { RowProps } from 'widgets/combobox/Grid';
 import ReactDOM from 'react-dom';
-import { BYTES_IN_MB, FileKeyOptions, Key, QuickSearchKeyOptions } from '../AdvancedSearch/data';
+import {
+  BYTES_IN_MB,
+  createGroupPresenceCriterion,
+  FileKeyOptions,
+  Key,
+  QuickSearchKeyOptions,
+} from '../AdvancedSearch/data';
 import { MenuButton, MenuItem } from 'widgets/menus';
 
 const QuickSearchList = observer(() => {
@@ -301,6 +307,19 @@ const QuickSearchList = observer(() => {
           ),
         },
         {
+          key: 'groups',
+          component: (index: number) => (
+            <QuickGroupSearchOption
+              key="search-in-group"
+              id="search-in-group-option"
+              index={index}
+              value="Search for files in a group"
+              query={query}
+              resetTextBox={resetTextBox}
+            />
+          ),
+        },
+        {
           key: 'advanced',
           component: (index: number) => (
             <Row
@@ -357,6 +376,71 @@ type QuickEPOption = RowProps & {
   query: string;
   resetTextBox: () => void;
   index: number;
+};
+
+const QuickGroupSearchOption = (props: QuickEPOption) => {
+  const { id, value, index, style, resetTextBox } = props;
+  const { uiStore } = useStore();
+  const [showGroupSelector, setShowGroupSelector] = useState(false);
+  const {
+    style: popoverStyle,
+    reference,
+    floating,
+    update,
+  } = usePopover('bottom-start', ['right', 'left', 'bottom', 'top'], 'fixed');
+
+  useLayoutEffect(() => {
+    if (showGroupSelector) {
+      update();
+    }
+  }, [showGroupSelector, update]);
+
+  const handleBlur = useRef((e: React.FocusEvent) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+      setShowGroupSelector(false);
+    }
+  }).current;
+
+  const handleGroupSelect = useCallback(
+    (group: ClientExtraProperty) => {
+      resetTextBox();
+      setShowGroupSelector(false);
+      uiStore.addSearchCriteria(createGroupPresenceCriterion(undefined, group.id));
+    },
+    [resetTextBox, uiStore],
+  );
+
+  const portalRoot = document.getElementById(SEARCHBAR_ID);
+
+  return (
+    <>
+      <Row
+        style={style}
+        id={id}
+        index={index}
+        value={value}
+        onClick={() => setShowGroupSelector(true)}
+      />
+      {portalRoot &&
+        ReactDOM.createPortal(
+          <div ref={reference}>
+            {showGroupSelector && (
+              <div
+                ref={floating}
+                tabIndex={-1}
+                onBlur={handleBlur}
+                data-popover
+                data-open={showGroupSelector}
+                style={popoverStyle}
+              >
+                <ExtraPropertySelector onSelect={handleGroupSelect} groupOnly />
+              </div>
+            )}
+          </div>,
+          portalRoot,
+        )}
+    </>
+  );
 };
 
 const QuickExtraPropertySearchOption = (props: QuickEPOption) => {

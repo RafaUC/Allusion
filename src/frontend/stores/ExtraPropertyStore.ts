@@ -140,9 +140,17 @@ class ExtraPropertyStore {
   @action.bound async createExtraProperty(
     propertyName: string,
     type: ExtraPropertyType,
+    isGroup = false,
   ): Promise<ClientExtraProperty> {
     const id = generateId();
-    const extraProperty = new ClientExtraProperty(this, id, type, propertyName, new Date(), false);
+    const extraProperty = new ClientExtraProperty(
+      this,
+      id,
+      type,
+      propertyName,
+      new Date(),
+      type === ExtraPropertyType.number && isGroup,
+    );
     this.extraPropertiesMap.set(extraProperty.id, extraProperty);
     await this.backend.createExtraProperty(extraProperty.serialize());
     return extraProperty;
