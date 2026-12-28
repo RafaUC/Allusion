@@ -16,22 +16,24 @@ interface DockCollapsedSplitProps {
  * A collapsed split renders as a single bar showing its first leaf, with the
  * split's expand control in an absolute overlay.
  */
-export const DockCollapsedSplit = ({ splitId, handle, leaf }: DockCollapsedSplitProps) => (
-  <div
-    className="dock-collapsed-node"
-    data-dock-container-id={splitId}
-    data-dock-kind="split"
-    data-dock-collapsed="true"
-    data-dock-collapse-axis={handle?.axis}
-  >
-    <DockHeaderActions
-      className="dock-split__header"
-      handle={handle}
-      buttonClassName="dock-split__collapse"
-    />
-    {/* The leaf's own expand control is suppressed; the split owns it. */}
-    <DockTabGroup {...leaf} collapsed hideCollapse />
-  </div>
+export const DockCollapsedSplit = React.memo(
+  ({ splitId, handle, leaf }: DockCollapsedSplitProps) => (
+    <div
+      className="dock-collapsed-node"
+      data-dock-container-id={splitId}
+      data-dock-kind="split"
+      data-dock-collapsed="true"
+      data-dock-collapse-axis={handle?.axis}
+    >
+      <DockHeaderActions
+        className="dock-split__header"
+        handle={handle}
+        buttonClassName="dock-split__collapse"
+      />
+      {/* The leaf's own expand control is suppressed; the split owns it. */}
+      <DockTabGroup {...leaf} collapsed hideCollapse />
+    </div>
+  ),
 );
 
 DockCollapsedSplit.displayName = 'DockCollapsedSplit';

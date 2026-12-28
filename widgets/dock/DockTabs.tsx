@@ -2,7 +2,7 @@ import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from '
 import { IconSet } from 'widgets/icons';
 import { cx } from 'widgets/utility';
 import type { TabAnchorRect } from './anchors';
-import { useDockDragContext, useDockRenderContext } from './DockRoot';
+import { useDockChromeContext, useDockDragContext, useDockRenderContext } from './DockRoot';
 import { getElementRect } from './geometry';
 import { DockHeaderActions } from './DockHeaderActions';
 import { useDockAnchorCandidate } from './hooks/useObservedSync';
@@ -140,14 +140,9 @@ DockTabsScrollButtons.displayName = 'DockTabsScrollButtons';
  */
 export const DockTabs = React.memo(
   ({ groupId, tabs, activeTabId, tabLabels, onActivate, onClose, hideCollapse }: DockTabsProps) => {
-    const {
-      startPanelDrag,
-      startGroupDrag,
-      registerCandidate,
-      capabilities,
-      collapseHandles,
-      splitSlotsByLeaf,
-    } = useDockRenderContext();
+    const { startPanelDrag, startGroupDrag, registerCandidate, capabilities } =
+      useDockRenderContext();
+    const { collapseHandles, splitSlotsByLeaf } = useDockChromeContext();
     const { hoveredAnchor, activeDragPanelId } = useDockDragContext();
     const viewportRef = useRef<HTMLDivElement>(null);
     const [insertionLeft, setInsertionLeft] = useState<number | null>(null);

@@ -4,7 +4,12 @@ import { DockDragLayer } from './DockDragLayer';
 import { DockFloatWindow } from './DockFloatWindow';
 import type { DockFloatWindowController, DockFloatWindowProps } from './DockFloatWindow';
 import { DockResizeHandle } from './DockResizeHandle';
-import { DockRoot, useDockDragContext, useDockRenderContext } from './DockRoot';
+import {
+  DockRoot,
+  useDockChromeContext,
+  useDockDragContext,
+  useDockRenderContext,
+} from './DockRoot';
 import type { DockPanelRenderProps, DockRootProps } from './DockRoot';
 import { DockSplit } from './DockSplit';
 import type { DockSplitPaneView } from './DockSplit';
@@ -24,6 +29,7 @@ export {
   DockSplitPane,
   DockTabGroup,
   DockTabs,
+  useDockChromeContext,
   useDockDragContext,
   useDockRenderContext,
 };
