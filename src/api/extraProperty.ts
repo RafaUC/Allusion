@@ -11,6 +11,11 @@ export type ExtraPropertyValue = number | string;
 
 export type ExtraProperties = { [id: ID]: ExtraPropertyValue };
 
+export type GroupFileRankUpdate = {
+  fileId: ID;
+  rank: number | null;
+};
+
 // ToDo: Add an "exifTag" property to specify the corresponding EXIF tag each custom ExtraProperty targets.
 // This property should be made unique in Dexie to avoid duplicate mappings.
 // Additionally, define a set of default extraProperties.

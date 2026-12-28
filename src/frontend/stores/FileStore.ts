@@ -47,6 +47,10 @@ const AUTO_SAVE_DISABLE_TIMEOUT_MS = 30_000;
 const FILES_FROM_BACKEND_HANDLER_ID = 'files-from-backend';
 let autoSaveHandlerCounter = 0;
 
+type RefetchOptions = {
+  preserveSlideModeIfActiveFileRemains?: boolean;
+};
+
 type FetchArgs = [
   OrderBy<FileDTO>, //order
   OrderDirection, //fileOrder
@@ -780,27 +784,27 @@ class FileStore {
     return this.rootStore.uiStore.inheritedTagsVisibilityMode;
   }
 
-  @action private setContent(content: Content): void {
+  @action private setContent(content: Content, preserveSlideMode = false): void {
     this.content = content;
-    if (this.rootStore.uiStore.isSlideMode) {
+    if (this.rootStore.uiStore.isSlideMode && !preserveSlideMode) {
       this.rootStore.uiStore.disableSlideMode();
     }
   }
 
-  private setContentQuery(): void {
-    this.setContent(Content.Query);
+  private setContentQuery(preserveSlideMode = false): void {
+    this.setContent(Content.Query, preserveSlideMode);
   }
 
-  private setContentAll(): void {
-    this.setContent(Content.All);
+  private setContentAll(preserveSlideMode = false): void {
+    this.setContent(Content.All, preserveSlideMode);
   }
 
-  private setContentUntagged(): void {
-    this.setContent(Content.Untagged);
+  private setContentUntagged(preserveSlideMode = false): void {
+    this.setContent(Content.Untagged, preserveSlideMode);
   }
 
-  private setContentMissing() {
-    this.setContent(Content.Missing);
+  private setContentMissing(preserveSlideMode = false): void {
+    this.setContent(Content.Missing, preserveSlideMode);
   }
 
   @computed get showsAllContent(): boolean {
@@ -1091,15 +1095,29 @@ class FileStore {
     return this.fetchPage('before');
   }
 
-  @action.bound async refetch(): Promise<void> {
+  @action.bound async refetch(options: RefetchOptions = {}): Promise<void> {
+    const { uiStore } = this.rootStore;
+    const preserveSlideMode =
+      options.preserveSlideModeIfActiveFileRemains === true && uiStore.isSlideMode;
+    const activeFileId = preserveSlideMode ? uiStore.firstItem?.id : undefined;
+
     if (this.showsAllContent) {
-      return this.fetchAllFiles();
+      await this.fetchAllFilesInternal(preserveSlideMode);
     } else if (this.showsUntaggedContent) {
-      return this.fetchUntaggedFiles();
+      await this.fetchUntaggedFilesInternal(preserveSlideMode);
     } else if (this.showsQueryContent) {
-      return this.fetchFilesByQuery();
+      await this.fetchFilesByQueryInternal(preserveSlideMode);
     } else if (this.showsMissingContent) {
-      return this.fetchMissingFiles();
+      await this.fetchMissingFilesInternal(preserveSlideMode);
+    }
+
+    if (preserveSlideMode) {
+      const activeFile = activeFileId ? this.get(activeFileId) : undefined;
+      if (activeFile) {
+        uiStore.setFirstItem(activeFile);
+      } else {
+        uiStore.disableSlideMode();
+      }
     }
   }
 
@@ -1189,9 +1207,13 @@ class FileStore {
   }
 
   @action.bound async fetchAllFiles(): Promise<void> {
+    return this.fetchAllFilesInternal(false);
+  }
+
+  @action private async fetchAllFilesInternal(preserveSlideMode: boolean): Promise<void> {
     console.info(`${LOG_SCOPE} fetch:all:start`);
     try {
-      this.setContentAll();
+      this.setContentAll(preserveSlideMode);
       // Indicate a new fetch process
       const start = await this.newFetchTaskId();
       this.rootStore.uiStore.clearSearchCriteriaTree();
@@ -1212,9 +1234,13 @@ class FileStore {
   }
 
   @action.bound async fetchUntaggedFiles(): Promise<void> {
+    return this.fetchUntaggedFilesInternal(false);
+  }
+
+  @action private async fetchUntaggedFilesInternal(preserveSlideMode: boolean): Promise<void> {
     console.info(`${LOG_SCOPE} fetch:untagged:start`);
     try {
-      this.setContentUntagged();
+      this.setContentUntagged(preserveSlideMode);
       // Indicate a new fetch process
       const { uiStore } = this.rootStore;
       uiStore.clearSearchCriteriaTree();
@@ -1238,12 +1264,16 @@ class FileStore {
   }
 
   @action.bound async fetchMissingFiles(): Promise<void> {
+    return this.fetchMissingFilesInternal(false);
+  }
+
+  @action private async fetchMissingFilesInternal(preserveSlideMode: boolean): Promise<void> {
     try {
       const {
         rootStore: { uiStore },
       } = this;
 
-      this.setContentMissing();
+      this.setContentMissing(preserveSlideMode);
       uiStore.clearSearchCriteriaTree();
 
       const allMissingClientFiles = await this._fetchMissingFiles();
@@ -1270,9 +1300,13 @@ class FileStore {
   }
 
   @action.bound async fetchFilesByQuery(): Promise<void> {
+    return this.fetchFilesByQueryInternal(false);
+  }
+
+  @action private async fetchFilesByQueryInternal(preserveSlideMode: boolean): Promise<void> {
     const { uiStore } = this.rootStore;
     if (uiStore.searchRootGroup.children.length === 0) {
-      return this.fetchAllFiles();
+      return this.fetchAllFilesInternal(preserveSlideMode);
     }
 
     const criterias = uiStore.searchRootGroup.toCondition(this.rootStore);
@@ -1280,7 +1314,7 @@ class FileStore {
       criteriaCount: uiStore.searchRootGroup.children.length,
     });
     try {
-      this.setContentQuery();
+      this.setContentQuery(preserveSlideMode);
       // Indicate a new fetch process
       const start = await this.newFetchTaskId();
       const fetchedFiles = await this.initialFetch(criterias);

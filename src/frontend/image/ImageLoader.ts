@@ -94,12 +94,22 @@ class ImageLoader {
    * @throws When a thumbnail does not exist and cannot be generated
    */
   async ensureThumbnail(file: ClientFile): Promise<boolean> {
-    const { extension, absolutePath, thumbnailPath } = {
-      extension: file.extension,
-      absolutePath: file.absolutePath,
-      // remove ?v=1 that might have been added after the thumbnail was generated earlier
-      thumbnailPath: file.thumbnailPath.split('?')[0],
-    };
+    let wasUpdated = false;
+    await this.ensureThumbnailForFile(file, file.thumbnailPath, (thumbnailPath) => {
+      wasUpdated = true;
+      updateThumbnailPath(file, thumbnailPath);
+    });
+    return wasUpdated;
+  }
+
+  async ensureThumbnailForFile(
+    file: Pick<FileDTO, 'id' | 'absolutePath' | 'extension'>,
+    targetThumbnailPath: string,
+    onThumbnailPathUpdate: (thumbnailPath: string) => void,
+  ): Promise<string> {
+    const { extension, absolutePath } = file;
+    // Remove the version query added after the thumbnail was generated earlier.
+    const thumbnailPath = targetThumbnailPath.split('?')[0];
 
     if (await fse.pathExists(thumbnailPath)) {
       // Files like PSDs have a tendency to change: Check if thumbnail needs an update
@@ -108,7 +118,7 @@ class ImageLoader {
       // if file mod date is before thumbnail creation date, keep using the same thumbnail
       // sometimes files like psd have wrong modified date, like a mtime in the future, which causes an infinite loop of re-render thumbnails
       if (fileStats.mtime < thumbStats.ctime || fileStats.mtime.getTime() > Date.now()) {
-        return false;
+        return thumbnailPath;
       }
     }
 
@@ -120,17 +130,17 @@ class ImageLoader {
         // If the third argument of `generateThumbnailUsingWorker`, "timeoutReject", is set to true,
         // it will cause a reject/throw and return an error inside the imageSource promise when the timeout finishes.
         // If it is set to false, it will resolve the await, causing a "retry-like" behavior by triggering a rerender
-        // and calling `updateThumbnailPath` after each timeout until the thumbnail is generated.
+        // and updating the row's thumbnail path after each timeout until the thumbnail is generated.
         await generateThumbnailUsingWorker(file, thumbnailPath, false);
-        updateThumbnailPath(file, thumbnailPath);
+        onThumbnailPathUpdate(thumbnailPath);
         break;
       case 'tifLoader':
         await generateThumbnail(this.tifLoader, absolutePath, thumbnailPath, thumbnailMaxSize);
-        updateThumbnailPath(file, thumbnailPath);
+        onThumbnailPathUpdate(thumbnailPath);
         break;
       case 'exrLoader':
         await generateThumbnail(this.exrLoader, absolutePath, thumbnailPath, thumbnailMaxSize);
-        updateThumbnailPath(file, thumbnailPath);
+        onThumbnailPathUpdate(thumbnailPath);
         break;
       case 'extractEmbeddedThumbnailOnly':
         let success = false;
@@ -145,22 +155,22 @@ class ImageLoader {
           // There might not be an embedded thumbnail
           throw new Error('Could not generate or extract thumbnail');
         } else {
-          updateThumbnailPath(file, thumbnailPath);
+          onThumbnailPathUpdate(thumbnailPath);
         }
         break;
       case 'psdLoader':
         await generateThumbnail(this.psdLoader, absolutePath, thumbnailPath, thumbnailMaxSize);
-        updateThumbnailPath(file, thumbnailPath);
+        onThumbnailPathUpdate(thumbnailPath);
         break;
       case 'none':
         // No thumbnail for this format
-        file.setThumbnailPath(file.absolutePath);
+        onThumbnailPathUpdate(file.absolutePath);
         break;
       default:
         console.warn('Unsupported extension', file.absolutePath, file.extension);
         throw new Error('Unsupported extension ' + file.absolutePath);
     }
-    return true;
+    return handlerType === 'none' ? absolutePath : thumbnailPath;
   }
 
   async getImageSrc(file: ClientFile): Promise<string | undefined> {

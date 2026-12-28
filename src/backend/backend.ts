@@ -57,7 +57,12 @@ import {
   Cursor,
   IndexableType,
 } from 'src/api/data-storage-search';
-import { ExtraProperties, ExtraPropertyDTO } from 'src/api/extraProperty';
+import {
+  ExtraProperties,
+  ExtraPropertyDTO,
+  ExtraPropertyType,
+  GroupFileRankUpdate,
+} from 'src/api/extraProperty';
 import { FileDTO, FileStats } from 'src/api/file';
 import { FileSearchDTO, SearchGroupDTO } from 'src/api/file-search';
 import { generateId, ID } from 'src/api/id';
@@ -1179,6 +1184,73 @@ export default class Backend implements DataStorage {
         await sql`DROP TABLE IF EXISTS ${sql.id(tempEpValues)}`.execute(trx);
       }
     });
+    this.#notifyChange();
+  }
+
+  async updateGroupFileRanks(groupId: ID, updates: GroupFileRankUpdate[]): Promise<void> {
+    if (updates.length === 0) {
+      return;
+    }
+
+    const fileIds = updates.map(({ fileId }) => fileId);
+    if (new Set(fileIds).size !== fileIds.length) {
+      throw new Error('Group rank updates cannot contain duplicate file IDs');
+    }
+    if (updates.some(({ rank }) => rank !== null && !Number.isFinite(rank))) {
+      throw new Error('Group ranks must be finite numbers or null');
+    }
+    if (
+      !(await this.#requireWriteAccess(
+        'updateGroupFileRanks',
+        'ep_values',
+        fileIds,
+        updates.length,
+      ))
+    ) {
+      return;
+    }
+
+    await this.#db.transaction().execute(async (trx) => {
+      const group = await trx
+        .selectFrom('extraProperties')
+        .select('type')
+        .where('id', '=', groupId)
+        .executeTakeFirst();
+      if (!group || group.type !== ExtraPropertyType.number) {
+        throw new Error('Group rank updates require a numeric Extra Property');
+      }
+
+      for (const { fileId, rank } of updates) {
+        if (rank === null) {
+          await trx
+            .deleteFrom('epValues')
+            .where('fileId', '=', fileId)
+            .where('epId', '=', groupId)
+            .execute();
+          continue;
+        }
+
+        await trx
+          .insertInto('epValues')
+          .values({
+            fileId,
+            epId: groupId,
+            textValue: null,
+            numberValue: rank,
+            timestampValue: null,
+          })
+          .onConflict((oc) =>
+            oc.columns(['fileId', 'epId']).doUpdateSet({
+              textValue: null,
+              numberValue: rank,
+              timestampValue: null,
+            }),
+          )
+          .execute();
+      }
+    });
+
+    this.#isQueryDirty = true;
     this.#notifyChange();
   }
 

@@ -4,9 +4,11 @@ import path from 'path';
 import { useEffect } from 'react';
 
 import { thumbnailFormat } from 'common/config';
-import { ID } from '../../api/id';
-import { ClientFile } from '../entities/File';
 import { encodeFilePath, isFileExtensionVideo } from 'common/fs';
+import type { FileDTO } from '../../api/file';
+import { ID } from '../../api/id';
+
+type ThumbnailFile = Pick<FileDTO, 'id' | 'absolutePath' | 'extension'>;
 
 export interface IThumbnailMessage {
   filePath: string;
@@ -41,11 +43,10 @@ const listeners = new Map<ID, Callback[]>();
 
 /**
  * Generates a thumbnail in a Worker: {@link ../workers/thumbnailGenerator.worker}
- * When the worker is finished, the file.thumbnailPath will be updated with ?v=1,
- * causing the image to update in the view where ever it is used
+ * Callers update their thumbnail path after the worker finishes.
  **/
 export const generateThumbnailUsingWorker = action(
-  async (file: ClientFile, thumbnailFilePath: string, timeoutReject = true, timeout = 10000) => {
+  async (file: ThumbnailFile, thumbnailFilePath: string, timeoutReject = true, timeout = 10000) => {
     const msg: IThumbnailMessage = {
       filePath: file.absolutePath,
       thumbnailFilePath,
