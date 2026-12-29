@@ -1,0 +1,232 @@
+import type { FileDTO } from 'src/api/file';
+import type { ID } from 'src/api/id';
+import {
+  getCenteredGroupPageCounts,
+  normalizeGroupPageSize,
+} from 'src/frontend/stores/ExtraPropertyStore';
+
+export type GroupsPanelOrientation = 'vertical' | 'horizontal';
+export type GroupPageMergeDirection = 'before' | 'after' | 'replace';
+
+export const GROUPS_PANEL_RECENTER_STORAGE_KEY = 'groups-panel-recenter-active-file';
+export const GROUPS_PANEL_MIN_THUMBNAIL_SIZE = 40;
+export const GROUPS_PANEL_ITEM_PADDING_TOTAL = 12;
+export const GROUPS_PANEL_ITEM_GAP = 4;
+export const GROUPS_PANEL_META_HEIGHT = 32;
+export const GROUPS_PANEL_VERTICAL_CHROME =
+  GROUPS_PANEL_ITEM_PADDING_TOTAL + GROUPS_PANEL_ITEM_GAP + GROUPS_PANEL_META_HEIGHT;
+export const GROUPS_PANEL_PAGING_THRESHOLD = 4;
+
+export interface GroupsPanelLayout {
+  orientation: GroupsPanelOrientation;
+  thumbnailSize: number;
+  itemSize: number;
+}
+
+export interface MergedGroupFiles {
+  files: FileDTO[];
+  /** Number of incoming files that were added at the requested edge. */
+  addedCount: number;
+}
+
+export interface InitialGroupPageHasMore {
+  before: boolean;
+  after: boolean;
+}
+
+export interface GroupNeighborLoadRequests {
+  before: boolean;
+  after: boolean;
+}
+
+export type GroupListScrollTarget =
+  | { kind: 'item'; index: number }
+  | { kind: 'offset'; offset: number };
+
+/**
+ * Picks the virtualization axis with more available panel space.
+ */
+export function getGroupsPanelOrientation(width: number, height: number): GroupsPanelOrientation {
+  return width > height ? 'horizontal' : 'vertical';
+}
+
+/**
+ * Sizes square thumbnails from the panel dimension perpendicular to the scroll
+ * axis and derives the scroll-axis item size so the square plus its metadata
+ * fill the cross axis without a growing unused band.
+ */
+export function getGroupsPanelLayout(width: number, height: number): GroupsPanelLayout {
+  const orientation = getGroupsPanelOrientation(width, height);
+  if (orientation === 'horizontal') {
+    // Horizontal scrolling: rows fill the panel height; metadata sits below the thumbnail.
+    const thumbnailSize = Math.max(
+      GROUPS_PANEL_MIN_THUMBNAIL_SIZE,
+      Math.round(height - GROUPS_PANEL_VERTICAL_CHROME),
+    );
+    return {
+      orientation,
+      thumbnailSize,
+      itemSize: thumbnailSize + GROUPS_PANEL_ITEM_PADDING_TOTAL,
+    };
+  }
+
+  // Vertical scrolling: rows fill the panel width; metadata sits below the thumbnail.
+  const thumbnailSize = Math.max(
+    GROUPS_PANEL_MIN_THUMBNAIL_SIZE,
+    Math.round(width - GROUPS_PANEL_ITEM_PADDING_TOTAL),
+  );
+  return {
+    orientation,
+    thumbnailSize,
+    itemSize: thumbnailSize + GROUPS_PANEL_VERTICAL_CHROME,
+  };
+}
+
+export function getGroupFileRank(file: FileDTO, groupId: ID): number | undefined {
+  const rank = file.extraProperties[groupId];
+  return typeof rank === 'number' && Number.isFinite(rank) ? rank : undefined;
+}
+
+export function formatGroupFileRank(rank: number | undefined): string {
+  return rank === undefined ? '-' : String(rank);
+}
+
+/**
+ * Reads the persisted automatic-recentering preference. Missing or malformed
+ * values fall back to the enabled default.
+ */
+export function parseRecenterPreference(raw: string | null): boolean {
+  if (raw === null) {
+    return true;
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return typeof parsed === 'boolean' ? parsed : true;
+  } catch {
+    return true;
+  }
+}
+
+function uniqueFilesById(files: readonly FileDTO[]): FileDTO[] {
+  const seen = new Set<ID>();
+  const unique: FileDTO[] = [];
+  for (const file of files) {
+    if (!seen.has(file.id)) {
+      seen.add(file.id);
+      unique.push(file);
+    }
+  }
+  return unique;
+}
+
+/**
+ * Merges a cursor page into the panel-local DTO list while preserving backend order
+ * and removing duplicates across page boundaries.
+ */
+export function mergeGroupFiles(
+  existing: readonly FileDTO[],
+  incoming: readonly FileDTO[],
+  direction: GroupPageMergeDirection,
+): MergedGroupFiles {
+  if (direction === 'replace') {
+    const files = uniqueFilesById(incoming);
+    return { files, addedCount: files.length };
+  }
+
+  const existingIds = new Set(existing.map((file) => file.id));
+  const newFiles = uniqueFilesById(incoming).filter((file) => !existingIds.has(file.id));
+  if (direction === 'before') {
+    return { files: [...newFiles, ...existing], addedCount: newFiles.length };
+  }
+  return { files: [...existing, ...newFiles], addedCount: newFiles.length };
+}
+
+/**
+ * Infers which edges of an initial page may continue past the page limit.
+ *
+ * An uncentered page starts at the first member, so only its tail can continue.
+ * A centered page can continue only on a side that filled its requested slots;
+ * comparing the total count alone would miss continuation when the active file
+ * sits near one end of the group.
+ */
+export function getInitialGroupPageHasMore(
+  files: readonly FileDTO[],
+  requestedActiveFileId: ID | undefined,
+  limit: number,
+): InitialGroupPageHasMore {
+  const pageSize = normalizeGroupPageSize(limit);
+  if (files.length === 0) {
+    return { before: false, after: false };
+  }
+
+  const activeIndex =
+    requestedActiveFileId === undefined
+      ? -1
+      : files.findIndex((file) => file.id === requestedActiveFileId);
+  if (activeIndex < 0) {
+    return { before: false, after: files.length >= pageSize };
+  }
+
+  const counts = getCenteredGroupPageCounts(pageSize);
+  const receivedBefore = activeIndex;
+  const receivedAfter = files.length - 1 - activeIndex;
+  return {
+    before: counts.before > 0 && receivedBefore >= counts.before,
+    after: counts.after > 0 && receivedAfter >= counts.after,
+  };
+}
+
+export function getInitialGroupScrollTarget(
+  files: readonly FileDTO[],
+  activeFileId: ID | undefined,
+): GroupListScrollTarget {
+  if (activeFileId !== undefined) {
+    const index = files.findIndex((file) => file.id === activeFileId);
+    if (index >= 0) {
+      return { kind: 'item', index };
+    }
+  }
+  return { kind: 'offset', offset: 0 };
+}
+
+export function getGroupNeighborLoadRequests(
+  visibleStartIndex: number,
+  visibleStopIndex: number,
+  itemCount: number,
+  threshold = GROUPS_PANEL_PAGING_THRESHOLD,
+): GroupNeighborLoadRequests {
+  if (itemCount <= 0) {
+    return { before: false, after: false };
+  }
+  return {
+    before: visibleStartIndex <= threshold,
+    after: visibleStopIndex >= itemCount - 1 - threshold,
+  };
+}
+
+/**
+ * Computes the scroll offset that centers the target row while staying within
+ * the list bounds, so the first render already starts at the active member.
+ */
+export function getCenteredGroupScrollOffset(
+  index: number,
+  itemCount: number,
+  itemSize: number,
+  viewportSize: number,
+): number {
+  if (itemCount <= 0 || itemSize <= 0 || viewportSize <= 0) {
+    return 0;
+  }
+  const safeIndex = Math.min(Math.max(0, index), itemCount - 1);
+  const desiredOffset = safeIndex * itemSize + itemSize / 2 - viewportSize / 2;
+  const maxOffset = Math.max(0, itemCount * itemSize - viewportSize);
+  return Math.max(0, Math.min(maxOffset, Math.round(desiredOffset)));
+}
+
+export function computePrependScrollOffset(
+  previousOffset: number,
+  addedBeforeCount: number,
+  itemSize: number,
+): number {
+  return Math.max(0, previousOffset + addedBeforeCount * itemSize);
+}

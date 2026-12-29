@@ -1,0 +1,219 @@
+import type { FileDTO } from '../src/api/file';
+import {
+  computePrependScrollOffset,
+  formatGroupFileRank,
+  getCenteredGroupScrollOffset,
+  getGroupFileRank,
+  getGroupNeighborLoadRequests,
+  getGroupsPanelLayout,
+  getGroupsPanelOrientation,
+  getInitialGroupPageHasMore,
+  getInitialGroupScrollTarget,
+  mergeGroupFiles,
+  parseRecenterPreference,
+} from '../src/frontend/containers/Panels/GroupsPanel/groupPanelModel';
+import {
+  getCenteredGroupPageCounts,
+  normalizeGroupPageSize,
+} from '../src/frontend/stores/ExtraPropertyStore';
+
+function createFile(id: string, extraProperties: Record<string, number> = {}): FileDTO {
+  const now = new Date(1);
+  return {
+    id,
+    ino: `ino-${id}`,
+    locationId: 'location-1',
+    relativePath: `${id}.jpg`,
+    absolutePath: `C:/images/${id}.jpg`,
+    tags: [],
+    tagSorting: 'insertion',
+    extraProperties,
+    dateAdded: now,
+    dateModified: now,
+    dateModifiedOS: now,
+    dateLastIndexed: now,
+    name: `${id}.jpg`,
+    extension: 'jpg',
+    size: 10,
+    width: 100,
+    height: 100,
+    dateCreated: now,
+  };
+}
+
+describe('Groups panel paging model', () => {
+  it('splits centered page slots around the active file within the page limit', () => {
+    expect(normalizeGroupPageSize(0)).toBe(1);
+    expect(normalizeGroupPageSize(-5)).toBe(1);
+    expect(normalizeGroupPageSize(2.9)).toBe(2);
+    expect(normalizeGroupPageSize(Number.NaN)).toBe(1);
+    expect(getCenteredGroupPageCounts(1)).toEqual({ before: 0, after: 0 });
+    expect(getCenteredGroupPageCounts(2)).toEqual({ before: 0, after: 1 });
+    expect(getCenteredGroupPageCounts(3)).toEqual({ before: 1, after: 1 });
+    expect(getCenteredGroupPageCounts(5)).toEqual({ before: 2, after: 2 });
+    expect(getCenteredGroupPageCounts(4)).toEqual({ before: 1, after: 2 });
+    expect(getCenteredGroupPageCounts(250)).toEqual({ before: 124, after: 125 });
+  });
+
+  it('chooses the virtualization axis from the larger panel dimension', () => {
+    expect(getGroupsPanelOrientation(600, 400)).toBe('horizontal');
+    expect(getGroupsPanelOrientation(400, 600)).toBe('vertical');
+    expect(getGroupsPanelOrientation(400, 400)).toBe('vertical');
+    expect(getGroupsPanelOrientation(0, 0)).toBe('vertical');
+  });
+
+  it('scales square thumbnails and rows to fill the cross-axis panel dimension', () => {
+    expect(getGroupsPanelLayout(600, 400)).toEqual({
+      orientation: 'horizontal',
+      thumbnailSize: 352,
+      itemSize: 364,
+    });
+    expect(getGroupsPanelLayout(400, 600)).toEqual({
+      orientation: 'vertical',
+      thumbnailSize: 388,
+      itemSize: 436,
+    });
+    expect(getGroupsPanelLayout(0, 0)).toEqual({
+      orientation: 'vertical',
+      thumbnailSize: 40,
+      itemSize: 88,
+    });
+    expect(getGroupsPanelLayout(600, 800).thumbnailSize).toBeGreaterThan(
+      getGroupsPanelLayout(400, 600).thumbnailSize,
+    );
+    expect(getGroupsPanelLayout(1000, 800).thumbnailSize).toBeGreaterThan(
+      getGroupsPanelLayout(1000, 500).thumbnailSize,
+    );
+    expect(getGroupsPanelLayout(2000, 600)).toEqual({
+      orientation: 'horizontal',
+      thumbnailSize: 552,
+      itemSize: 564,
+    });
+    expect(getGroupsPanelLayout(200, 100)).toEqual({
+      orientation: 'horizontal',
+      thumbnailSize: 52,
+      itemSize: 64,
+    });
+  });
+
+  it('parses the persisted recenter preference with an enabled default', () => {
+    expect(parseRecenterPreference(null)).toBe(true);
+    expect(parseRecenterPreference('true')).toBe(true);
+    expect(parseRecenterPreference('false')).toBe(false);
+    expect(parseRecenterPreference('not-json')).toBe(true);
+    expect(parseRecenterPreference('"false"')).toBe(true);
+    expect(parseRecenterPreference('null')).toBe(true);
+  });
+
+  it('formats numeric group ranks including zero and missing values', () => {
+    const file = createFile('file-a', { 'group-1': 0 });
+    expect(getGroupFileRank(file, 'group-1')).toBe(0);
+    expect(getGroupFileRank(file, 'group-2')).toBeUndefined();
+    expect(formatGroupFileRank(0)).toBe('0');
+    expect(formatGroupFileRank(-1.5)).toBe('-1.5');
+    expect(formatGroupFileRank(undefined)).toBe('-');
+    expect(
+      getGroupFileRank(createFile('file-b', { 'group-1': Number.NaN }), 'group-1'),
+    ).toBeUndefined();
+    expect(
+      getGroupFileRank(createFile('file-c', { 'group-1': Number.POSITIVE_INFINITY }), 'group-1'),
+    ).toBeUndefined();
+  });
+
+  it('merges paged files in order and removes duplicates across page boundaries', () => {
+    const a = createFile('a');
+    const b = createFile('b');
+    const c = createFile('c');
+    const d = createFile('d');
+    const x = createFile('x');
+    const y = createFile('y');
+
+    const appended = mergeGroupFiles([a, b], [b, c, c, d], 'after');
+    expect(appended.files.map((file) => file.id)).toEqual(['a', 'b', 'c', 'd']);
+    expect(appended.addedCount).toBe(2);
+
+    const prepended = mergeGroupFiles([a, b], [x, y, b], 'before');
+    expect(prepended.files.map((file) => file.id)).toEqual(['x', 'y', 'a', 'b']);
+    expect(prepended.addedCount).toBe(2);
+
+    const replaced = mergeGroupFiles([a, b], [c, c, d], 'replace');
+    expect(replaced.files.map((file) => file.id)).toEqual(['c', 'd']);
+    expect(replaced.addedCount).toBe(2);
+  });
+
+  it('infers continuation edges for centered and uncentered initial pages', () => {
+    const files = ['a', 'b', 'c', 'd', 'e'].map((id) => createFile(id));
+
+    expect(getInitialGroupPageHasMore([], 'c', 5)).toEqual({ before: false, after: false });
+    expect(getInitialGroupPageHasMore(files, undefined, 5)).toEqual({
+      before: false,
+      after: true,
+    });
+    expect(getInitialGroupPageHasMore(files, 'outside', 5)).toEqual({
+      before: false,
+      after: true,
+    });
+    expect(getInitialGroupPageHasMore(files.slice(0, 3), undefined, 5)).toEqual({
+      before: false,
+      after: false,
+    });
+    expect(getInitialGroupPageHasMore(files, 'c', 5)).toEqual({ before: true, after: true });
+
+    const atStart = [createFile('a'), createFile('b'), createFile('c')];
+    expect(getInitialGroupPageHasMore(atStart, 'a', 5)).toEqual({ before: false, after: true });
+
+    const atEnd = [createFile('a'), createFile('b'), createFile('c')];
+    expect(getInitialGroupPageHasMore(atEnd, 'c', 5)).toEqual({ before: true, after: false });
+
+    const activeFirstWithLimitTwo = [createFile('a'), createFile('b')];
+    expect(getInitialGroupPageHasMore(activeFirstWithLimitTwo, 'a', 2)).toEqual({
+      before: false,
+      after: true,
+    });
+    const activeLastWithLimitTwo = [createFile('a'), createFile('b')];
+    expect(getInitialGroupPageHasMore(activeLastWithLimitTwo, 'b', 2)).toEqual({
+      before: false,
+      after: false,
+    });
+    expect(getInitialGroupPageHasMore([createFile('a')], 'a', 1)).toEqual({
+      before: false,
+      after: false,
+    });
+  });
+
+  it('returns the active member index or the first item as the initial scroll target', () => {
+    const files = ['a', 'b', 'c'].map((id) => createFile(id));
+    expect(getInitialGroupScrollTarget(files, 'b')).toEqual({ kind: 'item', index: 1 });
+    expect(getInitialGroupScrollTarget(files, 'missing')).toEqual({ kind: 'offset', offset: 0 });
+    expect(getInitialGroupScrollTarget(files, undefined)).toEqual({ kind: 'offset', offset: 0 });
+  });
+
+  it('requests neighbor pages only near loaded edges', () => {
+    expect(getGroupNeighborLoadRequests(0, 5, 0)).toEqual({ before: false, after: false });
+    expect(getGroupNeighborLoadRequests(4, 10, 20)).toEqual({ before: true, after: false });
+    expect(getGroupNeighborLoadRequests(5, 10, 20)).toEqual({ before: false, after: false });
+    expect(getGroupNeighborLoadRequests(10, 15, 20)).toEqual({ before: false, after: true });
+    expect(getGroupNeighborLoadRequests(0, 2, 3)).toEqual({ before: true, after: true });
+    expect(getGroupNeighborLoadRequests(3, 10, 20, 0)).toEqual({ before: false, after: false });
+    expect(getGroupNeighborLoadRequests(0, 19, 20, 0)).toEqual({ before: true, after: true });
+  });
+
+  it('centers the initial render near the target row without scrolling past edges', () => {
+    expect(getCenteredGroupScrollOffset(0, 10, 52, 400)).toBe(0);
+    expect(getCenteredGroupScrollOffset(2, 10, 52, 400)).toBe(0);
+    expect(getCenteredGroupScrollOffset(9, 10, 52, 400)).toBe(120);
+    expect(getCenteredGroupScrollOffset(124, 250, 52, 400)).toBe(6274);
+    expect(getCenteredGroupScrollOffset(2, 4, 128, 480)).toBe(32);
+    expect(getCenteredGroupScrollOffset(5, 10, 128, 500)).toBe(454);
+    expect(getCenteredGroupScrollOffset(1, 0, 52, 400)).toBe(0);
+    expect(getCenteredGroupScrollOffset(1, 10, 0, 400)).toBe(0);
+    expect(getCenteredGroupScrollOffset(1, 10, 52, 0)).toBe(0);
+  });
+
+  it('compensates scroll position when prepending pages', () => {
+    expect(computePrependScrollOffset(100, 2, 52)).toBe(204);
+    expect(computePrependScrollOffset(0, 1, 128)).toBe(128);
+    expect(computePrependScrollOffset(0, 0, 52)).toBe(0);
+    expect(computePrependScrollOffset(-100, 1, 52)).toBe(0);
+  });
+});

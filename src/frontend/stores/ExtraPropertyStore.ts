@@ -1,4 +1,4 @@
-import { action, computed, makeObservable, observable } from 'mobx';
+import { action, computed, makeObservable, observable, runInAction } from 'mobx';
 import { ConditionGroupDTO, Cursor, PaginationDirection } from '../../api/data-storage-search';
 import { FileDTO } from '../../api/file';
 import { OrderDirection } from '../../api/data-storage-search';
@@ -21,6 +21,28 @@ export type GroupPage = {
   firstCursor: Cursor | undefined;
   lastCursor: Cursor | undefined;
 };
+
+export interface CenteredGroupPageCounts {
+  before: number;
+  after: number;
+}
+
+export function normalizeGroupPageSize(limit: number): number {
+  if (!Number.isFinite(limit)) {
+    return 1;
+  }
+  return Math.max(1, Math.trunc(limit));
+}
+
+/**
+ * Splits the non-active slots of a centered group page across both sides while
+ * keeping the total page within the explicit page limit.
+ */
+export function getCenteredGroupPageCounts(limit: number): CenteredGroupPageCounts {
+  const pageSize = normalizeGroupPageSize(limit);
+  const before = Math.floor((pageSize - 1) / 2);
+  return { before, after: pageSize - 1 - before };
+}
 
 // Reject UI input that cannot represent a finite numeric rank.
 export function parseFiniteRank(input: string): number | undefined {
@@ -209,7 +231,7 @@ class ExtraPropertyStore {
       return { files: [], firstCursor: undefined, lastCursor: undefined };
     }
 
-    const pageSize = Math.max(1, Math.trunc(limit));
+    const pageSize = normalizeGroupPageSize(limit);
     const files = await this.backend.searchFiles(
       this.getGroupPresenceCriteria(groupId),
       'extraProperties',
@@ -221,7 +243,7 @@ class ExtraPropertyStore {
       groupId,
     );
 
-    const firstFile = files[0];
+    const firstFile = files.at(0);
     const lastFile = files.at(-1);
     return {
       files,
@@ -235,8 +257,9 @@ class ExtraPropertyStore {
     limit = ExtraPropertyStore.GROUP_PAGE_SIZE,
     activeFileId?: ID,
   ): Promise<GroupPage> {
+    const pageSize = normalizeGroupPageSize(limit);
     if (activeFileId === undefined) {
-      return this.fetchGroupPage(groupId, 'after', undefined, limit);
+      return this.fetchGroupPage(groupId, 'after', undefined, pageSize);
     }
 
     const group = this.extraPropertiesMap.get(groupId);
@@ -246,40 +269,47 @@ class ExtraPropertyStore {
 
     // Center the independent group page around the active file only when it is a member.
     const activeFiles = await this.backend.fetchFilesByID([activeFileId]);
-    const activeFile = activeFiles[0];
+    const activeFile = activeFiles.at(0);
+    if (activeFile === undefined) {
+      return this.fetchGroupPage(groupId, 'after', undefined, pageSize);
+    }
     const rank = activeFile.extraProperties[groupId];
-    if (activeFile === undefined || typeof rank !== 'number' || !Number.isFinite(rank)) {
-      return this.fetchGroupPage(groupId, 'after', undefined, limit);
+    if (typeof rank !== 'number' || !Number.isFinite(rank)) {
+      return this.fetchGroupPage(groupId, 'after', undefined, pageSize);
     }
 
-    const pageSize = Math.max(1, Math.trunc(limit));
-    const beforeSize = Math.max(1, Math.floor(pageSize / 2));
-    const afterSize = Math.max(1, pageSize - beforeSize);
+    const { before: beforeSize, after: afterSize } = getCenteredGroupPageCounts(pageSize);
     const activeCursor = this.getGroupFileCursor(activeFile, groupId);
 
-    const beforePage = await this.backend.searchFiles(
-      this.getGroupPresenceCriteria(groupId),
-      'extraProperties',
-      OrderDirection.Asc,
-      false,
-      beforeSize,
-      'before',
-      activeCursor,
-      groupId,
-    );
-    const afterPage = await this.backend.searchFiles(
-      this.getGroupPresenceCriteria(groupId),
-      'extraProperties',
-      OrderDirection.Asc,
-      false,
-      afterSize,
-      'after',
-      activeCursor,
-      groupId,
-    );
+    const beforePage =
+      beforeSize > 0
+        ? await this.backend.searchFiles(
+            this.getGroupPresenceCriteria(groupId),
+            'extraProperties',
+            OrderDirection.Asc,
+            false,
+            beforeSize,
+            'before',
+            activeCursor,
+            groupId,
+          )
+        : [];
+    const afterPage =
+      afterSize > 0
+        ? await this.backend.searchFiles(
+            this.getGroupPresenceCriteria(groupId),
+            'extraProperties',
+            OrderDirection.Asc,
+            false,
+            afterSize,
+            'after',
+            activeCursor,
+            groupId,
+          )
+        : [];
 
-    // Split the initial page around the active member and remove cursor overlaps.
-    const orderedFiles = [...beforePage.reverse(), activeFile, ...afterPage];
+    // The backend already returns before-pages in ascending order; splice the active member between both sides.
+    const orderedFiles = [...beforePage, activeFile, ...afterPage];
     const seen = new Set<ID>();
     const uniqueFiles: FileDTO[] = [];
     for (const file of orderedFiles) {
@@ -289,7 +319,7 @@ class ExtraPropertyStore {
       }
     }
 
-    const firstFile = uniqueFiles[0];
+    const firstFile = uniqueFiles.at(0);
     const lastFile = uniqueFiles.at(-1);
     return {
       files: uniqueFiles,
@@ -546,14 +576,61 @@ class ExtraPropertyStore {
     value?: ExtraPropertyValue,
     overwrite: boolean = true,
   ): Promise<void> {
+    const isAllFilesSelected = this.rootStore.uiStore.isAllFilesSelected;
+
+    // Adding files to a group appends them with normalized ranks after the current maximum.
+    if (
+      extraProperty.isGroup &&
+      extraProperty.type === ExtraPropertyType.number &&
+      value === undefined &&
+      !overwrite
+    ) {
+      if (!isAllFilesSelected && !files.some((f) => !f.extraProperties.has(extraProperty))) {
+        return;
+      }
+
+      const lastMembers = await this.backend.searchFiles(
+        this.getGroupPresenceCriteria(extraProperty.id),
+        'extraProperties',
+        OrderDirection.Desc,
+        false,
+        1,
+        'after',
+        undefined,
+        extraProperty.id,
+      );
+      const lastRank = lastMembers.at(0)?.extraProperties[extraProperty.id];
+      let nextRank = (typeof lastRank === 'number' && Number.isFinite(lastRank) ? lastRank : 0) + 1;
+
+      const dispatchGroupMembership = async (batchFiles: ClientFile[]) => {
+        runInAction(() => {
+          for (const file of [...batchFiles].sort((a, b) => a.id.localeCompare(b.id))) {
+            if (file.extraProperties.has(extraProperty)) {
+              continue;
+            }
+            file.setExtraProperty(extraProperty, nextRank);
+            nextRank += 1;
+          }
+        });
+      };
+
+      if (isAllFilesSelected) {
+        await this.rootStore.fileStore.dispatchToFilteredFiles(dispatchGroupMembership);
+      } else {
+        await dispatchGroupMembership(Array.from(files));
+      }
+      return;
+    }
+
     const dispatch = async (batchFiles: ClientFile[]) => {
-      batchFiles.forEach((f) => {
-        if (overwrite || !f.extraProperties.has(extraProperty)) {
-          f.setExtraProperty(extraProperty, value);
-        }
+      runInAction(() => {
+        batchFiles.forEach((f) => {
+          if (overwrite || !f.extraProperties.has(extraProperty)) {
+            f.setExtraProperty(extraProperty, value);
+          }
+        });
       });
     };
-    const isAllFilesSelected = this.rootStore.uiStore.isAllFilesSelected;
     await dispatch(Array.from(files));
     if (isAllFilesSelected) {
       await this.rootStore.fileStore.dispatchToFilteredFiles(dispatch);
