@@ -5,6 +5,7 @@ import {
   getCenteredGroupScrollOffset,
   getGroupDropPosition,
   getGroupFileRank,
+  getExternalGroupRankUpdates,
   getGroupNeighborLoadRequests,
   getGroupsPanelLayout,
   getGroupsPanelOrientation,
@@ -236,6 +237,19 @@ describe('Groups panel paging model', () => {
       firstGroupId: undefined,
       hasActiveGroup: false,
     });
+  });
+
+  it('assigns fractional positions for files dropped from Gallery', () => {
+    const files = [createFile('a', { 'group-a': 1 }), createFile('b', { 'group-a': 3 })];
+
+    const before = getExternalGroupRankUpdates(files, 'group-a', ['x', 'y'], 'b', 'before');
+    expect(before).toHaveLength(2);
+    expect(before[0].rank).toBeGreaterThan(1);
+    expect(before[0].rank).toBeLessThan(before[1].rank);
+    expect(before[1].rank).toBeLessThan(3);
+    expect(getExternalGroupRankUpdates(files, 'group-a', ['x'], undefined, 'after')).toEqual([
+      { fileId: 'x', rank: 4 },
+    ]);
   });
 
   it('derives active and selected row state from stable file IDs', () => {

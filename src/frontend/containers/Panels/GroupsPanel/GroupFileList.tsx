@@ -75,6 +75,11 @@ interface GroupFileListProps {
   onFileClick: (file: FileDTO) => void;
   onRemoveFile: (file: FileDTO) => void;
   onReorder: (draggedFileId: ID, targetFileId: ID, position: GroupDropPosition) => void;
+  onExternalDrop: (
+    absolutePaths: readonly string[],
+    targetFileId: ID | undefined,
+    position: GroupDropPosition,
+  ) => void;
 }
 
 export const getGroupItemKey = (index: number, data: GroupListData): string =>
@@ -308,6 +313,7 @@ const GroupFileList = ({
   onFileClick,
   onRemoveFile,
   onReorder,
+  onExternalDrop,
 }: GroupFileListProps) => {
   const outerRef = useRef<HTMLDivElement>(null);
   const pendingFocusFileIdRef = useRef<ID | undefined>(undefined);
@@ -441,6 +447,167 @@ const GroupFileList = ({
       edgeScrollFrameRef.current = undefined;
     }
   }, []);
+
+  useEffect(() => {
+    const outer = outerRef.current;
+    const ownerDocument = outer?.ownerDocument;
+    const ownerWindow = ownerDocument?.defaultView;
+    if (ownerDocument === undefined || ownerWindow === null || ownerWindow === undefined) {
+      return;
+    }
+
+    const isExternalFileDrag = (event: DragEvent): boolean => {
+      const dataTransfer = event.dataTransfer;
+      if (dataTransfer === null) {
+        return false;
+      }
+      return (
+        dataTransfer.types.includes('Files') ||
+        dataTransfer.types.includes('text/uri-list') ||
+        dataTransfer.files.length > 0
+      );
+    };
+
+    const updateExternalDropTarget = (event: DragEvent): void => {
+      const currentOuter = outerRef.current;
+      if (currentOuter === null) {
+        setDragState(undefined);
+        return;
+      }
+      const row = ownerDocument
+        .elementFromPoint(event.clientX, event.clientY)
+        ?.closest<HTMLElement>('.groups-panel-row[data-file-id]');
+      if (row === null || row === undefined || !currentOuter.contains(row)) {
+        setDragState(undefined);
+        return;
+      }
+      const targetFileId = row.dataset.fileId as ID | undefined;
+      if (targetFileId === undefined) {
+        setDragState(undefined);
+        return;
+      }
+      const position = getGroupDropPosition(orientation, event, row.getBoundingClientRect());
+      setDragState((previous) => {
+        if (previous?.targetFileId === targetFileId && previous.position === position) {
+          return previous;
+        }
+        return {
+          sourceFileId: '__external-gallery-file-drag__',
+          targetFileId,
+          position,
+        };
+      });
+    };
+
+    const handleDragEnter = (event: DragEvent) => {
+      if (!isExternalFileDrag(event)) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.dataTransfer !== null) {
+        event.dataTransfer.dropEffect = 'copy';
+      }
+      updateExternalDropTarget(event);
+    };
+
+    const handleDragOver = (event: DragEvent) => {
+      if (!isExternalFileDrag(event)) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.dataTransfer !== null) {
+        event.dataTransfer.dropEffect = 'copy';
+      }
+      updateExternalDropTarget(event);
+    };
+
+    const handleDragLeave = (event: DragEvent) => {
+      const currentOuter = outerRef.current;
+      if (currentOuter === null) {
+        setDragState(undefined);
+        return;
+      }
+      const rect = currentOuter.getBoundingClientRect();
+      if (
+        event.clientX < rect.left ||
+        event.clientX > rect.right ||
+        event.clientY < rect.top ||
+        event.clientY > rect.bottom
+      ) {
+        setDragState(undefined);
+      }
+    };
+
+    const handleDrop = (event: DragEvent) => {
+      if (!isExternalFileDrag(event)) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      const currentOuter = outerRef.current;
+      if (currentOuter === null) {
+        setDragState(undefined);
+        return;
+      }
+      const row = ownerDocument
+        .elementFromPoint(event.clientX, event.clientY)
+        ?.closest<HTMLElement>('.groups-panel-row[data-file-id]');
+      const targetFileId =
+        row !== null && row !== undefined && currentOuter.contains(row)
+          ? (row.dataset.fileId as ID | undefined)
+          : undefined;
+      const position =
+        targetFileId !== undefined && row !== null && row !== undefined
+          ? getGroupDropPosition(orientation, event, row.getBoundingClientRect())
+          : 'after';
+      const absolutePaths = Array.from(event.dataTransfer?.files ?? [], (file) => {
+        const fileWithPath = file as File & { path?: string };
+        return fileWithPath.path;
+      }).filter((path): path is string => typeof path === 'string' && path.length > 0);
+
+      if (absolutePaths.length === 0) {
+        const uriList = event.dataTransfer?.getData('text/uri-list') ?? '';
+        for (const uri of uriList.split(/\r?\n/)) {
+          const trimmedUri = uri.trim();
+          if (trimmedUri.length === 0 || trimmedUri.startsWith('#')) {
+            continue;
+          }
+          try {
+            const parsed = new URL(trimmedUri);
+            if (parsed.protocol === 'file:') {
+              const absolutePath = decodeURIComponent(parsed.pathname).replace(/^\//, '');
+              if (absolutePath.length > 0) {
+                absolutePaths.push(absolutePath);
+              }
+            }
+          } catch {
+            if (trimmedUri.startsWith('file:///')) {
+              const absolutePath = decodeURIComponent(trimmedUri.slice('file:///'.length));
+              if (absolutePath.length > 0) {
+                absolutePaths.push(absolutePath);
+              }
+            }
+          }
+        }
+      }
+
+      setDragState(undefined);
+      onExternalDrop(absolutePaths, targetFileId, position);
+    };
+
+    ownerDocument.addEventListener('dragenter', handleDragEnter, true);
+    ownerDocument.addEventListener('dragover', handleDragOver, true);
+    ownerDocument.addEventListener('dragleave', handleDragLeave, true);
+    ownerDocument.addEventListener('drop', handleDrop, true);
+    return () => {
+      ownerDocument.removeEventListener('dragenter', handleDragEnter, true);
+      ownerDocument.removeEventListener('dragover', handleDragOver, true);
+      ownerDocument.removeEventListener('dragleave', handleDragLeave, true);
+      ownerDocument.removeEventListener('drop', handleDrop, true);
+    };
+  }, [onExternalDrop, orientation]);
 
   useEffect(() => {
     const outer = outerRef.current;

@@ -323,6 +323,21 @@ class ExtraPropertyStore {
   }
 
   // Direct input is validated before the store or backend receives a rank mutation.
+  @action.bound async updateFileRanksInGroup(
+    groupId: ID,
+    updates: Array<{ fileId: ID; rank: number }>,
+  ): Promise<void> {
+    if (updates.length === 0) {
+      return;
+    }
+    const group = this.extraPropertiesMap.get(groupId);
+    if (group === undefined || !group.isGroup || group.type !== ExtraPropertyType.number) {
+      return;
+    }
+    await this.backend.updateGroupFileRanks(groupId, updates);
+    await this.rootStore.fileStore.refetch({ preserveSlideModeIfActiveFileRemains: true });
+  }
+
   @action.bound async setFileRankInGroup(
     groupId: ID,
     fileId: ID,

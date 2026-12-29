@@ -31,6 +31,7 @@ import { Dimensions } from '@floating-ui/core';
 import {
   detectExtraPropertyType,
   ExtraProperties,
+  ExtraPropertyType,
   ExtraPropertyValue,
 } from 'src/api/extraProperty';
 import { InheritedTagsVisibilityModeType } from './UiStore';
@@ -129,6 +130,7 @@ class FileStore {
   @observable orderBy: OrderBy<FileDTO> = 'dateAdded';
   @observable isNaturalOrderingEnabled: boolean = false;
   @observable orderByExtraProperty: ID = '';
+  private groupContentOrderId: ID | undefined;
   @observable paginationSize: number = FileStore.MIN_PAGINATION_SIZE;
 
   @observable numTotalFiles = 0;
@@ -785,7 +787,57 @@ class FileStore {
     return this.rootStore.uiStore.inheritedTagsVisibilityMode;
   }
 
+  private isGroupContentCriteria(criteria: ConditionGroupDTO<FileDTO>, groupId: ID): boolean {
+    const conditions: ConditionGroupDTO<FileDTO>['children'][number][] = [];
+    const collectConditions = (group: ConditionGroupDTO<FileDTO>) => {
+      for (const child of group.children) {
+        if ('children' in child) {
+          collectConditions(child);
+        } else {
+          conditions.push(child);
+        }
+      }
+    };
+    collectConditions(criteria);
+    if (conditions.length !== 1) {
+      return false;
+    }
+    const condition = conditions[0] as unknown as {
+      key: string;
+      valueType: string;
+      operator: string;
+      value: unknown;
+    };
+    return (
+      condition.key === 'extraProperties' &&
+      condition.valueType === 'indexSignature' &&
+      condition.operator === 'existsInFile' &&
+      Array.isArray(condition.value) &&
+      condition.value[0] === groupId
+    );
+  }
+
+  private resetGroupContentOrdering(): void {
+    if (this.groupContentOrderId === undefined) {
+      return;
+    }
+    this.groupContentOrderId = undefined;
+    this.setOrderBy('dateAdded');
+    this.setOrderDirection(OrderDirection.Desc);
+    this.setOrderByExtraProperty('');
+  }
+
+  private resetGroupContentOrderingIfNeeded(criteria: ConditionGroupDTO<FileDTO>): void {
+    const groupId = this.groupContentOrderId;
+    if (groupId !== undefined && !this.isGroupContentCriteria(criteria, groupId)) {
+      this.resetGroupContentOrdering();
+    }
+  }
+
   @action private setContent(content: Content, preserveSlideMode = false): void {
+    if (content !== Content.Query) {
+      this.resetGroupContentOrdering();
+    }
     this.content = content;
     if (this.rootStore.uiStore.isSlideMode && !preserveSlideMode) {
       this.rootStore.uiStore.disableSlideMode();
@@ -869,6 +921,10 @@ class FileStore {
       [extraProperty.id, 0],
       'existsInFile',
     );
+    this.groupContentOrderId =
+      extraProperty.isGroup && extraProperty.type === ExtraPropertyType.number
+        ? extraProperty.id
+        : undefined;
 
     uiStore.replaceSearchCriteriaWithoutRefetch(membership);
     this.setOrderBy('extraProperties');
@@ -1361,6 +1417,7 @@ class FileStore {
     }
 
     const criterias = uiStore.searchRootGroup.toCondition(this.rootStore);
+    this.resetGroupContentOrderingIfNeeded(criterias);
     console.info(`${LOG_SCOPE} fetch:query:start`, {
       criteriaCount: uiStore.searchRootGroup.children.length,
     });
@@ -1460,6 +1517,60 @@ class FileStore {
   @action get(id: ID): ClientFile | undefined {
     const fileIndex = this.index.get(id);
     return fileIndex !== undefined ? this.fileList[fileIndex] : undefined;
+  }
+
+  async resolveFileIdsByAbsolutePaths(paths: readonly string[]): Promise<ID[]> {
+    const normalizedPaths = Array.from(paths, (path) => path.normalize('NFC'));
+    const uniquePaths = Array.from(new Set(normalizedPaths));
+    if (uniquePaths.length === 0) {
+      return [];
+    }
+
+    const resolved = new Map<string, ID>();
+    const unresolved: string[] = [];
+    const { selectedFiles, loadedFiles } = runInAction(() => ({
+      selectedFiles: Array.from(this.rootStore.uiStore.fileSelection),
+      loadedFiles: this.fileList.slice(),
+    }));
+
+    for (const file of selectedFiles) {
+      const normalizedPath = file.absolutePath.normalize('NFC');
+      if (uniquePaths.includes(normalizedPath)) {
+        resolved.set(normalizedPath.toLowerCase(), file.id);
+      }
+    }
+    for (const file of loadedFiles) {
+      if (file === undefined) {
+        continue;
+      }
+      const normalizedPath = file.absolutePath.normalize('NFC');
+      if (uniquePaths.includes(normalizedPath)) {
+        resolved.set(normalizedPath.toLowerCase(), file.id);
+      }
+    }
+
+    for (const path of uniquePaths) {
+      if (!resolved.has(path.toLowerCase())) {
+        unresolved.push(path);
+      }
+    }
+    if (unresolved.length > 0) {
+      const dtos = await this.backend.fetchFilesByKey('absolutePath', unresolved);
+      for (const dto of dtos) {
+        resolved.set(dto.absolutePath.normalize('NFC').toLowerCase(), dto.id);
+      }
+    }
+
+    const result: ID[] = [];
+    const seenIds = new Set<ID>();
+    for (const path of uniquePaths) {
+      const id = resolved.get(path.toLowerCase());
+      if (id !== undefined && !seenIds.has(id)) {
+        seenIds.add(id);
+        result.push(id);
+      }
+    }
+    return result;
   }
 
   getIndex(id: ID): number | undefined {

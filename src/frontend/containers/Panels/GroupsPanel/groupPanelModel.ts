@@ -204,6 +204,74 @@ export function moveGroupFileOptimistically(
   return { files: nextFiles, rank };
 }
 
+export interface ExternalGroupRankUpdate {
+  fileId: ID;
+  rank: number;
+}
+
+export function getExternalGroupRankUpdates(
+  files: readonly FileDTO[],
+  groupId: ID,
+  draggedFileIds: readonly ID[],
+  targetFileId: ID | undefined,
+  position: GroupDropPosition,
+): ExternalGroupRankUpdate[] {
+  const uniqueDraggedIds = Array.from(new Set(draggedFileIds));
+  if (uniqueDraggedIds.length === 0) {
+    return [];
+  }
+
+  const targetIndex =
+    targetFileId === undefined ? -1 : files.findIndex((file) => file.id === targetFileId);
+  if (targetFileId !== undefined && targetIndex < 0) {
+    return [];
+  }
+
+  let beforeRank: number | undefined;
+  let targetRank: number | undefined;
+  let afterRank: number | undefined;
+  if (targetIndex >= 0) {
+    targetRank = getGroupFileRank(files[targetIndex], groupId);
+    beforeRank = targetIndex > 0 ? getGroupFileRank(files[targetIndex - 1], groupId) : undefined;
+    afterRank =
+      targetIndex + 1 < files.length
+        ? getGroupFileRank(files[targetIndex + 1], groupId)
+        : undefined;
+  } else {
+    const lastFile = files.at(-1);
+    beforeRank = lastFile !== undefined ? getGroupFileRank(lastFile, groupId) : undefined;
+  }
+
+  const updates: ExternalGroupRankUpdate[] = [];
+  if (targetIndex >= 0 && position === 'before') {
+    const start = beforeRank ?? (targetRank ?? targetIndex + 1) - 1;
+    const end = targetRank ?? targetIndex + 1;
+    for (let index = 0; index < uniqueDraggedIds.length; index++) {
+      const fraction = (index + 1) / (uniqueDraggedIds.length + 1);
+      updates.push({
+        fileId: uniqueDraggedIds[index],
+        rank: start + (end - start) * fraction,
+      });
+    }
+  } else if (targetIndex >= 0 && position === 'after') {
+    const start = targetRank ?? targetIndex + 1;
+    const end = afterRank ?? start + 1;
+    for (let index = 0; index < uniqueDraggedIds.length; index++) {
+      const fraction = (index + 1) / (uniqueDraggedIds.length + 1);
+      updates.push({
+        fileId: uniqueDraggedIds[index],
+        rank: start + (end - start) * fraction,
+      });
+    }
+  } else {
+    const firstRank = beforeRank ?? files.length;
+    for (let index = 0; index < uniqueDraggedIds.length; index++) {
+      updates.push({ fileId: uniqueDraggedIds[index], rank: firstRank + index + 1 });
+    }
+  }
+  return updates;
+}
+
 export function setGroupFileRankOptimistically(
   files: readonly FileDTO[],
   groupId: ID,

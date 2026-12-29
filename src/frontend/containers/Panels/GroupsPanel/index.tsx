@@ -25,6 +25,7 @@ import GroupSelector from './GroupSelector';
 import {
   computePrependScrollOffset,
   getCenteredGroupScrollOffset,
+  getExternalGroupRankUpdates,
   getGroupNeighborLoadRequests,
   getGroupsPanelLayout,
   getInitialGroupPageHasMore,
@@ -740,6 +741,61 @@ const GroupsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
     [announce, extraPropertyStore, fileStore, selectedGroup, setFiles],
   );
 
+  const handleExternalDrop = useCallback(
+    async (
+      absolutePaths: readonly string[],
+      targetFileId: ID | undefined,
+      position: GroupDropPosition,
+    ): Promise<void> => {
+      const groupId = activeGroupIdRef.current;
+      if (groupId === undefined) {
+        announce('Select a group before dropping files into it.');
+        return;
+      }
+      const droppedPaths = runInAction(() =>
+        absolutePaths.length > 0
+          ? Array.from(absolutePaths)
+          : Array.from(uiStore.fileSelection, (file) => file.absolutePath),
+      );
+      if (absolutePaths.length === 0) {
+        console.debug('[GroupsPanel] External drop used the Gallery selection fallback.', {
+          selectedFileCount: droppedPaths.length,
+        });
+      }
+      const draggedFileIds = await fileStore.resolveFileIdsByAbsolutePaths(droppedPaths);
+      if (draggedFileIds.length === 0) {
+        announce('Could not resolve the dropped files.');
+        return;
+      }
+
+      const updates = getExternalGroupRankUpdates(
+        filesRef.current,
+        groupId,
+        draggedFileIds,
+        targetFileId,
+        position,
+      );
+      if (updates.length === 0) {
+        return;
+      }
+
+      try {
+        await extraPropertyStore.updateFileRanksInGroup(groupId, updates);
+        await refreshGroupPage(groupId);
+        announce(
+          `Added or reordered ${updates.length} ${
+            updates.length === 1 ? 'file' : 'files'
+          } in the active group.`,
+        );
+      } catch (error) {
+        console.error('Could not assign dropped files to group', error);
+        announce('Could not assign the dropped files to the active group.');
+        await refreshGroupPage(groupId);
+      }
+    },
+    [announce, extraPropertyStore, fileStore, refreshGroupPage, uiStore],
+  );
+
   const handleFileClick = useCallback(
     (file: FileDTO) => {
       const group = selectedGroup;
@@ -937,6 +993,7 @@ const GroupsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
             onFileClick={handleFileClick}
             onRemoveFile={handleRemoveFile}
             onReorder={handleReorder}
+            onExternalDrop={handleExternalDrop}
           />
         </div>
         {pagingError !== undefined && (
