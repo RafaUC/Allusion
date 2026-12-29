@@ -39,14 +39,15 @@
     }
   }
 
-  // Keep regular controls above the floating alignment toggle, but let popovers
-  // use their existing global layer above both.
+  // Position regular controls after the alignment toggle so they paint above
+  // it without creating stacking contexts. Wrappers such as toolbar items can
+  // contain popovers, which must stay in the document's global popover layer.
   > :not(.toolbar-align-toggle):not([data-popover]) {
     position: relative;
-    z-index: 1;
   }
 
   // Keep the alignment control outside the layout so it does not reduce width.
+  // It is rendered before the regular controls for the paint order above.
   .toolbar-align-toggle {
     position: absolute;
     z-index: 0;
