@@ -286,7 +286,7 @@ interface IExtraPropertyContextMenu {
   onRenameExtraProperty: (extraProperty: ClientExtraProperty) => void;
 }
 
-const ExtraPropertyContextMenu = ({
+export const ExtraPropertyContextMenu = ({
   parentPopoverId,
   onDeleteExtraProperty,
   onRemoveExtraProperty,

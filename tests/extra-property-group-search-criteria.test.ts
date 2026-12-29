@@ -1,5 +1,8 @@
 import { ExtraPropertyType } from '../src/api/extraProperty';
-import { filterExtraPropertiesForSelector } from '../src/frontend/components/ExtraPropertySelector';
+import {
+  filterExtraPropertiesForSelector,
+  prioritizeExtraPropertiesForSelector,
+} from '../src/frontend/components/ExtraPropertySelector';
 import { ClientExtraProperty } from '../src/frontend/entities/ExtraProperty';
 import { createGroupPresenceCriterion } from '../src/frontend/containers/AdvancedSearch/data';
 
@@ -67,5 +70,22 @@ describe('Extra Property group search criteria', () => {
     const textGroupMarker = createExtraProperty('text-1', 'Caption', ExtraPropertyType.text, true);
 
     expect(filterExtraPropertiesForSelector([textGroupMarker], '', true)).toEqual([]);
+  });
+
+  it('should prioritize selected properties without changing their relative order', () => {
+    const first = createExtraProperty(
+      'group-1',
+      'Comic references',
+      ExtraPropertyType.number,
+      true,
+    );
+    const second = createExtraProperty('group-2', 'Moodboard', ExtraPropertyType.number, true);
+    const third = createExtraProperty('group-3', 'Characters', ExtraPropertyType.number, true);
+
+    expect(prioritizeExtraPropertiesForSelector([first, second, third], [third, first])).toEqual([
+      first,
+      third,
+      second,
+    ]);
   });
 });

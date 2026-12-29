@@ -41,6 +41,24 @@ export function filterExtraPropertiesForSelector(
   });
 }
 
+export function prioritizeExtraPropertiesForSelector(
+  extraProperties: readonly ClientExtraProperty[],
+  prioritizedExtraProperties: readonly ClientExtraProperty[],
+): readonly ClientExtraProperty[] {
+  const prioritized = new Set(prioritizedExtraProperties);
+  return extraProperties
+    .map((extraProperty, index) => ({ extraProperty, index }))
+    .sort((a, b) => {
+      const aPriority = prioritized.has(a.extraProperty) ? 1 : 0;
+      const bPriority = prioritized.has(b.extraProperty) ? 1 : 0;
+      if (aPriority !== bPriority) {
+        return bPriority - aPriority;
+      }
+      return a.index - b.index;
+    })
+    .map(({ extraProperty }) => extraProperty);
+}
+
 export const ExtraPropertySelector = (props: IExtraPropertySelectorProps) => {
   const gridId = useId();
   const tagSelectorID = useId();
@@ -180,25 +198,50 @@ const ExtraPropertyList = observer(
     }: ExtraPropertyListProps,
     ref: ForwardedRef<HTMLDivElement>,
   ) {
-    const { extraPropertyStore } = useStore();
+    const { extraPropertyStore, uiStore } = useStore();
 
     const matches = useMemo(
       () =>
-        computed(() =>
-          filterExtraPropertiesForSelector(
+        computed(() => {
+          const filtered = filterExtraPropertiesForSelector(
             extraPropertyStore.extraPropertiesList,
             inputText,
             groupOnly,
-          ),
-        ),
-      [inputText, extraPropertyStore, groupOnly],
+          );
+          const prioritized: ClientExtraProperty[] = [];
+
+          if (counter !== undefined) {
+            for (const [extraProperty, [count]] of counter.get()) {
+              if (count > 0) {
+                prioritized.push(extraProperty);
+              }
+            }
+          }
+
+          const activeFile = uiStore.firstSelectedFile;
+          if (activeFile !== undefined) {
+            for (const extraProperty of activeFile.extraProperties.keys()) {
+              if (!groupOnly || extraProperty.isGroup) {
+                if (!prioritized.includes(extraProperty)) {
+                  prioritized.push(extraProperty);
+                }
+              }
+            }
+          }
+
+          return prioritizeExtraPropertiesForSelector(filtered, prioritized);
+        }),
+      [inputText, extraPropertyStore, groupOnly, counter, uiStore],
     ).get();
 
     return (
       <Grid ref={ref} id={id} multiselectable>
         {matches.map((extraProperty) => {
-          const selected =
+          const isInCounter =
             counter !== undefined ? (counter.get().get(extraProperty)?.[0] ?? 0) > 0 : false;
+          const isOnActiveFile =
+            uiStore.firstSelectedFile?.extraProperties.has(extraProperty) ?? false;
+          const selected = isInCounter || (isOnActiveFile && (!groupOnly || extraProperty.isGroup));
           const extraPropCount = counter?.get()?.get(extraProperty)?.[0] ?? 0;
           const hint = extraPropCount > 1 ? extraPropCount.toString() : '';
           return (
