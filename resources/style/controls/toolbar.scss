@@ -1,4 +1,6 @@
 [role='toolbar'] {
+  position: relative;
+  isolation: isolate;
   display: flex;
   align-items: center;
   height: 3rem;
@@ -38,13 +40,14 @@
     }
   }
 
-  // Small control that flips the toolbar between start/end alignment. The auto
-  // margin mirrors the `space-between` layout: it eats the free space on the
-  // side opposite to the aligned items, so the toggle always lands on the
-  // opposite edge of the toolbar.
+  // Keep the alignment control outside the layout and behind normal toolbar
+  // content so it does not reduce available width or cover popovers.
   .toolbar-align-toggle {
-    order: 1;
-    flex: 0 0 auto;
+    position: absolute;
+    z-index: -1;
+    top: 50%;
+    right: 0;
+    transform: translateY(-50%);
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -53,8 +56,6 @@
     min-width: 1.25rem;
     min-height: 1.25rem;
     padding: 0;
-    margin-block: 0;
-    margin-inline: 0;
     border-radius: 0.25rem;
     color: var(--text-color-muted);
     background: transparent;
@@ -74,16 +75,10 @@
     }
   }
 
-  // Items aligned to the start: keep the toggle after them and push it right.
-  &[data-align='start'] > .toolbar-align-toggle {
-    order: 1;
-    margin-inline-start: auto;
-  }
-
-  // Items aligned to the end: pull the toggle before them and push it left.
+  // For end-aligned toolbars, put the floating control on the opposite edge.
   &[data-align='end'] > .toolbar-align-toggle {
-    order: -1;
-    margin-inline-end: auto;
+    right: auto;
+    left: 0;
   }
 }
 

@@ -587,6 +587,7 @@
 .dock-root #exif-viewer .exif-viewer-toolbar {
   display: flex;
   flex: 0 0 auto;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-start;
   gap: 0.25rem;
@@ -601,8 +602,11 @@
   border-bottom: 0.0625rem solid var(--border-color);
 
   [role='toolbar'] {
-    height: 1.5rem;
+    height: auto;
+    min-height: 1.5rem;
     flex: 1 1 auto;
+    flex-wrap: wrap;
+    align-content: center;
     min-width: 0;
     justify-content: flex-end;
     gap: 0.25rem;
@@ -610,6 +614,7 @@
 
   .toolbar-button,
   .btn-minimal {
+    flex: 0 0 auto;
     min-height: 1.5rem;
     min-width: 1.5rem;
     border: 0.0625rem solid var(--border-color);
