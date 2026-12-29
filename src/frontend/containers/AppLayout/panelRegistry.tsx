@@ -12,6 +12,7 @@ import FileTags from '../../components/FileTag';
 import TagSelectorSettingsButton from '../../components/TagSelectorSettingsButton';
 import ContentView from '../ContentView';
 import Inspector from '../Inspector';
+import GroupsPanel from '../Panels/GroupsPanel';
 import LocationsPanel from '../Panels/LocationsPanel';
 import SavedSearchesPanel from '../Panels/SavedSearchesPanel';
 import TagsPanel from '../Panels/TagsPanel';
@@ -122,6 +123,7 @@ export const PANEL_REGISTRY: Record<PanelId, React.ComponentType> = {
   locations: dockTreePanel(LocationsPanel, 'DockLocationsPanel'),
   tags: dockTreePanel(TagsPanel, 'DockTagsPanel'),
   'saved-searches': dockTreePanel(SavedSearchesPanel, 'DockSavedSearchesPanel'),
+  groups: GroupsPanel,
   inspector: () => <Inspector dockMode />,
   'file-tags-editor': DockFileTagsEditor,
   'file-extra-properties-editor': DockFileExtraPropertiesEditor,

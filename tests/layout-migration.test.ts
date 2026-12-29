@@ -171,6 +171,59 @@ describe('layout persistence recovery', () => {
     expect(storage.getItem(LAYOUT_STORAGE_KEY)).toBeNull();
     expect(storage.getItem('preferences')).toBe('{"theme":"dark"}');
   });
+
+  it('repairs saved layouts that predate the Groups panel', () => {
+    interface LooseDockNode {
+      kind: string;
+      id: string;
+      children?: LooseDockNode[];
+      sizes?: number[];
+    }
+    interface LoosePayload {
+      layoutSnapshots: Record<string, { root: LooseDockNode; panelState: Record<string, unknown> }>;
+      toolbarOrder: string[];
+      toolbarItemVisibility: Record<string, boolean>;
+    }
+
+    const source = createStore();
+    const saved = source.getPersistentPreferences();
+    const oldPrefs = JSON.parse(JSON.stringify(saved)) as LoosePayload;
+    const normal = oldPrefs.layoutSnapshots.normal;
+    const root = normal.root;
+    expect(root.kind).toBe('split');
+    const children = root.children ?? [];
+    const sizes = root.sizes ?? [];
+    const groupsIndex = children.findIndex((child) => child.id === getLeafNodeId('groups'));
+    expect(groupsIndex).toBeGreaterThanOrEqual(0);
+    children.splice(groupsIndex, 1);
+    sizes.splice(groupsIndex, 1);
+    const totalSize = sizes.reduce((total, size) => total + size, 0);
+    root.sizes = sizes.map((size) => size / totalSize);
+    delete normal.panelState.groups;
+    oldPrefs.toolbarOrder = oldPrefs.toolbarOrder.filter((id) => id !== 'panel-groups');
+    delete oldPrefs.toolbarItemVisibility['panel-groups'];
+
+    storage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify(oldPrefs));
+    const recovered = bootStore();
+    const prefs = recovered.getPersistentPreferences();
+
+    expect(recovered.isPanelOpen('groups')).toBe(false);
+    expect(prefs.layoutSnapshots.normal.panelState.groups).toEqual({ open: false });
+    expect(recovered.isPanelOpen('content')).toBe(true);
+    expect(prefs.toolbarOrder).toContain('panel-groups');
+    expect(prefs.toolbarItemVisibility['panel-groups']).toBe(true);
+  });
+
+  it('round-trips a Groups placement through persistence', () => {
+    const source = createStore();
+    source.dockPanel('groups', 'inspector', 'tab');
+
+    storage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify(source.getPersistentPreferences()));
+    const recovered = bootStore();
+
+    expect(recovered.isPanelOpen('groups')).toBe(true);
+    expect(recovered.getPersistentPreferences()).toEqual(source.getPersistentPreferences());
+  });
 });
 
 describe('closed panels and last-placement restore across reloads', () => {

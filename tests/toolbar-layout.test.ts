@@ -39,11 +39,16 @@ describe('toolbar item order', () => {
       'content-filters',
       'separator-2',
     ]);
-    expect(DEFAULT_TOOLBAR_ORDER.slice(9, 12)).toEqual([
+    expect(DEFAULT_TOOLBAR_ORDER.slice(10, 13)).toEqual([
       'panel-file-info',
       'separator-3',
       'selection',
     ]);
+  });
+
+  test('Groups follows Saved Searches by default', () => {
+    const savedSearchesIndex = DEFAULT_TOOLBAR_ORDER.indexOf('panel-saved-searches');
+    expect(DEFAULT_TOOLBAR_ORDER[savedSearchesIndex + 1]).toBe('panel-groups');
   });
 
   test('Tag Summary follows the File Tags Editor button by default', () => {
@@ -83,6 +88,7 @@ describe('toolbar item order', () => {
       'panel-locations': 'locations',
       'panel-tags': 'tags',
       'panel-saved-searches': 'saved-searches',
+      'panel-groups': 'groups',
       'panel-inspector': 'inspector',
       'panel-file-tags': 'file-tags-editor',
       'panel-extra-properties': 'file-extra-properties-editor',
@@ -95,6 +101,7 @@ describe('toolbar item order', () => {
 
   test('panel-backed labels follow the panel catalog titles', () => {
     expect(TOOLBAR_ITEM_LABELS['panel-locations']).toBe(PANEL_METADATA.locations.title);
+    expect(TOOLBAR_ITEM_LABELS['panel-groups']).toBe(PANEL_METADATA.groups.title);
     expect(TOOLBAR_ITEM_LABELS['panel-extra-properties']).toBe(
       PANEL_METADATA['file-extra-properties-editor'].title,
     );

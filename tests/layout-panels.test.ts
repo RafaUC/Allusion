@@ -1,14 +1,21 @@
 import {
   BASE_PANEL_ID,
+  PANEL_CAPABILITIES,
+  PANEL_METADATA,
   PanelIds,
   type PanelId,
 } from '../src/frontend/containers/AppLayout/panelIds';
-import { getLeafNodeId, MAIN_SPLIT_ID } from '../src/frontend/containers/AppLayout/defaultLayout';
+import {
+  getLeafNodeId,
+  LEFT_PANELS_SPLIT_ID,
+  MAIN_SPLIT_ID,
+} from '../src/frontend/containers/AppLayout/defaultLayout';
 import LayoutStore from '../src/frontend/stores/LayoutStore';
 import type RootStore from '../src/frontend/stores/RootStore';
 
 const NON_BASE_PANELS = PanelIds.filter((id) => id !== BASE_PANEL_ID);
 const LEFT_PANEL_IDS: PanelId[] = ['locations', 'tags', 'saved-searches'];
+const GROUPS_PANEL_ID: PanelId = 'groups';
 const RIGHT_PANEL_IDS: PanelId[] = [
   'inspector',
   'tag-summary',
@@ -160,17 +167,41 @@ describe('LayoutStore layout modes', () => {
   it('groups the right panels in one collapsed split by default', () => {
     const store = createStore();
 
-    for (const id of [...LEFT_PANEL_IDS, ...RIGHT_PANEL_IDS]) {
+    for (const id of [...LEFT_PANEL_IDS, GROUPS_PANEL_ID, ...RIGHT_PANEL_IDS]) {
       expect(store.isPanelOpen(id)).toBe(true);
     }
     expect(store.nodes.get('split-inspector')?.hidden).toBe(true);
+  });
+
+  it('places Groups in a new column between content and the right panels', () => {
+    const store = createStore();
+    const root = store.getPersistentPreferences().layoutSnapshots.normal.root;
+
+    expect(root.kind).toBe('split');
+    if (root.kind !== 'split') {
+      return;
+    }
+    expect(root.children.map((child) => child.id)).toEqual([
+      LEFT_PANELS_SPLIT_ID,
+      getLeafNodeId(BASE_PANEL_ID),
+      getLeafNodeId(GROUPS_PANEL_ID),
+      'split-inspector',
+    ]);
+    expect(root.sizes).toEqual([0.2, 0.45, 0.15, 0.2]);
+
+    const leaf = root.children[2];
+    expect(leaf.kind).toBe('tab-group');
+    if (leaf.kind === 'tab-group') {
+      expect(leaf.tabs).toEqual([GROUPS_PANEL_ID]);
+      expect(leaf.activeTabId).toBe(GROUPS_PANEL_ID);
+    }
   });
 
   it('keeps the collapsed right split without left panels in the slide default', () => {
     const store = createStore();
     store.setLayoutMode('slide');
 
-    for (const id of LEFT_PANEL_IDS) {
+    for (const id of [...LEFT_PANEL_IDS, GROUPS_PANEL_ID]) {
       expect(store.isPanelOpen(id)).toBe(false);
     }
     for (const id of RIGHT_PANEL_IDS) {
@@ -197,5 +228,32 @@ describe('LayoutStore layout modes', () => {
 
     store.toggleAllPanels();
     expect(store.activeLayoutMode).toBe('slide');
+  });
+});
+
+describe('Groups panel registration', () => {
+  it('uses the ordinary panel capabilities and catalog metadata', () => {
+    expect(PANEL_CAPABILITIES.groups).toEqual({
+      isBase: false,
+      canFloat: true,
+      canClose: true,
+      canHide: true,
+      canTab: true,
+    });
+    expect(PANEL_METADATA.groups).toEqual({ title: 'Groups', icon: 'FILE_GROUP' });
+    expect(PanelIds).toContain(GROUPS_PANEL_ID);
+  });
+
+  it('supports close, reopen and float through the generic panel actions', () => {
+    const store = createStore();
+
+    store.closePanel(GROUPS_PANEL_ID);
+    expect(store.isPanelOpen(GROUPS_PANEL_ID)).toBe(false);
+    store.openPanel(GROUPS_PANEL_ID);
+    expect(store.isPanelOpen(GROUPS_PANEL_ID)).toBe(true);
+
+    store.undockPanel(GROUPS_PANEL_ID, { x: 500, y: 300, width: 360, height: 480 });
+    expect(store.floatingPanels.map((float) => float.panelIds)).toEqual([[GROUPS_PANEL_ID]]);
+    expect(store.isPanelOpen(GROUPS_PANEL_ID)).toBe(true);
   });
 });

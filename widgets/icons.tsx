@@ -39,6 +39,7 @@ import DELETE from 'resources/icons/delete.svg?react';
 // import DESELECT_ALL_ROUND from 'resources/icons/deselect-all-round.svg?react';
 import DOUBLE_CARET from 'resources/icons/double-caret.svg?react';
 import EDIT from 'resources/icons/edit.svg?react';
+import FILE_GROUP from 'resources/icons/file-group.svg?react';
 // import FILTER from 'resources/icons/filter.svg?react';
 import FILTER_DATE from 'resources/icons/filter-date.svg?react';
 import FILTER_FILE_TYPE from 'resources/icons/filter-file-type.svg?react';
@@ -148,6 +149,7 @@ const IconSet = {
   // DESELECT_ALL_ROUND: toSvg(DESELECT_ALL_ROUND),
   DOUBLE_CARET: toSvg(DOUBLE_CARET),
   EDIT: toSvg(EDIT),
+  FILE_GROUP: toSvg(FILE_GROUP),
   // FILTER: toSvg(FILTER),
   FILTER_DATE: toSvg(FILTER_DATE),
   FILTER_FILE_TYPE: toSvg(FILTER_FILE_TYPE),
