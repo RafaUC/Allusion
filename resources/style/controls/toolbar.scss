@@ -1,6 +1,5 @@
 [role='toolbar'] {
   position: relative;
-  isolation: isolate;
   display: flex;
   align-items: center;
   height: 3rem;
@@ -40,11 +39,17 @@
     }
   }
 
-  // Keep the alignment control outside the layout and behind normal toolbar
-  // content so it does not reduce available width or cover popovers.
+  // Keep regular controls above the floating alignment toggle, but let popovers
+  // use their existing global layer above both.
+  > :not(.toolbar-align-toggle):not([data-popover]) {
+    position: relative;
+    z-index: 1;
+  }
+
+  // Keep the alignment control outside the layout so it does not reduce width.
   .toolbar-align-toggle {
     position: absolute;
-    z-index: -1;
+    z-index: 0;
     top: 50%;
     right: 0;
     transform: translateY(-50%);
