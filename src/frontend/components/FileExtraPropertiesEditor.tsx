@@ -9,7 +9,7 @@ import { FileExtraPropertyMenuItems } from '../containers/ContentView/menu-items
 import { useComputed } from '../hooks/mobx';
 import { ExtraPropertySelector } from './ExtraPropertySelector';
 import { ClientFile } from '../entities/File';
-import { IComputedValue, runInAction } from 'mobx';
+import { IComputedValue } from 'mobx';
 import { IconSet } from 'widgets/icons';
 import { debounce } from 'common/timeout';
 import { IAction } from '../containers/types';
@@ -44,10 +44,11 @@ export const FileExtraPropertiesEditor = observer(
     menuPlacement,
     fillPanel = false,
   }: FileExtraPropertiesEditorProps) => {
-    const { uiStore, fileStore, extraPropertyStore } = useStore();
+    const { uiStore, extraPropertyStore } = useStore();
     const [editorState, dispatch] = useReducer(reducer, {
       editableNode: undefined,
     });
+    const [editingExtraPropertyId, setEditingExtraPropertyId] = useState<string>();
 
     const counter: ExtraPropertiesCounter = useComputed(() => {
       //Map of Clientstores: and a tuple of count, value
@@ -86,38 +87,13 @@ export const FileExtraPropertiesEditor = observer(
       },
       [files, uiStore],
     );
-    const onRename = useCallback(
-      (extraProperty: ClientExtraProperty) =>
-        runInAction(() => {
-          let found = 0;
-          if (files.length > 0) {
-            for (const file of files) {
-              if (file.extraProperties.has(extraProperty)) {
-                found = 1;
-                break;
-              }
-            }
-          }
-          if (found === 0) {
-            for (const file of fileStore.fileList) {
-              if (file && file.extraProperties.has(extraProperty)) {
-                found = 2;
-                uiStore.selectFile(file);
-                break;
-              }
-            }
-          }
-          if (found === 0) {
-            const firstfile = uiStore.firstFileInView;
-            if (firstfile) {
-              uiStore.selectFile(firstfile);
-              firstfile.setExtraProperty(extraProperty, -1);
-            }
-          }
-          dispatch(Factory.enableEditing(extraProperty.id));
-        }),
-      [fileStore.fileList, files, uiStore],
-    );
+    const onRename = useCallback((extraProperty: ClientExtraProperty) => {
+      setEditingExtraPropertyId(extraProperty.id);
+    }, []);
+
+    const onFinishRename = useCallback(() => {
+      setEditingExtraPropertyId(undefined);
+    }, []);
 
     const extraPropertySelectorButtonID = useId();
     const extraPropertySelectorButtonMenuID = useId();
@@ -127,6 +103,15 @@ export const FileExtraPropertiesEditor = observer(
         uiStore.openExtraPropertyRemoval(extraProperty),
       onRemoveExtraProperty: onRemove,
       onRenameExtraProperty: onRename,
+    });
+
+    const handleListContextMenu = ExtraPropertyContextMenu({
+      parentPopoverId: extraPropertySelectorButtonMenuID,
+      onDeleteExtraProperty: (extraProperty: ClientExtraProperty) =>
+        uiStore.openExtraPropertyRemoval(extraProperty),
+      onRemoveExtraProperty: onRemove,
+      onRenameExtraProperty: (extraProperty: ClientExtraProperty) =>
+        dispatch(Factory.enableEditing(extraProperty.id)),
     });
 
     // Autofocus on mount
@@ -199,6 +184,9 @@ export const FileExtraPropertiesEditor = observer(
                 onSelect={onSelect}
                 onChange={updateButtonPopover}
                 onContextMenu={handleContextMenu}
+                editingExtraPropertyId={editingExtraPropertyId}
+                onRenameExtraProperty={(extraProperty, name) => extraProperty.rename(name)}
+                onFinishRenameExtraProperty={onFinishRename}
               />
             </MenuButton>
           </div>
@@ -215,7 +203,7 @@ export const FileExtraPropertiesEditor = observer(
           dispatch={dispatch}
           counter={counter}
           onUpdate={onUpdate}
-          onContextMenu={handleContextMenu}
+          onContextMenu={handleListContextMenu}
         />
       </div>
     );

@@ -17,6 +17,7 @@ import { debounce } from 'common/timeout';
 import { useGalleryInputKeydownHandler } from '../hooks/useHandleInputKeydown';
 import { ExtraPropertiesCounter } from './FileExtraPropertiesEditor';
 import { ExtraPropertyType } from 'src/api/extraProperty';
+import type { ID } from 'src/api/id';
 
 interface IExtraPropertySelectorProps {
   counter?: ExtraPropertiesCounter;
@@ -25,6 +26,9 @@ interface IExtraPropertySelectorProps {
   disabled?: boolean;
   groupOnly?: boolean;
   onContextMenu?: (e: React.MouseEvent<HTMLElement>, extraProperty: ClientExtraProperty) => void;
+  editingExtraPropertyId?: ID;
+  onRenameExtraProperty?: (extraProperty: ClientExtraProperty, name: string) => void;
+  onFinishRenameExtraProperty?: () => void;
 }
 
 export function filterExtraPropertiesForSelector(
@@ -62,7 +66,16 @@ export function prioritizeExtraPropertiesForSelector(
 export const ExtraPropertySelector = (props: IExtraPropertySelectorProps) => {
   const gridId = useId();
   const tagSelectorID = useId();
-  const { counter, onSelect, onContextMenu, onChange, groupOnly = false } = props;
+  const {
+    counter,
+    onSelect,
+    onContextMenu,
+    onChange,
+    groupOnly = false,
+    editingExtraPropertyId,
+    onRenameExtraProperty,
+    onFinishRenameExtraProperty,
+  } = props;
   const [inputText, setInputText] = useState('');
 
   const inputRef = useRef<HTMLInputElement>(null);
@@ -170,6 +183,9 @@ export const ExtraPropertySelector = (props: IExtraPropertySelectorProps) => {
         onSelect={onSelect}
         onContextMenu={onContextMenu}
         groupOnly={groupOnly}
+        editingExtraPropertyId={editingExtraPropertyId}
+        onRenameExtraProperty={onRenameExtraProperty}
+        onFinishRenameExtraProperty={onFinishRenameExtraProperty}
       />
     </div>
   );
@@ -183,6 +199,9 @@ interface ExtraPropertyListProps {
   onSelect: (extraProperty: ClientExtraProperty) => void;
   groupOnly?: boolean;
   onContextMenu?: (e: React.MouseEvent<HTMLElement>, ExtraProperty: ClientExtraProperty) => void;
+  editingExtraPropertyId?: ID;
+  onRenameExtraProperty?: (extraProperty: ClientExtraProperty, name: string) => void;
+  onFinishRenameExtraProperty?: () => void;
 }
 
 const ExtraPropertyList = observer(
@@ -195,6 +214,9 @@ const ExtraPropertyList = observer(
       onSelect,
       onContextMenu,
       groupOnly = false,
+      editingExtraPropertyId,
+      onRenameExtraProperty,
+      onFinishRenameExtraProperty,
     }: ExtraPropertyListProps,
     ref: ForwardedRef<HTMLDivElement>,
   ) {
@@ -254,6 +276,9 @@ const ExtraPropertyList = observer(
               onSelect={onSelect}
               resetTextBox={resetTextBox}
               onContextMenu={onContextMenu}
+              isEditingName={editingExtraPropertyId === extraProperty.id}
+              onRenameExtraProperty={onRenameExtraProperty}
+              onFinishRenameExtraProperty={onFinishRenameExtraProperty}
             />
           );
         })}
@@ -284,6 +309,9 @@ interface ExtraPropertyOptionProps {
   onSelect: (extraProperty: ClientExtraProperty) => void;
   resetTextBox?: () => void;
   onContextMenu?: (e: React.MouseEvent<HTMLElement>, extraProperty: ClientExtraProperty) => void;
+  isEditingName?: boolean;
+  onRenameExtraProperty?: (extraProperty: ClientExtraProperty, name: string) => void;
+  onFinishRenameExtraProperty?: () => void;
 }
 
 export const ExtraPropertyOption = observer(
@@ -295,15 +323,72 @@ export const ExtraPropertyOption = observer(
     onSelect,
     resetTextBox,
     onContextMenu,
+    isEditingName = false,
+    onRenameExtraProperty,
+    onFinishRenameExtraProperty,
   }: ExtraPropertyOptionProps) => {
+    const inputRef = useRef<HTMLInputElement>(null);
+    const renameCommittedRef = useRef(false);
+    useEffect(() => {
+      if (isEditingName) {
+        renameCommittedRef.current = false;
+        inputRef.current?.focus();
+        inputRef.current?.select();
+      }
+    }, [isEditingName]);
+
+    const commitRename = useCallback(() => {
+      if (renameCommittedRef.current) {
+        return;
+      }
+      renameCommittedRef.current = true;
+      const input = inputRef.current;
+      if (input === null) {
+        onFinishRenameExtraProperty?.();
+        return;
+      }
+      const name = input.value.trim();
+      if (name.length > 0) {
+        onRenameExtraProperty?.(extraProperty, name);
+      }
+      onFinishRenameExtraProperty?.();
+    }, [extraProperty, onFinishRenameExtraProperty, onRenameExtraProperty]);
+
     const onclick = useCallback(() => {
+      if (isEditingName) {
+        return;
+      }
       onSelect(extraProperty);
       resetTextBox?.();
-    }, [onSelect, resetTextBox, extraProperty]);
+    }, [isEditingName, onSelect, resetTextBox, extraProperty]);
+
+    const value = isEditingName ? (
+      <input
+        ref={inputRef}
+        className="input"
+        type="text"
+        defaultValue={extraProperty.name}
+        onClick={(event) => event.stopPropagation()}
+        onBlur={commitRename}
+        onKeyDown={(event) => {
+          event.stopPropagation();
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            commitRename();
+          } else if (event.key === 'Escape') {
+            event.preventDefault();
+            renameCommittedRef.current = true;
+            onFinishRenameExtraProperty?.();
+          }
+        }}
+      />
+    ) : (
+      extraProperty.name
+    );
     return (
       <Row
         id={id}
-        value={extraProperty.name}
+        value={value}
         selected={selected}
         icon={<span>{IconSet.SMALL_ARROW_RIGHT}</span>}
         onClick={onclick}

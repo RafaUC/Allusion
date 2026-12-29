@@ -21,6 +21,7 @@ interface GroupSelectorProps {
 const GroupSelector = ({ activeGroupName, onSelect }: GroupSelectorProps) => {
   const { uiStore } = useStore();
   const [isOpen, setIsOpen] = useState(false);
+  const [editingGroupId, setEditingGroupId] = useState<string>();
   const popoverId = useId();
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const restoreFocusRef = useRef(false);
@@ -82,10 +83,11 @@ const GroupSelector = ({ activeGroupName, onSelect }: GroupSelectorProps) => {
   );
 
   const handleRenameGroup = useCallback((group: ClientExtraProperty) => {
-    const nextName = window.prompt('Rename group', group.name);
-    if (nextName !== null && nextName.trim().length > 0) {
-      group.rename(nextName.trim());
-    }
+    setEditingGroupId(group.id);
+  }, []);
+
+  const handleFinishRenameGroup = useCallback(() => {
+    setEditingGroupId(undefined);
   }, []);
 
   const handleDeleteGroup = useCallback(
@@ -185,6 +187,9 @@ const GroupSelector = ({ activeGroupName, onSelect }: GroupSelectorProps) => {
             groupOnly
             onSelect={handleSelect}
             onContextMenu={handleContextMenu}
+            editingExtraPropertyId={editingGroupId}
+            onRenameExtraProperty={(group, name) => group.rename(name)}
+            onFinishRenameExtraProperty={handleFinishRenameGroup}
           />
         </div>
       )}
