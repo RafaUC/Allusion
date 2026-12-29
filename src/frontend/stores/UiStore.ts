@@ -310,6 +310,9 @@ class UiStore {
   @observable extraPropertyToOverwrite:
     | { files: ClientFile[]; extraProperty: ClientExtraProperty; value: ExtraPropertyValue }
     | undefined = undefined;
+  @observable groupFilesToRemove:
+    | { files: ClientFile[]; group: ClientExtraProperty; isAllFilesSelected: boolean }
+    | undefined = undefined;
 
   // Promoted markdown content (Tier 3 detail surface owned by the anchor window)
   @observable markdownDetail: { title: string; content: string } | undefined = undefined;
@@ -1047,6 +1050,21 @@ class UiStore {
   @action.bound closeExtraPropertyOverwrite(): void {
     this.extraPropertyToOverwrite = undefined;
     this.openDialogs.delete('extra-property-overwrite');
+  }
+
+  // Groups
+  @action.bound openGroupFileRemoval(
+    files: ClientFile[],
+    group: ClientExtraProperty,
+    isAllFilesSelected: boolean,
+  ): void {
+    this.registerOpenDialog('group-file-removal');
+    this.groupFilesToRemove = { files, group, isAllFilesSelected };
+  }
+
+  @action.bound closeGroupFileRemoval(): void {
+    this.groupFilesToRemove = undefined;
+    this.openDialogs.delete('group-file-removal');
   }
 
   // Promoted markdown detail surface (explicit user intent from a tooltip card)

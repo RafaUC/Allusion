@@ -495,55 +495,7 @@ const GroupsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
     }
     const isAllFilesSelected = runInAction(() => uiStore.isAllFilesSelected);
     if (addedCount === 0) {
-      const fileCount = files.length;
-      const fileLabel = fileCount === 1 ? 'file' : 'files';
-      const confirmed = contentRef.current?.ownerDocument.defaultView?.confirm(
-        `Remove ${fileCount} selected ${fileLabel} from group "${groupName}"?`,
-      );
-      if (confirmed !== true) {
-        return;
-      }
-
-      if (isAllFilesSelected) {
-        let removalStatus: string | undefined;
-        await fileStore.dispatchToFilteredFiles(
-          async (batchFiles) => extraPropertyStore.removeFromFiles(batchFiles, selectedGroup),
-          undefined,
-          undefined,
-          (_total, _successCount, status) => {
-            removalStatus = status;
-          },
-        );
-        if (removalStatus !== 'success') {
-          announce(`Could not remove selected files from group "${groupName}".`);
-          AppToaster.show({
-            message: `Could not remove selected files from group "${groupName}".`,
-            type: 'error',
-            timeout: 5000,
-          });
-          return;
-        }
-        if (activeGroupIdRef.current === selectedGroup.id) {
-          void loadInitialPage(selectedGroup.id, gallerySyncEnabledRef.current);
-        }
-        announce(`Removed selected files from group "${groupName}".`);
-        AppToaster.show({
-          message: `Removed selected files from group "${groupName}".`,
-          type: 'success',
-          timeout: 3000,
-        });
-        return;
-      }
-
-      const selectedIds = new Set(files.map((file) => file.id));
-      extraPropertyStore.removeFromFiles(files, selectedGroup);
-      setFiles(filesRef.current.filter((file) => !selectedIds.has(file.id)));
-      announce(`Removed ${fileCount} ${fileLabel} from group "${groupName}".`);
-      AppToaster.show({
-        message: `Removed ${fileCount} ${fileLabel} from group "${groupName}".`,
-        type: 'success',
-        timeout: 3000,
-      });
+      uiStore.openGroupFileRemoval(files, selectedGroup, isAllFilesSelected);
       return;
     }
 
@@ -564,7 +516,7 @@ const GroupsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
         timeout: 5000,
       });
     }
-  }, [announce, extraPropertyStore, fileStore, loadInitialPage, selectedGroup, setFiles, uiStore]);
+  }, [extraPropertyStore, selectedGroup, uiStore]);
 
   const refreshGroupPage = useCallback(
     async (groupId: ID): Promise<void> => {

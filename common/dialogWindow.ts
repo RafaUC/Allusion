@@ -32,6 +32,7 @@ export const DIALOG_KEYS = [
   'extra-property-removal',
   'extra-property-unassign',
   'extra-property-overwrite',
+  'group-file-removal',
   'file-removal',
   'move-files-to-trash',
   'many-open-external',
