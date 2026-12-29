@@ -752,30 +752,50 @@ const GroupsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
         announce('Select a group before dropping files into it.');
         return;
       }
-      const droppedPaths = runInAction(() =>
-        absolutePaths.length > 0
-          ? Array.from(absolutePaths)
-          : Array.from(uiStore.fileSelection, (file) => file.absolutePath),
-      );
       if (absolutePaths.length === 0) {
-        console.debug('[GroupsPanel] External drop used the Gallery selection fallback.', {
-          selectedFileCount: droppedPaths.length,
-        });
+        announce('Could not resolve the dropped files.');
+        return;
       }
-      const draggedFileIds = await fileStore.resolveFileIdsByAbsolutePaths(droppedPaths);
+      const draggedFileIds = await fileStore.resolveFileIdsByAbsolutePaths(absolutePaths);
+      if (activeGroupIdRef.current !== groupId) {
+        return;
+      }
       if (draggedFileIds.length === 0) {
         announce('Could not resolve the dropped files.');
         return;
       }
 
+      const currentFiles = filesRef.current;
+      const targetIndex = currentFiles.findIndex((file) => file.id === targetFileId);
+      if (position === 'before' && targetIndex === 0 && hasMoreRef.current.before) {
+        announce('Load earlier files before dropping at the top of the group.');
+        return;
+      }
+      const draggedIds = new Set(draggedFileIds);
+      const insertIndex =
+        targetFileId === undefined
+          ? currentFiles.length
+          : targetIndex + (position === 'after' ? 1 : 0);
+      const hasDestinationAfterDrop =
+        targetIndex >= 0 &&
+        currentFiles.slice(insertIndex).some((file) => !draggedIds.has(file.id));
+      if (
+        (targetFileId === undefined || (targetIndex >= 0 && !hasDestinationAfterDrop)) &&
+        hasMoreRef.current.after
+      ) {
+        announce('Load more files before dropping at the end of the group.');
+        return;
+      }
+
       const updates = getExternalGroupRankUpdates(
-        filesRef.current,
+        currentFiles,
         groupId,
         draggedFileIds,
         targetFileId,
         position,
       );
       if (updates.length === 0) {
+        announce('Could not determine the drop position in the active group.');
         return;
       }
 
@@ -793,7 +813,7 @@ const GroupsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
         await refreshGroupPage(groupId);
       }
     },
-    [announce, extraPropertyStore, fileStore, refreshGroupPage, uiStore],
+    [announce, extraPropertyStore, fileStore, refreshGroupPage],
   );
 
   const handleFileClick = useCallback(

@@ -16,6 +16,11 @@ export type GroupFileRankUpdate = {
   rank: number | null; // null indicates removal of the rank for this file within the group
 };
 
+export type GroupFileRankOptions = {
+  /** Insert dropped files before existing members, or preserve an explicitly entered rank. */
+  collisionMode?: 'insert' | 'preserve';
+};
+
 // ToDo: Add an "exifTag" property to specify the corresponding EXIF tag each custom ExtraProperty targets.
 // This property should be made unique in Dexie to avoid duplicate mappings.
 // Additionally, define a set of default extraProperties.

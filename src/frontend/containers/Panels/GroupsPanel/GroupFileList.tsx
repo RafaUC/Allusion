@@ -1,3 +1,4 @@
+import { webUtils } from 'electron';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -16,7 +17,9 @@ import {
   formatGroupFileRank,
   getGroupDropPosition,
   getGroupFileRank,
+  getDroppedFilePaths,
   getGroupRowSelectionState,
+  isGroupDropInsideList,
   type GroupDropPosition,
   GroupsPanelOrientation,
 } from './groupPanelModel';
@@ -500,7 +503,7 @@ const GroupFileList = ({
     };
 
     const handleDragEnter = (event: DragEvent) => {
-      if (!isExternalFileDrag(event)) {
+      if (!isExternalFileDrag(event) || !isGroupDropInsideList(outerRef.current, event)) {
         return;
       }
       event.preventDefault();
@@ -512,7 +515,7 @@ const GroupFileList = ({
     };
 
     const handleDragOver = (event: DragEvent) => {
-      if (!isExternalFileDrag(event)) {
+      if (!isExternalFileDrag(event) || !isGroupDropInsideList(outerRef.current, event)) {
         return;
       }
       event.preventDefault();
@@ -541,7 +544,7 @@ const GroupFileList = ({
     };
 
     const handleDrop = (event: DragEvent) => {
-      if (!isExternalFileDrag(event)) {
+      if (!isExternalFileDrag(event) || !isGroupDropInsideList(outerRef.current, event)) {
         return;
       }
       event.preventDefault();
@@ -562,10 +565,9 @@ const GroupFileList = ({
         targetFileId !== undefined && row !== null && row !== undefined
           ? getGroupDropPosition(orientation, event, row.getBoundingClientRect())
           : 'after';
-      const absolutePaths = Array.from(event.dataTransfer?.files ?? [], (file) => {
-        const fileWithPath = file as File & { path?: string };
-        return fileWithPath.path;
-      }).filter((path): path is string => typeof path === 'string' && path.length > 0);
+      const absolutePaths = getDroppedFilePaths(event.dataTransfer?.files, (file) =>
+        webUtils.getPathForFile(file),
+      );
 
       if (absolutePaths.length === 0) {
         const uriList = event.dataTransfer?.getData('text/uri-list') ?? '';

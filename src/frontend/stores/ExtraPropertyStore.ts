@@ -334,7 +334,7 @@ class ExtraPropertyStore {
     if (group === undefined || !group.isGroup || group.type !== ExtraPropertyType.number) {
       return;
     }
-    await this.backend.updateGroupFileRanks(groupId, updates);
+    await this.backend.updateGroupFileRanks(groupId, updates, { collisionMode: 'insert' });
     await this.rootStore.fileStore.refetch({ preserveSlideModeIfActiveFileRemains: true });
   }
 
@@ -367,7 +367,9 @@ class ExtraPropertyStore {
       return false;
     }
 
-    await this.backend.updateGroupFileRanks(groupId, [{ fileId, rank }]);
+    await this.backend.updateGroupFileRanks(groupId, [{ fileId, rank }], {
+      collisionMode: 'insert',
+    });
     await this.rootStore.fileStore.refetch({ preserveSlideModeIfActiveFileRemains: true });
     return true;
   }

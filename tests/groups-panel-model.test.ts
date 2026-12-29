@@ -3,6 +3,7 @@ import {
   computePrependScrollOffset,
   formatGroupFileRank,
   getCenteredGroupScrollOffset,
+  getDroppedFilePaths,
   getGroupDropPosition,
   getGroupFileRank,
   getExternalGroupRankUpdates,
@@ -13,6 +14,7 @@ import {
   getInitialGroupPageHasMore,
   getInitialGroupScrollTarget,
   getSelectedGroupFileIds,
+  isGroupDropInsideList,
   mergeGroupFiles,
   moveGroupFileOptimistically,
   parseGallerySyncPreference,
@@ -239,17 +241,68 @@ describe('Groups panel paging model', () => {
     });
   });
 
-  it('assigns fractional positions for files dropped from Gallery', () => {
-    const files = [createFile('a', { 'group-a': 1 }), createFile('b', { 'group-a': 3 })];
+  it('uses the destination rank for Gallery drops and preserves dropped-file order', () => {
+    const files = [
+      createFile('a', { 'group-a': 0.5 }),
+      createFile('b', { 'group-a': 3.2 }),
+      createFile('c', { 'group-a': 8.7 }),
+    ];
 
-    const before = getExternalGroupRankUpdates(files, 'group-a', ['x', 'y'], 'b', 'before');
-    expect(before).toHaveLength(2);
-    expect(before[0].rank).toBeGreaterThan(1);
-    expect(before[0].rank).toBeLessThan(before[1].rank);
-    expect(before[1].rank).toBeLessThan(3);
-    expect(getExternalGroupRankUpdates(files, 'group-a', ['x'], undefined, 'after')).toEqual([
-      { fileId: 'x', rank: 4 },
+    expect(getExternalGroupRankUpdates(files, 'group-a', ['y', 'x', 'y'], 'b', 'before')).toEqual([
+      { fileId: 'y', rank: 3.2 },
+      { fileId: 'x', rank: 3.2 },
     ]);
+    expect(getExternalGroupRankUpdates(files, 'group-a', ['x'], 'b', 'after')).toEqual([
+      { fileId: 'x', rank: 8.7 },
+    ]);
+    expect(getExternalGroupRankUpdates(files, 'group-a', ['x', 'y'], 'c', 'after')).toEqual([
+      { fileId: 'x', rank: 9.7 },
+      { fileId: 'y', rank: 9.7 },
+    ]);
+    expect(getExternalGroupRankUpdates(files, 'group-a', ['x'], undefined, 'after')).toEqual([
+      { fileId: 'x', rank: 9.7 },
+    ]);
+    expect(getExternalGroupRankUpdates([], 'group-a', ['x', 'y'], undefined, 'after')).toEqual([
+      { fileId: 'x', rank: 1 },
+      { fileId: 'y', rank: 1 },
+    ]);
+  });
+
+  it('excludes existing dragged members when finding the Gallery drop destination', () => {
+    const files = [
+      createFile('a', { 'group-a': 10 }),
+      createFile('b', { 'group-a': 20 }),
+      createFile('c', { 'group-a': 30 }),
+      createFile('d', { 'group-a': 40 }),
+    ];
+
+    expect(getExternalGroupRankUpdates(files, 'group-a', ['b', 'c'], 'b', 'before')).toEqual([
+      { fileId: 'b', rank: 40 },
+      { fileId: 'c', rank: 40 },
+    ]);
+    expect(getExternalGroupRankUpdates(files, 'group-a', ['a', 'd'], 'c', 'after')).toEqual([
+      { fileId: 'a', rank: 31 },
+      { fileId: 'd', rank: 31 },
+    ]);
+    expect(
+      getExternalGroupRankUpdates(files, 'group-a', ['d', 'c', 'b', 'a'], 'b', 'after'),
+    ).toEqual([
+      { fileId: 'd', rank: 41 },
+      { fileId: 'c', rank: 41 },
+      { fileId: 'b', rank: 41 },
+      { fileId: 'a', rank: 41 },
+    ]);
+    expect(getExternalGroupRankUpdates(files, 'group-a', ['x'], 'missing', 'before')).toEqual([]);
+    expect(getExternalGroupRankUpdates(files, 'group-a', [], 'a', 'before')).toEqual([]);
+    expect(
+      getExternalGroupRankUpdates(
+        [createFile('a', { 'group-a': 1e20 })],
+        'group-a',
+        ['x'],
+        'a',
+        'after',
+      ),
+    ).toEqual([]);
   });
 
   it('derives active and selected row state from stable file IDs', () => {
@@ -267,6 +320,38 @@ describe('Groups panel paging model', () => {
       isActive: false,
       isSelected: true,
     });
+  });
+
+  it('resolves dropped file paths through the provided path reader and filters empty results', () => {
+    const files = [{ name: 'a.jpg' }, { name: 'browser-image' }, { name: 'b.jpg' }] as File[];
+    const getPath = jest.fn((file: File) => {
+      if (file.name === 'a.jpg') {
+        return 'C:\\images\\a.jpg';
+      }
+      return file.name === 'b.jpg' ? 'C:\\images\\b.jpg' : '';
+    });
+
+    expect(getDroppedFilePaths(files, getPath)).toEqual(['C:\\images\\a.jpg', 'C:\\images\\b.jpg']);
+    expect(getPath).toHaveBeenCalledTimes(3);
+    expect(getDroppedFilePaths(null, getPath)).toEqual([]);
+  });
+
+  it('accepts external drops only over the group list in its owning document', () => {
+    const inside = {} as Element;
+    const outside = {} as Element;
+    const elementFromPoint = jest.fn<Element | null, [number, number]>();
+    const contains = jest.fn((element: Element | null) => element === inside);
+    const list = { ownerDocument: { elementFromPoint }, contains } as unknown as HTMLElement;
+    const pointer = { clientX: 30, clientY: 40 };
+
+    elementFromPoint.mockReturnValue(inside);
+    expect(isGroupDropInsideList(list, pointer)).toBe(true);
+    expect(elementFromPoint).toHaveBeenCalledWith(30, 40);
+    elementFromPoint.mockReturnValue(outside);
+    expect(isGroupDropInsideList(list, pointer)).toBe(false);
+    elementFromPoint.mockReturnValue(null);
+    expect(isGroupDropInsideList(list, pointer)).toBe(false);
+    expect(isGroupDropInsideList(null, pointer)).toBe(false);
   });
 
   it('maps pointer positions to before/after drop positions by orientation', () => {

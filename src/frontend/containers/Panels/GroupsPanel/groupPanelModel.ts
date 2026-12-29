@@ -9,6 +9,13 @@ export type GroupsPanelOrientation = 'vertical' | 'horizontal';
 export type GroupPageMergeDirection = 'before' | 'after' | 'replace';
 export type GroupDropPosition = 'before' | 'after';
 
+export function getDroppedFilePaths(
+  files: ArrayLike<File> | null | undefined,
+  getPath: (file: File) => string,
+): string[] {
+  return Array.from(files ?? [], (file) => getPath(file)).filter((path) => path.length > 0);
+}
+
 // Keep the existing key so previously saved Gallery synchronization settings persist.
 export const GROUPS_PANEL_GALLERY_SYNC_STORAGE_KEY = 'groups-panel-recenter-active-file';
 export const GROUPS_PANEL_MIN_THUMBNAIL_SIZE = 40;
@@ -145,6 +152,17 @@ export interface GroupDropRect {
   height: number;
 }
 
+export function isGroupDropInsideList(
+  list: HTMLElement | null,
+  pointer: GroupDropPointer,
+): boolean {
+  if (list === null) {
+    return false;
+  }
+  const target = list.ownerDocument.elementFromPoint(pointer.clientX, pointer.clientY);
+  return target !== null && list.contains(target);
+}
+
 export function getGroupDropPosition(
   orientation: GroupsPanelOrientation,
   pointer: GroupDropPointer,
@@ -227,49 +245,30 @@ export function getExternalGroupRankUpdates(
     return [];
   }
 
-  let beforeRank: number | undefined;
-  let targetRank: number | undefined;
-  let afterRank: number | undefined;
-  if (targetIndex >= 0) {
-    targetRank = getGroupFileRank(files[targetIndex], groupId);
-    beforeRank = targetIndex > 0 ? getGroupFileRank(files[targetIndex - 1], groupId) : undefined;
-    afterRank =
-      targetIndex + 1 < files.length
-        ? getGroupFileRank(files[targetIndex + 1], groupId)
-        : undefined;
+  const draggedIds = new Set(uniqueDraggedIds);
+  const insertIndex = targetIndex < 0 ? files.length : targetIndex + (position === 'after' ? 1 : 0);
+  const destinationFile = files.slice(insertIndex).find((file) => !draggedIds.has(file.id));
+  const remainingFiles = files.filter((file) => !draggedIds.has(file.id));
+  const lastFile = remainingFiles.at(-1) ?? files.at(-1);
+  let rank: number;
+  if (destinationFile !== undefined) {
+    const destinationRank = getGroupFileRank(destinationFile, groupId);
+    if (destinationRank === undefined) {
+      return [];
+    }
+    rank = destinationRank;
+  } else if (lastFile !== undefined) {
+    const lastRank = getGroupFileRank(lastFile, groupId);
+    if (lastRank === undefined || !Number.isFinite(lastRank + 1) || lastRank + 1 <= lastRank) {
+      return [];
+    }
+    rank = lastRank + 1;
   } else {
-    const lastFile = files.at(-1);
-    beforeRank = lastFile !== undefined ? getGroupFileRank(lastFile, groupId) : undefined;
+    rank = 1;
   }
 
-  const updates: ExternalGroupRankUpdate[] = [];
-  if (targetIndex >= 0 && position === 'before') {
-    const start = beforeRank ?? (targetRank ?? targetIndex + 1) - 1;
-    const end = targetRank ?? targetIndex + 1;
-    for (let index = 0; index < uniqueDraggedIds.length; index++) {
-      const fraction = (index + 1) / (uniqueDraggedIds.length + 1);
-      updates.push({
-        fileId: uniqueDraggedIds[index],
-        rank: start + (end - start) * fraction,
-      });
-    }
-  } else if (targetIndex >= 0 && position === 'after') {
-    const start = targetRank ?? targetIndex + 1;
-    const end = afterRank ?? start + 1;
-    for (let index = 0; index < uniqueDraggedIds.length; index++) {
-      const fraction = (index + 1) / (uniqueDraggedIds.length + 1);
-      updates.push({
-        fileId: uniqueDraggedIds[index],
-        rank: start + (end - start) * fraction,
-      });
-    }
-  } else {
-    const firstRank = beforeRank ?? files.length;
-    for (let index = 0; index < uniqueDraggedIds.length; index++) {
-      updates.push({ fileId: uniqueDraggedIds[index], rank: firstRank + index + 1 });
-    }
-  }
-  return updates;
+  // Equal ranks let the backend put the dropped files first in their supplied order.
+  return uniqueDraggedIds.map((fileId) => ({ fileId, rank }));
 }
 
 export function setGroupFileRankOptimistically(
