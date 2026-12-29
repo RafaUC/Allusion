@@ -130,6 +130,10 @@ const GroupsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
   const activeFileId = uiStore.firstSelectedFile?.id;
   const selectedFileCount = uiStore.fileSelection.size;
   const selectedFileIds = getSelectedGroupFileIds(uiStore.fileSelection);
+  const isSelectionInActiveGroup =
+    selectedGroup !== undefined &&
+    selectedFileCount > 0 &&
+    Array.from(uiStore.fileSelection).every((file) => file.extraProperties.has(selectedGroup));
   const isSaving = fileStore.isSaving;
   const [announcement, setAnnouncement] = useState('');
   const announce = useCallback((message: string) => {
@@ -492,14 +496,67 @@ const GroupsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
     if (files.length === 0) {
       return;
     }
+    const isAllFilesSelected = runInAction(() => uiStore.isAllFilesSelected);
+    if (addedCount === 0) {
+      const fileCount = files.length;
+      const fileLabel = fileCount === 1 ? 'file' : 'files';
+      const confirmed = contentRef.current?.ownerDocument.defaultView?.confirm(
+        `Remove ${fileCount} selected ${fileLabel} from group "${groupName}"?`,
+      );
+      if (confirmed !== true) {
+        return;
+      }
+
+      if (isAllFilesSelected) {
+        let removalStatus: string | undefined;
+        await fileStore.dispatchToFilteredFiles(
+          async (batchFiles) => extraPropertyStore.removeFromFiles(batchFiles, selectedGroup),
+          undefined,
+          undefined,
+          (_total, _successCount, status) => {
+            removalStatus = status;
+          },
+        );
+        if (removalStatus !== 'success') {
+          announce(`Could not remove selected files from group "${groupName}".`);
+          AppToaster.show({
+            message: `Could not remove selected files from group "${groupName}".`,
+            type: 'error',
+            timeout: 5000,
+          });
+          return;
+        }
+        if (activeGroupIdRef.current === selectedGroup.id) {
+          void loadInitialPage(selectedGroup.id, true);
+        }
+        announce(`Removed selected files from group "${groupName}".`);
+        AppToaster.show({
+          message: `Removed selected files from group "${groupName}".`,
+          type: 'success',
+          timeout: 3000,
+        });
+        return;
+      }
+
+      const selectedIds = new Set(files.map((file) => file.id));
+      extraPropertyStore.removeFromFiles(files, selectedGroup);
+      setFiles(filesRef.current.filter((file) => !selectedIds.has(file.id)));
+      announce(`Removed ${fileCount} ${fileLabel} from group "${groupName}".`);
+      AppToaster.show({
+        message: `Removed ${fileCount} ${fileLabel} from group "${groupName}".`,
+        type: 'success',
+        timeout: 3000,
+      });
+      return;
+    }
+
     try {
       await extraPropertyStore.dispatchOnFiles(files, selectedGroup, undefined, false);
       AppToaster.show({
-        message:
-          addedCount > 0
-            ? `Added ${addedCount} ${addedCount === 1 ? 'file' : 'files'} to group "${groupName}".`
-            : `Selected files are already in group "${groupName}".`,
-        type: addedCount > 0 ? 'success' : 'info',
+        message: `Added ${addedCount} ${
+          addedCount === 1 ? 'file' : 'files'
+        } to group "${groupName}".`,
+        type: 'success',
         timeout: 3000,
       });
     } catch (error) {
@@ -510,7 +567,7 @@ const GroupsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
         timeout: 5000,
       });
     }
-  }, [extraPropertyStore, selectedGroup, uiStore]);
+  }, [announce, extraPropertyStore, fileStore, loadInitialPage, selectedGroup, setFiles, uiStore]);
 
   const refreshGroupPage = useCallback(
     async (groupId: ID): Promise<void> => {
@@ -928,9 +985,13 @@ const GroupsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
         <Toolbar controls="groups-panel-content" isCompact>
           <GroupSelector activeGroupName={selectedGroupName} onSelect={handleSelectGroup} />
           <ToolbarButton
-            icon={IconSet.PLUS}
-            text="Add selected"
-            tooltip="Add selected gallery files to the active group"
+            icon={isSelectionInActiveGroup ? IconSet.MINUS : IconSet.PLUS}
+            text={isSelectionInActiveGroup ? 'Remove selected' : 'Add selected'}
+            tooltip={
+              isSelectionInActiveGroup
+                ? 'Remove selected gallery files from the active group'
+                : 'Add selected gallery files to the active group'
+            }
             onClick={handleAddSelectedToGroup}
             disabled={selectedGroup === undefined || selectedFileCount === 0}
           />

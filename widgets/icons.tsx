@@ -68,6 +68,7 @@ import LOGO from 'resources/logo/svg/white/allusion-logomark-white.svg?react';
 // import LOGOMARK_BLACK from 'resources/logo/svg/full-color/allusion-logo-ver-fc-black.svg?react';
 // import LOGOMARK_WHITE from 'resources/logo/svg/full-color/allusion-logo-ver-fc-white.svg?react';
 import MEDIA from 'resources/icons/media.svg?react';
+import MINUS from 'resources/icons/minus.svg?react';
 import MENU_HAMBURGER from 'resources/icons/menu-hamburger.svg?react';
 import META_INFO from 'resources/icons/meta-info.svg?react';
 import META_INFO_2 from 'resources/icons/meta-info-2.svg?react';
@@ -179,6 +180,7 @@ const IconSet = {
   // LOGO_MARK_BLACK: toSvg(LOGOMARK_BLACK),
   // LOGO_MARK_WHITE: toSvg(LOGOMARK_WHITE),
   MEDIA: toSvg(MEDIA),
+  MINUS: toSvg(MINUS),
   MENU_HAMBURGER: toSvg(MENU_HAMBURGER),
   META_INFO: toSvg(META_INFO),
   META_INFO_2: toSvg(META_INFO_2),
