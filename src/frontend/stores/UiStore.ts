@@ -238,6 +238,9 @@ class UiStore {
   @observable isRememberSearchEnabled: boolean = true;
   /** Cursor that represents the first item in the viewport. Also acts as the current item shown in slide mode */
   @observable firstItem: Cursor | undefined;
+  /** One-shot request for the active gallery view to scroll a file into the center. */
+  @observable galleryScrollRequest: { fileId: ID; requestId: number } | undefined;
+  private galleryScrollRequestId = 0;
   @observable thumbnailSize: ThumbnailSize | number = 'medium';
   @observable thumbnailRadius: number = 1;
   @observable largeThumbFullResThreshold: number = 3840;
@@ -529,6 +532,17 @@ class UiStore {
     const index = clamp(item, 0, maxIndex);
     const file = this.rootStore.fileStore.fileList[index];
     this.firstItem = file ? this.rootStore.fileStore.toCursor(file) : undefined;
+  }
+
+  @action.bound requestGalleryScrollToFile(fileId: ID): void {
+    this.galleryScrollRequestId += 1;
+    this.galleryScrollRequest = { fileId, requestId: this.galleryScrollRequestId };
+  }
+
+  @action.bound clearGalleryScrollRequest(requestId: number): void {
+    if (this.galleryScrollRequest?.requestId === requestId) {
+      this.galleryScrollRequest = undefined;
+    }
   }
 
   @action setMethod(method: ViewMethod): void {
@@ -1278,15 +1292,20 @@ class UiStore {
     }
   }
 
-  @action.bound selectFile(file?: ClientFile, clear?: boolean): void {
+  @action.bound selectFile(file?: ClientFile | FileDTO, clear?: boolean): void {
     if (clear === true) {
       this.clearFileSelection();
     }
     if (!file) {
       return;
     }
-    this.fileSelection.add(file);
-    this.setFirstItem(this.rootStore.fileStore.getIndex(file.id));
+    const clientFile = file instanceof ClientFile ? file : this.rootStore.fileStore.get(file.id);
+    if (clientFile === undefined) {
+      this.setFirstItem(file);
+      return;
+    }
+    this.fileSelection.add(clientFile);
+    this.setFirstItem(this.rootStore.fileStore.getIndex(clientFile.id));
   }
 
   @action.bound deselectFile(file: ClientFile): void {

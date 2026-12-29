@@ -7,12 +7,13 @@ import {
 
 export type GroupsPanelOrientation = 'vertical' | 'horizontal';
 export type GroupPageMergeDirection = 'before' | 'after' | 'replace';
+export type GroupDropPosition = 'before' | 'after';
 
 export const GROUPS_PANEL_RECENTER_STORAGE_KEY = 'groups-panel-recenter-active-file';
 export const GROUPS_PANEL_MIN_THUMBNAIL_SIZE = 40;
-export const GROUPS_PANEL_ITEM_PADDING_TOTAL = 12;
-export const GROUPS_PANEL_ITEM_GAP = 4;
-export const GROUPS_PANEL_META_HEIGHT = 32;
+export const GROUPS_PANEL_ITEM_PADDING_TOTAL = 8;
+export const GROUPS_PANEL_ITEM_GAP = 2;
+export const GROUPS_PANEL_META_HEIGHT = 28;
 export const GROUPS_PANEL_VERTICAL_CHROME =
   GROUPS_PANEL_ITEM_PADDING_TOTAL + GROUPS_PANEL_ITEM_GAP + GROUPS_PANEL_META_HEIGHT;
 export const GROUPS_PANEL_PAGING_THRESHOLD = 4;
@@ -89,6 +90,127 @@ export function getGroupFileRank(file: FileDTO, groupId: ID): number | undefined
 
 export function formatGroupFileRank(rank: number | undefined): string {
   return rank === undefined ? '-' : String(rank);
+}
+
+export interface GroupRowSelectionState {
+  isActive: boolean;
+  isSelected: boolean;
+}
+
+export function getSelectedGroupFileIds(files: Iterable<{ id: ID }>): Set<ID> {
+  return new Set(Array.from(files, (file) => file.id));
+}
+
+export function getGroupRowSelectionState(
+  fileId: ID,
+  activeFileId: ID | undefined,
+  selectedFileIds: ReadonlySet<ID>,
+): GroupRowSelectionState {
+  return {
+    isActive: activeFileId === fileId,
+    isSelected: selectedFileIds.has(fileId),
+  };
+}
+
+export interface GroupDropPointer {
+  clientX: number;
+  clientY: number;
+}
+
+export interface GroupDropRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+export function getGroupDropPosition(
+  orientation: GroupsPanelOrientation,
+  pointer: GroupDropPointer,
+  rect: GroupDropRect,
+): GroupDropPosition {
+  if (orientation === 'horizontal') {
+    return pointer.clientX < rect.left + rect.width / 2 ? 'before' : 'after';
+  }
+  return pointer.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+}
+
+export interface OptimisticGroupUpdate {
+  files: FileDTO[];
+  rank: number;
+}
+
+export function moveGroupFileOptimistically(
+  files: readonly FileDTO[],
+  groupId: ID,
+  draggedFileId: ID,
+  targetFileId: ID,
+  position: GroupDropPosition,
+): OptimisticGroupUpdate | undefined {
+  if (draggedFileId === targetFileId) {
+    return undefined;
+  }
+  const draggedFile = files.find((file) => file.id === draggedFileId);
+  if (draggedFile === undefined) {
+    return undefined;
+  }
+  const nextFiles = [...files];
+  const draggedIndex = nextFiles.findIndex((file) => file.id === draggedFileId);
+  nextFiles.splice(draggedIndex, 1);
+  const targetIndex = nextFiles.findIndex((file) => file.id === targetFileId);
+  if (targetIndex < 0) {
+    return undefined;
+  }
+  const insertIndex = targetIndex + (position === 'after' ? 1 : 0);
+  const destinationFile = nextFiles.at(insertIndex);
+  const destinationRank =
+    destinationFile !== undefined ? getGroupFileRank(destinationFile, groupId) : undefined;
+  let rank = destinationRank ?? getGroupFileRank(draggedFile, groupId) ?? 1;
+  if (destinationFile === undefined) {
+    const lastFile = nextFiles.at(-1);
+    const lastRank = lastFile !== undefined ? getGroupFileRank(lastFile, groupId) : undefined;
+    if (lastRank !== undefined) {
+      const afterLastRank = lastRank + 1;
+      if (Number.isFinite(afterLastRank) && afterLastRank > lastRank) {
+        rank = afterLastRank;
+      }
+    }
+  }
+  nextFiles.splice(insertIndex, 0, {
+    ...draggedFile,
+    extraProperties: { ...draggedFile.extraProperties, [groupId]: rank },
+  });
+  return { files: nextFiles, rank };
+}
+
+export function setGroupFileRankOptimistically(
+  files: readonly FileDTO[],
+  groupId: ID,
+  fileId: ID,
+  rank: number,
+): OptimisticGroupUpdate | undefined {
+  const fileIndex = files.findIndex((file) => file.id === fileId);
+  if (fileIndex < 0) {
+    return undefined;
+  }
+  const file = files.at(fileIndex);
+  if (file === undefined) {
+    return undefined;
+  }
+  const nextFiles = [...files];
+  nextFiles.splice(fileIndex, 1);
+  let insertIndex = nextFiles.findIndex((other) => {
+    const otherRank = getGroupFileRank(other, groupId);
+    return otherRank === undefined || otherRank > rank;
+  });
+  if (insertIndex < 0) {
+    insertIndex = nextFiles.length;
+  }
+  nextFiles.splice(insertIndex, 0, {
+    ...file,
+    extraProperties: { ...file.extraProperties, [groupId]: rank },
+  });
+  return { files: nextFiles, rank };
 }
 
 /**

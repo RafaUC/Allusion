@@ -848,9 +848,21 @@ class FileStore {
     this.refetch();
   }
 
+  @action.bound private focusLoadedFileInGallery(fileId: ID): void {
+    const loadedFile = this.get(fileId);
+    if (loadedFile === undefined) {
+      return;
+    }
+    const { uiStore } = this.rootStore;
+    uiStore.selectFile(loadedFile, true);
+    uiStore.requestGalleryScrollToFile(loadedFile.id);
+  }
+
   @action.bound async viewExtraPropertyInGallery(
     extraProperty: ClientExtraProperty,
+    targetFile?: ClientFile | FileDTO,
   ): Promise<void> {
+    const { uiStore } = this.rootStore;
     const membership = new ClientExtraPropertySearchCriteria(
       undefined,
       'extraProperties',
@@ -858,11 +870,32 @@ class FileStore {
       'existsInFile',
     );
 
-    this.rootStore.uiStore.replaceSearchCriteriaWithoutRefetch(membership);
+    uiStore.replaceSearchCriteriaWithoutRefetch(membership);
     this.setOrderBy('extraProperties');
     this.setOrderByExtraProperty(extraProperty.id);
     this.setOrderDirection(OrderDirection.Asc);
+    if (targetFile !== undefined) {
+      // Use the clicked file as the query cursor so the refreshed page centers on it.
+      uiStore.clearFileSelection();
+      uiStore.setFirstItem(targetFile);
+    }
     await this.fetchFilesByQuery();
+    if (targetFile !== undefined) {
+      this.focusLoadedFileInGallery(targetFile.id);
+    }
+  }
+
+  @action.bound async revealFileInGallery(file: ClientFile | FileDTO): Promise<void> {
+    const { uiStore } = this.rootStore;
+    if (this.get(file.id) !== undefined) {
+      this.focusLoadedFileInGallery(file.id);
+      return;
+    }
+    // The file is outside the loaded gallery page: refetch with it as cursor and center it.
+    uiStore.clearFileSelection();
+    uiStore.setFirstItem(file);
+    await this.refetch();
+    this.focusLoadedFileInGallery(file.id);
   }
 
   @computed get activeAverageFetchTimeKey(): string {

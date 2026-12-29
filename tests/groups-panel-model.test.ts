@@ -3,14 +3,19 @@ import {
   computePrependScrollOffset,
   formatGroupFileRank,
   getCenteredGroupScrollOffset,
+  getGroupDropPosition,
   getGroupFileRank,
   getGroupNeighborLoadRequests,
   getGroupsPanelLayout,
   getGroupsPanelOrientation,
+  getGroupRowSelectionState,
   getInitialGroupPageHasMore,
   getInitialGroupScrollTarget,
+  getSelectedGroupFileIds,
   mergeGroupFiles,
+  moveGroupFileOptimistically,
   parseRecenterPreference,
+  setGroupFileRankOptimistically,
 } from '../src/frontend/containers/Panels/GroupsPanel/groupPanelModel';
 import {
   getCenteredGroupPageCounts,
@@ -65,18 +70,18 @@ describe('Groups panel paging model', () => {
   it('scales square thumbnails and rows to fill the cross-axis panel dimension', () => {
     expect(getGroupsPanelLayout(600, 400)).toEqual({
       orientation: 'horizontal',
-      thumbnailSize: 352,
-      itemSize: 364,
+      thumbnailSize: 362,
+      itemSize: 370,
     });
     expect(getGroupsPanelLayout(400, 600)).toEqual({
       orientation: 'vertical',
-      thumbnailSize: 388,
-      itemSize: 436,
+      thumbnailSize: 392,
+      itemSize: 430,
     });
     expect(getGroupsPanelLayout(0, 0)).toEqual({
       orientation: 'vertical',
       thumbnailSize: 40,
-      itemSize: 88,
+      itemSize: 78,
     });
     expect(getGroupsPanelLayout(600, 800).thumbnailSize).toBeGreaterThan(
       getGroupsPanelLayout(400, 600).thumbnailSize,
@@ -86,13 +91,13 @@ describe('Groups panel paging model', () => {
     );
     expect(getGroupsPanelLayout(2000, 600)).toEqual({
       orientation: 'horizontal',
-      thumbnailSize: 552,
-      itemSize: 564,
+      thumbnailSize: 562,
+      itemSize: 570,
     });
     expect(getGroupsPanelLayout(200, 100)).toEqual({
       orientation: 'horizontal',
-      thumbnailSize: 52,
-      itemSize: 64,
+      thumbnailSize: 62,
+      itemSize: 70,
     });
   });
 
@@ -215,5 +220,88 @@ describe('Groups panel paging model', () => {
     expect(computePrependScrollOffset(0, 1, 128)).toBe(128);
     expect(computePrependScrollOffset(0, 0, 52)).toBe(0);
     expect(computePrependScrollOffset(-100, 1, 52)).toBe(0);
+  });
+
+  it('derives active and selected row state from stable file IDs', () => {
+    const selectedIds = getSelectedGroupFileIds([{ id: 'a' }, { id: 'b' }]);
+    expect(selectedIds).toEqual(new Set(['a', 'b']));
+    expect(getGroupRowSelectionState('a', 'a', selectedIds)).toEqual({
+      isActive: true,
+      isSelected: true,
+    });
+    expect(getGroupRowSelectionState('c', 'a', selectedIds)).toEqual({
+      isActive: false,
+      isSelected: false,
+    });
+    expect(getGroupRowSelectionState('b', undefined, selectedIds)).toEqual({
+      isActive: false,
+      isSelected: true,
+    });
+  });
+
+  it('maps pointer positions to before/after drop positions by orientation', () => {
+    const rect = { left: 10, top: 20, width: 100, height: 40 };
+    expect(getGroupDropPosition('vertical', { clientX: 0, clientY: 30 }, rect)).toBe('before');
+    expect(getGroupDropPosition('vertical', { clientX: 0, clientY: 45 }, rect)).toBe('after');
+    expect(getGroupDropPosition('horizontal', { clientX: 50, clientY: 0 }, rect)).toBe('before');
+    expect(getGroupDropPosition('horizontal', { clientX: 70, clientY: 0 }, rect)).toBe('after');
+  });
+
+  it('moves a dropped row optimistically with splice and the destination member rank', () => {
+    const files = [
+      createFile('a', { 'group-1': 10 }),
+      createFile('b', { 'group-1': 20 }),
+      createFile('c', { 'group-1': 30 }),
+    ];
+    const movedAfter = moveGroupFileOptimistically(files, 'group-1', 'a', 'c', 'after');
+    expect(movedAfter?.rank).toBe(31);
+    expect(movedAfter?.files.map((file) => [file.id, file.extraProperties['group-1']])).toEqual([
+      ['b', 20],
+      ['c', 30],
+      ['a', 31],
+    ]);
+
+    const movedBefore = moveGroupFileOptimistically(files, 'group-1', 'c', 'a', 'before');
+    expect(movedBefore?.rank).toBe(10);
+    expect(movedBefore?.files.map((file) => [file.id, file.extraProperties['group-1']])).toEqual([
+      ['c', 10],
+      ['a', 10],
+      ['b', 20],
+    ]);
+
+    const movedMiddle = moveGroupFileOptimistically(files, 'group-1', 'a', 'b', 'after');
+    expect(movedMiddle?.rank).toBe(30);
+    expect(movedMiddle?.files.map((file) => [file.id, file.extraProperties['group-1']])).toEqual([
+      ['b', 20],
+      ['a', 30],
+      ['c', 30],
+    ]);
+
+    expect(moveGroupFileOptimistically(files, 'group-1', 'a', 'a', 'before')).toBeUndefined();
+    expect(moveGroupFileOptimistically(files, 'group-1', 'a', 'missing', 'after')).toBeUndefined();
+  });
+
+  it('applies a direct rank optimistically by splicing into value order without sorting', () => {
+    const files = [
+      createFile('a', { 'group-1': 1 }),
+      createFile('b', { 'group-1': 2 }),
+      createFile('c', { 'group-1': 3 }),
+    ];
+    expect(setGroupFileRankOptimistically(files, 'group-1', 'a', 2.5)?.files).toEqual([
+      files[1],
+      { ...files[0], extraProperties: { 'group-1': 2.5 } },
+      files[2],
+    ]);
+    expect(setGroupFileRankOptimistically(files, 'group-1', 'a', 5)?.files).toEqual([
+      files[1],
+      files[2],
+      { ...files[0], extraProperties: { 'group-1': 5 } },
+    ]);
+    expect(setGroupFileRankOptimistically(files, 'group-1', 'c', 0)?.files).toEqual([
+      { ...files[2], extraProperties: { 'group-1': 0 } },
+      files[0],
+      files[1],
+    ]);
+    expect(setGroupFileRankOptimistically(files, 'group-1', 'missing', 2)).toBeUndefined();
   });
 });

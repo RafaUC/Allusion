@@ -116,6 +116,22 @@ const ListGallery = observer(({ contentRect, select, lastSelectionIndex }: Galle
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isSlideMode, firstItem]);
 
+  // Center a file requested from another panel once it is present in the list.
+  const galleryScrollRequest = uiStore.galleryScrollRequest;
+  const fileListLastRefetch = fileStore.fileListLastRefetch;
+  useLayoutEffect(() => {
+    if (galleryScrollRequest === undefined) {
+      return;
+    }
+    const index = fileStore.getIndex(galleryScrollRequest.fileId);
+    if (index === undefined) {
+      return;
+    }
+    ref.current?.scrollToItem(index, 'center');
+    lastSelectionIndex.current = index;
+    uiStore.clearGalleryScrollRequest(galleryScrollRequest.requestId);
+  }, [fileListLastRefetch, fileStore, galleryScrollRequest, lastSelectionIndex, uiStore]);
+
   useEffect(() => {
     const onKeyDown = action((e: KeyboardEvent) => {
       // Home/End jump to the first/last file, also when nothing is selected

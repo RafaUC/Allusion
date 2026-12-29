@@ -1966,27 +1966,27 @@ function mapToDTO(
   };
 }
 
-async function getGroupRankDomain(
-  trx: Transaction<AllusionDB_SQL>,
-  groupId: ID,
-): Promise<'integer' | 'fractional'> {
-  const domain = await sql<{ memberCount: number; fractionalCount: number }>`
-    SELECT COUNT(*) AS memberCount,
-           SUM(
-             CASE
-               WHEN number_value IS NULL OR number_value != CAST(number_value AS INTEGER)
-               THEN 1
-               ELSE 0
-             END
-           ) AS fractionalCount
-    FROM ep_values
-    WHERE ep_id = ${groupId}
-  `.execute(trx);
-  const row = domain.rows[0];
-  return Number(row.fractionalCount ?? 0) === 0 ? 'integer' : 'fractional';
+type GroupRankRow = {
+  fileId: ID;
+  numberValue: number | null;
+};
+
+function isFiniteGroupRank(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
 }
 
-async function applyFractionalGroupRankUpdates(
+async function getGroupRankRows(
+  trx: Transaction<AllusionDB_SQL>,
+  groupId: ID,
+): Promise<GroupRankRow[]> {
+  return trx
+    .selectFrom('epValues')
+    .select(['fileId', 'numberValue'])
+    .where('epId', '=', groupId)
+    .execute();
+}
+
+async function applyExplicitGroupRankUpdates(
   trx: Transaction<AllusionDB_SQL>,
   groupId: ID,
   updates: GroupFileRankUpdate[],
@@ -2021,46 +2021,51 @@ async function applyFractionalGroupRankUpdates(
   }
 }
 
-async function applyIntegerGroupRankUpdates(
+async function normalizeGroupRanks(
   trx: Transaction<AllusionDB_SQL>,
   groupId: ID,
+  rows: GroupRankRow[],
   updates: GroupFileRankUpdate[],
 ): Promise<void> {
-  for (const { fileId, rank } of updates) {
-    if (rank === null) {
-      continue;
+  const updateOrder = new Map<ID, number>();
+  updates.forEach(({ fileId, rank }, index) => {
+    if (rank !== null && !updateOrder.has(fileId)) {
+      updateOrder.set(fileId, index);
     }
-    await trx
-      .updateTable('epValues')
-      .set({ numberValue: rank })
-      .where('fileId', '=', fileId)
-      .where('epId', '=', groupId)
-      .execute();
-  }
+  });
 
-  await sql`
-    WITH ordered AS (
-      SELECT file_id,
-             ROW_NUMBER() OVER (
-               ORDER BY number_value ASC, file_id ASC
-             ) AS new_rank
-      FROM ep_values
-      WHERE ep_id = ${groupId}
-    )
-    UPDATE ep_values
-    SET number_value = (
-      SELECT ordered.new_rank
-      FROM ordered
-      WHERE ordered.file_id = ep_values.file_id
-    )
-    WHERE ep_id = ${groupId}
-  `.execute(trx);
+  const ordered = [...rows].sort((a, b) => {
+    const rankA = isFiniteGroupRank(a.numberValue) ? a.numberValue : Number.POSITIVE_INFINITY;
+    const rankB = isFiniteGroupRank(b.numberValue) ? b.numberValue : Number.POSITIVE_INFINITY;
+    if (rankA !== rankB) {
+      return rankA < rankB ? -1 : 1;
+    }
 
-  for (const { fileId, rank } of updates) {
-    if (rank === null) {
+    const updateA = updateOrder.get(a.fileId);
+    const updateB = updateOrder.get(b.fileId);
+    if (updateA !== undefined || updateB !== undefined) {
+      if (updateA !== undefined && updateB === undefined) {
+        return -1;
+      }
+      if (updateA === undefined && updateB !== undefined) {
+        return 1;
+      }
+      if (updateA !== undefined && updateB !== undefined && updateA !== updateB) {
+        return updateA - updateB;
+      }
+    }
+
+    return a.fileId < b.fileId ? -1 : a.fileId > b.fileId ? 1 : 0;
+  });
+
+  for (let index = 0; index < ordered.length; index++) {
+    const row = ordered[index];
+    const newRank = index + 1;
+    if (row.numberValue !== newRank) {
       await trx
-        .deleteFrom('epValues')
-        .where('fileId', '=', fileId)
+        .updateTable('epValues')
+        .set({ numberValue: newRank })
+        .where('fileId', '=', row.fileId)
         .where('epId', '=', groupId)
         .execute();
     }
@@ -2072,11 +2077,21 @@ async function applyGroupRankUpdates(
   groupId: ID,
   updates: GroupFileRankUpdate[],
 ): Promise<void> {
-  const domain = await getGroupRankDomain(trx, groupId);
-  if (domain === 'integer') {
-    await applyIntegerGroupRankUpdates(trx, groupId, updates);
-  } else {
-    await applyFractionalGroupRankUpdates(trx, groupId, updates);
+  await applyExplicitGroupRankUpdates(trx, groupId, updates);
+  const rows = await getGroupRankRows(trx, groupId);
+  if (rows.length === 0) {
+    return;
+  }
+
+  const allFinite = rows.every((row) => isFiniteGroupRank(row.numberValue));
+  const uniqueCount = new Set(
+    rows.map((row) => (isFiniteGroupRank(row.numberValue) ? row.numberValue : null)),
+  ).size;
+  const hasDuplicates = !allFinite || uniqueCount !== rows.length;
+  const allIntegers = allFinite && rows.every((row) => Number.isInteger(row.numberValue as number));
+
+  if (allIntegers || hasDuplicates) {
+    await normalizeGroupRanks(trx, groupId, rows, updates);
   }
 }
 

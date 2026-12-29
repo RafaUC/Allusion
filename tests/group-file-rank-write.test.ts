@@ -118,4 +118,58 @@ describe('group file rank writes', () => {
 
     jest.restoreAllMocks();
   });
+
+  it('should normalize same-value updates uniquely with the updated file first and remove duplicates', async () => {
+    jest.spyOn(console, 'info').mockImplementation(() => {});
+    jest.spyOn(console, 'debug').mockImplementation(() => {});
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const backend = new Backend();
+    await backend.init(':memory:', undefined, jest.fn(), async () => {});
+    const location: LocationDTO = {
+      id: 'location-1',
+      path: 'C:/images',
+      dateAdded: new Date(1),
+      subLocations: [],
+      tags: [],
+      index: 0,
+      isWatchingFiles: false,
+    };
+    await backend.createLocation(location);
+    await backend.createExtraProperty(createExtraProperty('group-1', ExtraPropertyType.number));
+    await backend.createExtraProperty(createExtraProperty('group-2', ExtraPropertyType.number));
+
+    await backend.createFilesFromPath(location.path, [
+      createFile('file-a', [], { 'group-1': 1, 'group-2': 0.5 }),
+      createFile('file-b', [], { 'group-1': 2, 'group-2': 0.5 }),
+      createFile('file-c', [], { 'group-1': 3, 'group-2': 1.5 }),
+      createFile('file-d', [], { 'group-1': 4 }),
+    ]);
+    await backend.saveFiles([
+      createFile('file-a', [], { 'group-1': 1, 'group-2': 0.5 }),
+      createFile('file-b', [], { 'group-1': 2, 'group-2': 0.5 }),
+      createFile('file-c', [], { 'group-1': 3, 'group-2': 1.5 }),
+      createFile('file-d', [], { 'group-1': 4 }),
+    ]);
+
+    for (let repeat = 0; repeat < 5; repeat++) {
+      await backend.updateGroupFileRanks('group-1', [{ fileId: 'file-d', rank: 2 }]);
+    }
+    const group1Files = await backend.fetchFilesByID(['file-a', 'file-b', 'file-c', 'file-d']);
+    const group1Ranks = new Map(
+      group1Files.map((file) => [file.id, file.extraProperties['group-1']]),
+    );
+    expect(group1Ranks.get('file-a')).toBe(1);
+    expect(group1Ranks.get('file-d')).toBe(2);
+    expect(group1Ranks.get('file-b')).toBe(3);
+    expect(group1Ranks.get('file-c')).toBe(4);
+
+    await backend.updateGroupFileRanks('group-2', [{ fileId: 'file-a', rank: 0.5 }]);
+    const group2Files = await backend.fetchFilesByID(['file-a', 'file-b', 'file-c']);
+    const group2Ranks = group2Files.map((file) => file.extraProperties['group-2'] as number);
+    expect(group2Ranks.sort((a, b) => a - b)).toEqual([1, 2, 3]);
+    expect(new Set(group2Ranks).size).toBe(3);
+
+    jest.restoreAllMocks();
+  });
 });

@@ -104,6 +104,9 @@ const GroupSelector = ({ activeGroupName, onSelect }: GroupSelectorProps) => {
   );
 
   const label = activeGroupName ?? 'Select group';
+  const triggerTitle = activeGroupName
+    ? `Select group (active: ${activeGroupName})`
+    : 'Select group';
 
   return (
     <>
@@ -115,7 +118,7 @@ const GroupSelector = ({ activeGroupName, onSelect }: GroupSelectorProps) => {
         aria-expanded={isOpen}
         aria-controls={isOpen ? popoverId : undefined}
         aria-label={activeGroupName ? `Active group: ${activeGroupName}` : 'Select active group'}
-        title="Select group"
+        data-tooltip={triggerTitle}
         onClick={handleTriggerClick}
         onMouseDown={handleTriggerMouseDown}
       >

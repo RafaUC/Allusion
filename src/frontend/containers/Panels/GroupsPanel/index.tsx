@@ -14,7 +14,12 @@ import { useStore } from '../../../contexts/StoreContext';
 import { AppToaster } from '../../../components/Toaster';
 import type { ClientExtraProperty } from '../../../entities/ExtraProperty';
 import type { ClientFile } from '../../../entities/File';
-import ExtraPropertyStore from '../../../stores/ExtraPropertyStore';
+import {
+  ClientExtraPropertySearchCriteria,
+  ClientFileSearchCriteria,
+} from '../../../entities/SearchCriteria';
+import { ClientSearchGroup, isClientSearchGroup } from '../../../entities/SearchItem';
+import ExtraPropertyStore, { parseFiniteRank } from '../../../stores/ExtraPropertyStore';
 import GroupFileList, { GroupListData } from './GroupFileList';
 import GroupSelector from './GroupSelector';
 import {
@@ -24,11 +29,15 @@ import {
   getGroupsPanelLayout,
   getInitialGroupPageHasMore,
   getInitialGroupScrollTarget,
+  getSelectedGroupFileIds,
   GROUPS_PANEL_RECENTER_STORAGE_KEY,
+  GroupDropPosition,
   GroupListScrollTarget,
   GroupsPanelOrientation,
   mergeGroupFiles,
+  moveGroupFileOptimistically,
   parseRecenterPreference,
+  setGroupFileRankOptimistically,
 } from './groupPanelModel';
 
 type LoadState = 'idle' | 'loading' | 'ready' | 'error';
@@ -74,6 +83,34 @@ function storeRecenterPreference(enabled: boolean): void {
   }
 }
 
+function isGroupContentFilterActive(
+  searchRootGroup: ClientSearchGroup,
+  isQueryView: boolean,
+  groupId: ID,
+): boolean {
+  if (!isQueryView) {
+    return false;
+  }
+  const criteria: ClientFileSearchCriteria[] = [];
+  const collectCriteria = (group: ClientSearchGroup) => {
+    for (const child of group.children) {
+      if (isClientSearchGroup(child)) {
+        collectCriteria(child);
+      } else {
+        criteria.push(child);
+      }
+    }
+  };
+  collectCriteria(searchRootGroup);
+  const criterion = criteria.length === 1 ? criteria[0] : undefined;
+  return (
+    criterion instanceof ClientExtraPropertySearchCriteria &&
+    criterion.key === 'extraProperties' &&
+    criterion.operator === 'existsInFile' &&
+    criterion.value[0] === groupId
+  );
+}
+
 const GroupsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
   const { extraPropertyStore, fileStore, uiStore } = useStore();
 
@@ -87,10 +124,16 @@ const GroupsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
       ? activeGroupCandidate
       : undefined;
   const selectedGroupId = selectedGroup?.id;
+  const selectedGroupName = selectedGroup?.name;
 
-  const activeFileId = uiStore.firstItem?.id;
+  const activeFileId = uiStore.firstSelectedFile?.id;
   const selectedFileCount = uiStore.fileSelection.size;
+  const selectedFileIds = getSelectedGroupFileIds(uiStore.fileSelection);
   const isSaving = fileStore.isSaving;
+  const [announcement, setAnnouncement] = useState('');
+  const announce = useCallback((message: string) => {
+    setAnnouncement(message);
+  }, []);
   const [recenterEnabled, setRecenterEnabled] = useState<boolean>(readStoredRecenterPreference);
 
   const [loadState, setLoadState] = useState<LoadState>('idle');
@@ -270,8 +313,10 @@ const GroupsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
     }
     const updateSize = () => {
       const rect = container.getBoundingClientRect();
-      const width = Math.max(0, Math.round(rect.width));
-      const height = Math.max(0, Math.round(rect.height));
+      // Floor the measured size so the virtualized list never extends past its
+      // wrapper by a subpixel and creates scrollbars on the wrapper itself.
+      const width = Math.max(0, Math.floor(rect.width));
+      const height = Math.max(0, Math.floor(rect.height));
       setViewport((previous) =>
         previous.width === width && previous.height === height ? previous : { width, height },
       );
@@ -308,7 +353,7 @@ const GroupsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
       clearLoadState();
       return;
     }
-    void loadInitialPage(selectedGroupId, recenterEnabledRef.current);
+    void loadInitialPage(selectedGroupId, true);
   }, [selectedGroupId, loadInitialPage, clearLoadState]);
 
   // Refresh the visible group page once local file edits have been saved.
@@ -318,46 +363,110 @@ const GroupsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
     if (!wasSaving || isSaving || selectedGroupId === undefined) {
       return;
     }
-    void loadInitialPage(selectedGroupId, recenterEnabledRef.current);
+    void loadInitialPage(selectedGroupId, true);
   }, [isSaving, selectedGroupId, loadInitialPage]);
 
-  // Follow active Gallery file changes only while automatic recentering is enabled.
+  // Mirror the first explicitly selected Gallery file through UiStore state.
+  // Scrolling the Gallery changes firstItem frequently, but must not move the
+  // panel's active row. With automatic group switching enabled, switch to the
+  // first group on the newly selected file when it does not contain the active
+  // group. Otherwise scroll to the loaded file or refetch the active group
+  // centered on it as cursor.
   useLayoutEffect(() => {
     const previousActiveFileId = previousActiveFileIdRef.current;
     previousActiveFileIdRef.current = activeFileId;
     if (previousActiveFileId === activeFileId) {
       return;
     }
-    if (!recenterEnabledRef.current) {
-      return;
-    }
     const groupId = activeGroupIdRef.current;
+
+    if (activeFileId !== undefined && recenterEnabledRef.current) {
+      const { hasActiveGroup, firstGroupId } = runInAction(() => {
+        let hasActive = false;
+        let firstId: ID | undefined;
+        const clientFile = fileStore.get(activeFileId);
+        if (clientFile !== undefined) {
+          for (const extraProperty of clientFile.extraProperties.keys()) {
+            if (extraProperty.isGroup && extraProperty.type === ExtraPropertyType.number) {
+              if (extraProperty.id === groupId) {
+                hasActive = true;
+              }
+              if (firstId === undefined) {
+                firstId = extraProperty.id;
+              }
+            }
+          }
+        } else {
+          const dto = filesRef.current.find((file) => file.id === activeFileId);
+          if (dto !== undefined) {
+            for (const extraPropertyId of Object.keys(dto.extraProperties)) {
+              const extraProperty = extraPropertyStore.get(extraPropertyId);
+              if (
+                extraProperty !== undefined &&
+                extraProperty.isGroup &&
+                extraProperty.type === ExtraPropertyType.number
+              ) {
+                if (extraPropertyId === groupId) {
+                  hasActive = true;
+                }
+                if (firstId === undefined) {
+                  firstId = extraPropertyId;
+                }
+              }
+            }
+          }
+        }
+        return { hasActiveGroup: hasActive, firstGroupId: firstId };
+      });
+      if (!hasActiveGroup && firstGroupId !== undefined && firstGroupId !== groupId) {
+        extraPropertyStore.setActiveGroup(firstGroupId);
+        return;
+      }
+    }
+
     if (groupId === undefined) {
       return;
     }
+    if (activeFileId !== undefined) {
+      const index = filesRef.current.findIndex((file) => file.id === activeFileId);
+      if (index >= 0) {
+        listRef.current?.scrollToItem(index, 'center');
+        return;
+      }
+    }
+    if (activeFileId === undefined) {
+      return;
+    }
     void loadInitialPage(groupId, true);
-  }, [activeFileId, loadInitialPage]);
+  }, [activeFileId, extraPropertyStore, fileStore, loadInitialPage]);
 
   const handleSelectGroup = useCallback(
     (group: ClientExtraProperty) => {
+      let groupName = '';
+      runInAction(() => {
+        groupName = group.name;
+      });
       extraPropertyStore.setActiveGroup(group.id);
+      announce(`Active group: ${groupName}`);
     },
-    [extraPropertyStore],
+    [announce, extraPropertyStore],
   );
 
   const handleReload = useCallback(() => {
     if (selectedGroupId === undefined) {
       return;
     }
-    void loadInitialPage(selectedGroupId, recenterEnabledRef.current);
-  }, [selectedGroupId, loadInitialPage]);
+    announce(`Reloading group ${selectedGroupName ?? ''}.`);
+    void loadInitialPage(selectedGroupId, true);
+  }, [announce, loadInitialPage, selectedGroupId, selectedGroupName]);
 
   const handleToggleRecenter = useCallback(() => {
     const nextValue = !recenterEnabledRef.current;
     recenterEnabledRef.current = nextValue;
     setRecenterEnabled(nextValue);
     storeRecenterPreference(nextValue);
-  }, []);
+    announce(`Automatic group switching ${nextValue ? 'enabled' : 'disabled'}.`);
+  }, [announce]);
 
   const handleViewInGallery = useCallback(() => {
     if (selectedGroup === undefined) {
@@ -405,6 +514,180 @@ const GroupsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
       });
     }
   }, [extraPropertyStore, selectedGroup, uiStore]);
+
+  const refreshGroupPage = useCallback(
+    async (groupId: ID): Promise<void> => {
+      const generation = ++loadGenerationRef.current;
+      const activeFileToCenter = recenterEnabledRef.current ? activeFileIdRef.current : undefined;
+      try {
+        const page = await extraPropertyStore.fetchFirstGroupPage(
+          groupId,
+          GROUP_PAGE_SIZE,
+          activeFileToCenter,
+        );
+        if (generation !== loadGenerationRef.current) {
+          return;
+        }
+        const nextFiles = mergeGroupFiles([], page.files, 'replace').files;
+        hasMoreRef.current = getInitialGroupPageHasMore(
+          nextFiles,
+          activeFileToCenter,
+          GROUP_PAGE_SIZE,
+        );
+        pagingBeforeRef.current = false;
+        pagingAfterRef.current = false;
+        pendingPrependCountRef.current = 0;
+        setPagingError(undefined);
+        setPagingRequestCount(0);
+        setErrorMessage(undefined);
+        setFiles(nextFiles);
+        updateLoadState('ready');
+      } catch (error) {
+        if (generation !== loadGenerationRef.current) {
+          return;
+        }
+        console.error('Could not refresh group files', error);
+        announce('Could not refresh the group files.');
+      }
+    },
+    [announce, extraPropertyStore, setFiles, updateLoadState],
+  );
+
+  const handleReorder = useCallback(
+    (draggedFileId: ID, targetFileId: ID, position: GroupDropPosition) => {
+      const groupId = activeGroupIdRef.current;
+      if (groupId === undefined) {
+        return;
+      }
+      const currentFiles = filesRef.current;
+      const targetIndex = currentFiles.findIndex((file) => file.id === targetFileId);
+      if (targetIndex < 0) {
+        return;
+      }
+      if (position === 'before' && targetIndex === 0 && hasMoreRef.current.before) {
+        announce('Load earlier files before dropping at the top of the group.');
+        return;
+      }
+      if (
+        position === 'after' &&
+        targetIndex === currentFiles.length - 1 &&
+        hasMoreRef.current.after
+      ) {
+        announce('Load more files before dropping at the end of the group.');
+        return;
+      }
+
+      const optimistic = moveGroupFileOptimistically(
+        currentFiles,
+        groupId,
+        draggedFileId,
+        targetFileId,
+        position,
+      );
+      if (optimistic === undefined) {
+        return;
+      }
+      const draggedName = currentFiles.find((file) => file.id === draggedFileId)?.name ?? 'File';
+      // The same approximate rank drives both the optimistic row state and the backend update.
+      const writePromise = extraPropertyStore.moveFileInGroup(
+        groupId,
+        draggedFileId,
+        optimistic.rank,
+      );
+      setFiles(optimistic.files);
+
+      void (async () => {
+        try {
+          const moved = await writePromise;
+          if (!moved) {
+            announce(`Could not move ${draggedName}.`);
+            await refreshGroupPage(groupId);
+            return;
+          }
+          await refreshGroupPage(groupId);
+          const trueRank = filesRef.current.find((file) => file.id === draggedFileId)
+            ?.extraProperties[groupId];
+          announce(
+            typeof trueRank === 'number' && Number.isFinite(trueRank)
+              ? `Moved ${draggedName} to rank ${trueRank}.`
+              : `Moved ${draggedName}.`,
+          );
+        } catch (error) {
+          console.error('Could not reorder group files', error);
+          announce(`Could not move ${draggedName}.`);
+          await refreshGroupPage(groupId);
+        }
+      })();
+    },
+    [announce, extraPropertyStore, refreshGroupPage, setFiles],
+  );
+
+  const handleRankEdit = useCallback(
+    (fileId: ID, input: string): Promise<boolean> => {
+      const groupId = activeGroupIdRef.current;
+      if (groupId === undefined) {
+        return Promise.resolve(false);
+      }
+      const parsedRank = parseFiniteRank(input);
+      if (parsedRank === undefined) {
+        announce('Enter a finite numeric rank.');
+        return Promise.resolve(false);
+      }
+      const currentFiles = filesRef.current;
+      const optimistic = setGroupFileRankOptimistically(currentFiles, groupId, fileId, parsedRank);
+      if (optimistic === undefined) {
+        return Promise.resolve(false);
+      }
+      const fileName = currentFiles.find((file) => file.id === fileId)?.name ?? 'File';
+      const writePromise = extraPropertyStore.setFileRankInGroup(groupId, fileId, input);
+      setFiles(optimistic.files);
+
+      void (async () => {
+        try {
+          const updated = await writePromise;
+          if (!updated) {
+            announce(`Could not update rank for ${fileName}.`);
+            await refreshGroupPage(groupId);
+            return;
+          }
+          await refreshGroupPage(groupId);
+          const trueRank = filesRef.current.find((file) => file.id === fileId)?.extraProperties[
+            groupId
+          ];
+          announce(
+            typeof trueRank === 'number' && Number.isFinite(trueRank)
+              ? `Set rank for ${fileName} to ${trueRank}.`
+              : `Set rank for ${fileName} to ${parsedRank}.`,
+          );
+        } catch (error) {
+          console.error('Could not update group file rank', error);
+          announce(`Could not update rank for ${fileName}.`);
+          await refreshGroupPage(groupId);
+        }
+      })();
+      return Promise.resolve(true);
+    },
+    [announce, extraPropertyStore, refreshGroupPage, setFiles],
+  );
+
+  const handleFileClick = useCallback(
+    (file: FileDTO) => {
+      const group = selectedGroup;
+      if (group === undefined) {
+        return;
+      }
+      const isViewingGroup = runInAction(() =>
+        isGroupContentFilterActive(uiStore.searchRootGroup, fileStore.showsQueryContent, group.id),
+      );
+      const revealPromise = isViewingGroup
+        ? fileStore.revealFileInGallery(file)
+        : fileStore.viewExtraPropertyInGallery(group, file);
+      void revealPromise.catch((error) => {
+        console.error('Could not reveal group file in gallery', error);
+      });
+    },
+    [fileStore, selectedGroup, uiStore],
+  );
 
   const handleRetryPaging = useCallback(() => {
     if (pagingError === undefined) {
@@ -560,6 +843,9 @@ const GroupsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
           id="groups-panel-list"
           className="groups-panel-list-wrapper"
           data-orientation={orientation}
+          role="listbox"
+          aria-multiselectable="true"
+          aria-label={selectedGroupName ? `Files in group ${selectedGroupName}` : 'Group files'}
           aria-busy={pagingRequestCount > 0}
         >
           <GroupFileList
@@ -572,9 +858,14 @@ const GroupsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
             width={viewport.width}
             height={viewport.height}
             initialScrollOffset={initialScrollOffsetRef.current}
+            activeFileId={activeFileId}
+            selectedFileIds={selectedFileIds}
             listRef={listRef}
             onScroll={handleScroll}
             onVisibleRange={handleVisibleRange}
+            onRankEdit={handleRankEdit}
+            onFileClick={handleFileClick}
+            onReorder={handleReorder}
           />
         </div>
         {pagingError !== undefined && (
@@ -604,6 +895,9 @@ const GroupsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
       className={`groups-panel-content groups-panel-content--${orientation}`}
     >
       {panelBody}
+      <div className="groups-panel-live-region" role="status" aria-live="polite" aria-atomic="true">
+        {announcement}
+      </div>
     </div>
   );
 
@@ -616,7 +910,7 @@ const GroupsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
       {...props}
       headerToolbar={
         <Toolbar controls="groups-panel-content" isCompact>
-          <GroupSelector activeGroupName={selectedGroup?.name} onSelect={handleSelectGroup} />
+          <GroupSelector activeGroupName={selectedGroupName} onSelect={handleSelectGroup} />
           <ToolbarButton
             icon={IconSet.PLUS}
             text="Add selected"
@@ -633,15 +927,15 @@ const GroupsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
           />
           <ToolbarButton
             icon={IconSet.PREVIEW}
-            text="Auto-recenter"
-            tooltip="Recenter on the active gallery file when it changes"
+            text="Auto-switch group"
+            tooltip="Switch to the first group of the active gallery file when it changes"
             onClick={handleToggleRecenter}
             pressed={recenterEnabled}
           />
           <ToolbarButton
             icon={IconSet.VIEW_GRID}
-            text="View in Gallery"
-            tooltip="Replace Gallery filters and sort by this group's rank"
+            text="View group in main gallery"
+            tooltip="Show this group in the main gallery"
             onClick={handleViewInGallery}
             disabled={
               selectedGroup === undefined || loadState === 'loading' || loadState === 'error'
