@@ -209,22 +209,29 @@ const VirtualizedRenderer = observer(
 
     // Center a file requested from another panel once its layout is ready.
     const galleryScrollRequest = uiStore.galleryScrollRequest;
+    const galleryScrollFileId = galleryScrollRequest?.fileId;
+    const galleryScrollRequestId = galleryScrollRequest?.requestId;
     const fileListLastRefetch = fileStore.fileListLastRefetch;
     useLayoutEffect(() => {
-      if (galleryScrollRequest === undefined || layoutReadyRefetch !== fileListLastRefetch) {
+      if (
+        galleryScrollFileId === undefined ||
+        galleryScrollRequestId === undefined ||
+        layoutReadyRefetch !== fileListLastRefetch
+      ) {
         return;
       }
-      const index = fileStore.getIndex(galleryScrollRequest.fileId);
+      const index = fileStore.getIndex(galleryScrollFileId);
       if (index === undefined) {
         return;
       }
       scrollToIndex(index, 'center');
       lastSelectionIndex.current = index;
-      uiStore.clearGalleryScrollRequest(galleryScrollRequest.requestId);
+      uiStore.clearGalleryScrollRequest(galleryScrollRequestId);
     }, [
       fileListLastRefetch,
       fileStore,
-      galleryScrollRequest,
+      galleryScrollFileId,
+      galleryScrollRequestId,
       layoutReadyRefetch,
       lastSelectionIndex,
       scrollToIndex,
