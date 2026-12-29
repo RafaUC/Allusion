@@ -30,13 +30,13 @@ import {
   getInitialGroupPageHasMore,
   getInitialGroupScrollTarget,
   getSelectedGroupFileIds,
-  GROUPS_PANEL_RECENTER_STORAGE_KEY,
+  GROUPS_PANEL_GALLERY_SYNC_STORAGE_KEY,
   GroupDropPosition,
   GroupListScrollTarget,
   GroupsPanelOrientation,
   mergeGroupFiles,
   moveGroupFileOptimistically,
-  parseRecenterPreference,
+  parseGallerySyncPreference,
   resolveActiveGroupForFile,
   setGroupFileRankOptimistically,
 } from './groupPanelModel';
@@ -62,25 +62,27 @@ function getErrorMessage(error: unknown): string {
   return 'Unknown error';
 }
 
-function readStoredRecenterPreference(): boolean {
+function readStoredGallerySyncPreference(): boolean {
   if (typeof window === 'undefined') {
     return true;
   }
   try {
-    return parseRecenterPreference(window.localStorage.getItem(GROUPS_PANEL_RECENTER_STORAGE_KEY));
+    return parseGallerySyncPreference(
+      window.localStorage.getItem(GROUPS_PANEL_GALLERY_SYNC_STORAGE_KEY),
+    );
   } catch {
     return true;
   }
 }
 
-function storeRecenterPreference(enabled: boolean): void {
+function storeGallerySyncPreference(enabled: boolean): void {
   if (typeof window === 'undefined') {
     return;
   }
   try {
-    window.localStorage.setItem(GROUPS_PANEL_RECENTER_STORAGE_KEY, JSON.stringify(enabled));
+    window.localStorage.setItem(GROUPS_PANEL_GALLERY_SYNC_STORAGE_KEY, JSON.stringify(enabled));
   } catch (error) {
-    console.warn('Could not persist group recenter preference', error);
+    console.warn('Could not persist Gallery synchronization preference', error);
   }
 }
 
@@ -139,7 +141,9 @@ const GroupsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
   const announce = useCallback((message: string) => {
     setAnnouncement(message);
   }, []);
-  const [recenterEnabled, setRecenterEnabled] = useState<boolean>(readStoredRecenterPreference);
+  const [gallerySyncEnabled, setGallerySyncEnabled] = useState<boolean>(
+    readStoredGallerySyncPreference,
+  );
 
   const [loadState, setLoadState] = useState<LoadState>('idle');
   const loadStateRef = useRef<LoadState>('idle');
@@ -165,10 +169,10 @@ const GroupsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
 
   const activeGroupIdRef = useRef<ID | undefined>(selectedGroupId);
   const activeFileIdRef = useRef<ID | undefined>(activeFileId);
-  const recenterEnabledRef = useRef(recenterEnabled);
+  const gallerySyncEnabledRef = useRef(gallerySyncEnabled);
   activeGroupIdRef.current = selectedGroupId;
   activeFileIdRef.current = activeFileId;
-  recenterEnabledRef.current = recenterEnabled;
+  gallerySyncEnabledRef.current = gallerySyncEnabled;
 
   const loadGenerationRef = useRef(0);
   const pagingBeforeRef = useRef(false);
@@ -180,6 +184,7 @@ const GroupsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
   const anchorIndexRef = useRef(0);
 
   const previousActiveFileIdRef = useRef(activeFileId);
+  const previousGallerySyncEnabledRef = useRef(gallerySyncEnabled);
   const wasSavingRef = useRef(isSaving);
   const renderedOrientationRef = useRef<GroupsPanelOrientation>('vertical');
   const listKeyRef = useRef(0);
@@ -342,8 +347,8 @@ const GroupsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
 
   // Persist the preference to the panel store while keeping localStorage as the source on load.
   useLayoutEffect(() => {
-    extraPropertyStore.setGroupActiveFileRecenteringEnabled(recenterEnabled);
-  }, [extraPropertyStore, recenterEnabled]);
+    extraPropertyStore.setGroupGallerySyncEnabled(gallerySyncEnabled);
+  }, [extraPropertyStore, gallerySyncEnabled]);
 
   // Invalidate pending requests when the panel unmounts.
   useLayoutEffect(() => {
@@ -358,7 +363,7 @@ const GroupsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
       clearLoadState();
       return;
     }
-    void loadInitialPage(selectedGroupId, true);
+    void loadInitialPage(selectedGroupId, gallerySyncEnabledRef.current);
   }, [selectedGroupId, loadInitialPage, clearLoadState]);
 
   // Refresh the visible group page once local file edits have been saved.
@@ -368,27 +373,24 @@ const GroupsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
     if (!wasSaving || isSaving || selectedGroupId === undefined) {
       return;
     }
-    void loadInitialPage(selectedGroupId, true);
+    void loadInitialPage(selectedGroupId, gallerySyncEnabledRef.current);
   }, [isSaving, selectedGroupId, loadInitialPage]);
 
-  // Mirror the first explicitly selected Gallery file through UiStore state.
-  // Scrolling the Gallery changes firstItem frequently, but must not move the
-  // panel's active row. With automatic group switching enabled, switch to the
-  // first group on the newly selected file when it does not contain the active
-  // group. Otherwise scroll to the loaded file or refetch the active group
-  // centered on it as cursor.
+  // Synchronize Gallery selection only while this panel is linked to the Gallery.
   useLayoutEffect(() => {
     const previousActiveFileId = previousActiveFileIdRef.current;
+    const wasGallerySyncEnabled = previousGallerySyncEnabledRef.current;
     previousActiveFileIdRef.current = activeFileId;
-    if (previousActiveFileId === activeFileId) {
+    previousGallerySyncEnabledRef.current = gallerySyncEnabled;
+    if (
+      !gallerySyncEnabled ||
+      (wasGallerySyncEnabled && previousActiveFileId === activeFileId) ||
+      activeFileId === undefined
+    ) {
       return;
     }
 
     const groupId = activeGroupIdRef.current;
-    if (activeFileId === undefined) {
-      return;
-    }
-
     const fileGroupIds = runInAction(() => {
       const groupIds: ID[] = [];
       const clientFile = fileStore.get(activeFileId);
@@ -417,19 +419,13 @@ const GroupsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
     });
 
     const { hasActiveGroup, firstGroupId } = resolveActiveGroupForFile(fileGroupIds, groupId);
-
-    // A selected file outside every group does not belong in this panel view.
-    // Exit before replacing the list, avoiding an unnecessary loading flash.
     if (firstGroupId === undefined) {
       return;
     }
-    if (recenterEnabledRef.current && (groupId === undefined || !hasActiveGroup)) {
+    if (groupId === undefined || !hasActiveGroup) {
       if (firstGroupId !== groupId) {
         extraPropertyStore.setActiveGroup(firstGroupId);
       }
-      return;
-    }
-    if (groupId === undefined || !hasActiveGroup) {
       return;
     }
 
@@ -439,7 +435,7 @@ const GroupsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
       return;
     }
     void loadInitialPage(groupId, true);
-  }, [activeFileId, extraPropertyStore, fileStore, loadInitialPage]);
+  }, [activeFileId, extraPropertyStore, fileStore, gallerySyncEnabled, loadInitialPage]);
 
   const handleSelectGroup = useCallback(
     (group: ClientExtraProperty) => {
@@ -458,15 +454,15 @@ const GroupsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
       return;
     }
     announce(`Reloading group ${selectedGroupName ?? ''}.`);
-    void loadInitialPage(selectedGroupId, true);
+    void loadInitialPage(selectedGroupId, gallerySyncEnabledRef.current);
   }, [announce, loadInitialPage, selectedGroupId, selectedGroupName]);
 
-  const handleToggleRecenter = useCallback(() => {
-    const nextValue = !recenterEnabledRef.current;
-    recenterEnabledRef.current = nextValue;
-    setRecenterEnabled(nextValue);
-    storeRecenterPreference(nextValue);
-    announce(`Automatic group switching ${nextValue ? 'enabled' : 'disabled'}.`);
+  const handleToggleGallerySync = useCallback(() => {
+    const nextValue = !gallerySyncEnabledRef.current;
+    gallerySyncEnabledRef.current = nextValue;
+    setGallerySyncEnabled(nextValue);
+    storeGallerySyncPreference(nextValue);
+    announce(`Gallery synchronization ${nextValue ? 'enabled' : 'disabled'}.`);
   }, [announce]);
 
   const handleViewInGallery = useCallback(() => {
@@ -527,7 +523,7 @@ const GroupsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
           return;
         }
         if (activeGroupIdRef.current === selectedGroup.id) {
-          void loadInitialPage(selectedGroup.id, true);
+          void loadInitialPage(selectedGroup.id, gallerySyncEnabledRef.current);
         }
         announce(`Removed selected files from group "${groupName}".`);
         AppToaster.show({
@@ -572,7 +568,9 @@ const GroupsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
   const refreshGroupPage = useCallback(
     async (groupId: ID): Promise<void> => {
       const generation = ++loadGenerationRef.current;
-      const activeFileToCenter = recenterEnabledRef.current ? activeFileIdRef.current : undefined;
+      const activeFileToCenter = gallerySyncEnabledRef.current
+        ? activeFileIdRef.current
+        : undefined;
       try {
         const page = await extraPropertyStore.fetchFirstGroupPage(
           groupId,
@@ -930,7 +928,7 @@ const GroupsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
             width={viewport.width}
             height={viewport.height}
             initialScrollOffset={initialScrollOffsetRef.current}
-            activeFileId={activeFileId}
+            activeFileId={gallerySyncEnabled ? activeFileId : undefined}
             selectedFileIds={selectedFileIds}
             listRef={listRef}
             onScroll={handleScroll}
@@ -1004,10 +1002,10 @@ const GroupsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
           />
           <ToolbarButton
             icon={IconSet.PREVIEW}
-            text="Auto-switch group"
-            tooltip="Switch to the first group of the active gallery file when it changes"
-            onClick={handleToggleRecenter}
-            pressed={recenterEnabled}
+            text="Sync with Gallery"
+            tooltip="Follow the Gallery's selected group and file in this panel"
+            onClick={handleToggleGallerySync}
+            pressed={gallerySyncEnabled}
           />
           <ToolbarButton
             icon={IconSet.VIEW_GRID}

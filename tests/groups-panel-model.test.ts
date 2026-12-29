@@ -14,7 +14,7 @@ import {
   getSelectedGroupFileIds,
   mergeGroupFiles,
   moveGroupFileOptimistically,
-  parseRecenterPreference,
+  parseGallerySyncPreference,
   resolveActiveGroupForFile,
   setGroupFileRankOptimistically,
 } from '../src/frontend/containers/Panels/GroupsPanel/groupPanelModel';
@@ -102,13 +102,13 @@ describe('Groups panel paging model', () => {
     });
   });
 
-  it('parses the persisted recenter preference with an enabled default', () => {
-    expect(parseRecenterPreference(null)).toBe(true);
-    expect(parseRecenterPreference('true')).toBe(true);
-    expect(parseRecenterPreference('false')).toBe(false);
-    expect(parseRecenterPreference('not-json')).toBe(true);
-    expect(parseRecenterPreference('"false"')).toBe(true);
-    expect(parseRecenterPreference('null')).toBe(true);
+  it('parses the persisted Gallery sync preference with an enabled default', () => {
+    expect(parseGallerySyncPreference(null)).toBe(true);
+    expect(parseGallerySyncPreference('true')).toBe(true);
+    expect(parseGallerySyncPreference('false')).toBe(false);
+    expect(parseGallerySyncPreference('not-json')).toBe(true);
+    expect(parseGallerySyncPreference('"false"')).toBe(true);
+    expect(parseGallerySyncPreference('null')).toBe(true);
   });
 
   it('formats numeric group ranks including zero and missing values', () => {

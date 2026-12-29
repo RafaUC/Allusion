@@ -181,14 +181,14 @@ class ExtraPropertyStore {
 
   // Panel state remains independent of the Gallery's selected file and active filters.
   @observable activeGroupId: ID | undefined = undefined;
-  @observable isGroupActiveFileRecenteringEnabled: boolean = true;
+  @observable isGroupGallerySyncEnabled: boolean = true;
 
   @action.bound setActiveGroup(groupId: ID | undefined): void {
     this.activeGroupId = groupId;
   }
 
-  @action.bound setGroupActiveFileRecenteringEnabled(enabled: boolean): void {
-    this.isGroupActiveFileRecenteringEnabled = enabled;
+  @action.bound setGroupGallerySyncEnabled(enabled: boolean): void {
+    this.isGroupGallerySyncEnabled = enabled;
   }
 
   private getGroupPresenceCriteria(groupId: ID): ConditionGroupDTO<FileDTO> {

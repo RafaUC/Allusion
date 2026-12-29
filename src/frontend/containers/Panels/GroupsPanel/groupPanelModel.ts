@@ -9,7 +9,8 @@ export type GroupsPanelOrientation = 'vertical' | 'horizontal';
 export type GroupPageMergeDirection = 'before' | 'after' | 'replace';
 export type GroupDropPosition = 'before' | 'after';
 
-export const GROUPS_PANEL_RECENTER_STORAGE_KEY = 'groups-panel-recenter-active-file';
+// Keep the existing key so previously saved Gallery synchronization settings persist.
+export const GROUPS_PANEL_GALLERY_SYNC_STORAGE_KEY = 'groups-panel-recenter-active-file';
 export const GROUPS_PANEL_MIN_THUMBNAIL_SIZE = 40;
 export const GROUPS_PANEL_ITEM_PADDING_TOTAL = 8;
 export const GROUPS_PANEL_ITEM_GAP = 2;
@@ -234,10 +235,10 @@ export function setGroupFileRankOptimistically(
 }
 
 /**
- * Reads the persisted automatic-recentering preference. Missing or malformed
+ * Reads the persisted Gallery synchronization preference. Missing or malformed
  * values fall back to the enabled default.
  */
-export function parseRecenterPreference(raw: string | null): boolean {
+export function parseGallerySyncPreference(raw: string | null): boolean {
   if (raw === null) {
     return true;
   }
