@@ -218,8 +218,18 @@
   }
 
   .tooltip-content {
+    min-width: 0;
     min-height: 0;
     overflow: auto;
+  }
+
+  // Short tooltips should not show a scrollbar for subpixel sizing overflow.
+  &[data-tooltip-kind='text'],
+  &[data-tooltip-kind='markdown-minimal'] {
+    .tooltip-content {
+      min-height: auto;
+      overflow: visible;
+    }
   }
 
   .markdown-container {
