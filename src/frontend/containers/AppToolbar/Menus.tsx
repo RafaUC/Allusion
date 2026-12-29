@@ -3,13 +3,20 @@ import { observer } from 'mobx-react-lite';
 
 import { OrderBy, OrderDirection } from 'src/api/data-storage-search';
 import { FileDTO } from 'src/api/file';
-import { IconSet, KeyCombo } from 'widgets';
-import { MenuButton, MenuRadioGroup, MenuRadioItem, MenuSubItem } from 'widgets/menus';
+import { ExtraPropertyType } from 'src/api/extraProperty';
+import { IconSet } from 'widgets/icons';
+import { KeyCombo } from 'widgets/KeyCombo';
+import { MenuButton, MenuItem, MenuRadioGroup, MenuRadioItem, MenuSubItem } from 'widgets/menus';
 import { getThumbnailSize } from '../ContentView/utils';
 import { MenuCheckboxItem, MenuDivider, MenuSliderItem } from 'widgets/menus/menu-items';
 import { useStore } from 'src/frontend/contexts/StoreContext';
 import { ExtraPropertySelector } from 'src/frontend/components/ExtraPropertySelector';
 import { ClientExtraProperty } from 'src/frontend/entities/ExtraProperty';
+import {
+  ClientExtraPropertySearchCriteria,
+  ClientFileSearchCriteria,
+} from 'src/frontend/entities/SearchCriteria';
+import { ClientSearchGroup, isClientSearchGroup } from 'src/frontend/entities/SearchItem';
 import { useComputed } from 'src/frontend/hooks/mobx';
 
 // Tooltip info
@@ -79,8 +86,49 @@ const sortExtraPropertyData: {
   hideDirection?: boolean;
 } = { prop: 'extraProperties', icon: IconSet.META_INFO, text: 'Extra Property' };
 
+export function isGroupOrderActive(
+  searchRootGroup: ClientSearchGroup,
+  orderBy: OrderBy<FileDTO>,
+  orderByExtraProperty: string,
+  isQueryView: boolean,
+  getExtraProperty: (id: string) => ClientExtraProperty | undefined,
+): boolean {
+  if (!isQueryView || orderBy !== 'extraProperties' || !orderByExtraProperty) {
+    return false;
+  }
+
+  const criteria: ClientFileSearchCriteria[] = [];
+  const collectCriteria = (group: ClientSearchGroup) => {
+    for (const child of group.children) {
+      if (isClientSearchGroup(child)) {
+        collectCriteria(child);
+      } else {
+        criteria.push(child);
+      }
+    }
+  };
+  collectCriteria(searchRootGroup);
+
+  const criterion = criteria.length === 1 ? criteria[0] : undefined;
+  if (
+    !(criterion instanceof ClientExtraPropertySearchCriteria) ||
+    criterion.key !== 'extraProperties' ||
+    criterion.operator !== 'existsInFile' ||
+    criterion.value[0] !== orderByExtraProperty
+  ) {
+    return false;
+  }
+
+  const extraProperty = getExtraProperty(orderByExtraProperty);
+  return (
+    extraProperty !== undefined &&
+    extraProperty.isGroup &&
+    extraProperty.type === ExtraPropertyType.number
+  );
+}
+
 export const SortMenuItems = observer(() => {
-  const { fileStore, extraPropertyStore } = useStore();
+  const { fileStore, extraPropertyStore, uiStore } = useStore();
   const {
     orderDirection: fileOrder,
     orderBy,
@@ -90,6 +138,13 @@ export const SortMenuItems = observer(() => {
     switchOrderDirection,
   } = fileStore;
   const orderIcon = fileOrder === OrderDirection.Desc ? IconSet.ARROW_DOWN : IconSet.ARROW_UP;
+  const showReverseGroupOrder = isGroupOrderActive(
+    uiStore.searchRootGroup,
+    orderBy,
+    orderByExtraProperty,
+    fileStore.showsQueryContent,
+    (id) => extraPropertyStore.get(id),
+  );
 
   const counter = useComputed(() => {
     const extraProperty = extraPropertyStore.get(fileStore.orderByExtraProperty);
@@ -143,6 +198,16 @@ export const SortMenuItems = observer(() => {
           </MenuSubItem>,
         ]}
       </MenuRadioGroup>
+      {showReverseGroupOrder ? (
+        <>
+          <MenuDivider />
+          <MenuItem
+            icon={IconSet.SORT_ALT}
+            text="Reverse file group order"
+            onClick={() => switchOrderDirection()}
+          />
+        </>
+      ) : null}
     </>
   );
 });
