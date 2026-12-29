@@ -3,6 +3,8 @@ import React, { useCallback, useId, useLayoutEffect, useRef, useState } from 're
 import { IconSet } from 'widgets/icons';
 import { usePopover } from 'widgets/popovers/usePopover';
 import { ExtraPropertySelector } from '../../../components/ExtraPropertySelector';
+import { ExtraPropertyContextMenu } from '../../../components/FileExtraPropertiesEditor';
+import { useStore } from '../../../contexts/StoreContext';
 import type { ClientExtraProperty } from '../../../entities/ExtraProperty';
 
 interface GroupSelectorProps {
@@ -17,6 +19,7 @@ interface GroupSelectorProps {
  * document also keeps it inside the active theme scope.
  */
 const GroupSelector = ({ activeGroupName, onSelect }: GroupSelectorProps) => {
+  const { uiStore } = useStore();
   const [isOpen, setIsOpen] = useState(false);
   const popoverId = useId();
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -63,6 +66,42 @@ const GroupSelector = ({ activeGroupName, onSelect }: GroupSelectorProps) => {
     [onSelect, close],
   );
 
+  const handleRemoveGroup = useCallback(
+    (group: ClientExtraProperty) => {
+      const files = Array.from(uiStore.fileSelection);
+      if (files.length === 0) {
+        const focusedFile = uiStore.focusedFile;
+        if (focusedFile !== undefined) {
+          uiStore.openExtraPropertyUnassign([focusedFile], group);
+        }
+        return;
+      }
+      uiStore.openExtraPropertyUnassign(files, group);
+    },
+    [uiStore],
+  );
+
+  const handleRenameGroup = useCallback((group: ClientExtraProperty) => {
+    const nextName = window.prompt('Rename group', group.name);
+    if (nextName !== null && nextName.trim().length > 0) {
+      group.rename(nextName.trim());
+    }
+  }, []);
+
+  const handleDeleteGroup = useCallback(
+    (group: ClientExtraProperty) => {
+      uiStore.openExtraPropertyRemoval(group);
+    },
+    [uiStore],
+  );
+
+  const handleContextMenu = ExtraPropertyContextMenu({
+    parentPopoverId: popoverId,
+    onDeleteExtraProperty: handleDeleteGroup,
+    onRemoveExtraProperty: handleRemoveGroup,
+    onRenameExtraProperty: handleRenameGroup,
+  });
+
   const handleTriggerClick = useCallback(() => {
     if (isOpen) {
       close(true);
@@ -84,8 +123,12 @@ const GroupSelector = ({ activeGroupName, onSelect }: GroupSelectorProps) => {
 
   const handleBlur = useCallback(
     (event: React.FocusEvent<HTMLDivElement>) => {
-      const related = event.relatedTarget as Node | null;
-      if (related === null || !event.currentTarget.contains(related)) {
+      const related = event.relatedTarget as HTMLElement | null;
+      if (
+        related === null ||
+        (!event.currentTarget.contains(related) &&
+          related.closest('[data-contextmenu="true"]') === null)
+      ) {
         close(false);
       }
     },
@@ -134,11 +177,15 @@ const GroupSelector = ({ activeGroupName, onSelect }: GroupSelectorProps) => {
           data-popover
           data-open={isOpen}
           tabIndex={-1}
-          style={style}
+          style={{ ...style, width: 'max-content' }}
           onBlur={handleBlur}
           onKeyDown={handleKeyDown}
         >
-          <ExtraPropertySelector groupOnly onSelect={handleSelect} />
+          <ExtraPropertySelector
+            groupOnly
+            onSelect={handleSelect}
+            onContextMenu={handleContextMenu}
+          />
         </div>
       )}
     </>

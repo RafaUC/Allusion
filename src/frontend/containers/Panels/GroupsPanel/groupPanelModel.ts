@@ -14,8 +14,11 @@ export const GROUPS_PANEL_MIN_THUMBNAIL_SIZE = 40;
 export const GROUPS_PANEL_ITEM_PADDING_TOTAL = 8;
 export const GROUPS_PANEL_ITEM_GAP = 2;
 export const GROUPS_PANEL_META_HEIGHT = 28;
+export const GROUPS_PANEL_HORIZONTAL_SCROLLBAR_CHROME = 12;
 export const GROUPS_PANEL_VERTICAL_CHROME =
   GROUPS_PANEL_ITEM_PADDING_TOTAL + GROUPS_PANEL_ITEM_GAP + GROUPS_PANEL_META_HEIGHT;
+export const GROUPS_PANEL_HORIZONTAL_CHROME =
+  GROUPS_PANEL_VERTICAL_CHROME + GROUPS_PANEL_HORIZONTAL_SCROLLBAR_CHROME;
 export const GROUPS_PANEL_PAGING_THRESHOLD = 4;
 
 export interface GroupsPanelLayout {
@@ -62,7 +65,7 @@ export function getGroupsPanelLayout(width: number, height: number): GroupsPanel
     // Horizontal scrolling: rows fill the panel height; metadata sits below the thumbnail.
     const thumbnailSize = Math.max(
       GROUPS_PANEL_MIN_THUMBNAIL_SIZE,
-      Math.round(height - GROUPS_PANEL_VERTICAL_CHROME),
+      Math.round(height - GROUPS_PANEL_HORIZONTAL_CHROME),
     );
     return {
       orientation,
@@ -109,6 +112,23 @@ export function getGroupRowSelectionState(
   return {
     isActive: activeFileId === fileId,
     isSelected: selectedFileIds.has(fileId),
+  };
+}
+
+export interface ActiveGroupResolution {
+  firstGroupId: ID | undefined;
+  hasActiveGroup: boolean;
+}
+
+export function resolveActiveGroupForFile(
+  fileGroupIds: readonly ID[],
+  activeGroupId: ID | undefined,
+): ActiveGroupResolution {
+  const firstGroupId = fileGroupIds[0];
+  return {
+    firstGroupId,
+    hasActiveGroup:
+      activeGroupId !== undefined && fileGroupIds.some((groupId) => groupId === activeGroupId),
   };
 }
 

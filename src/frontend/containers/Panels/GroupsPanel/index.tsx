@@ -37,6 +37,7 @@ import {
   mergeGroupFiles,
   moveGroupFileOptimistically,
   parseRecenterPreference,
+  resolveActiveGroupForFile,
   setGroupFileRankOptimistically,
 } from './groupPanelModel';
 
@@ -378,63 +379,59 @@ const GroupsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
     if (previousActiveFileId === activeFileId) {
       return;
     }
-    const groupId = activeGroupIdRef.current;
 
-    if (activeFileId !== undefined && recenterEnabledRef.current) {
-      const { hasActiveGroup, firstGroupId } = runInAction(() => {
-        let hasActive = false;
-        let firstId: ID | undefined;
-        const clientFile = fileStore.get(activeFileId);
-        if (clientFile !== undefined) {
-          for (const extraProperty of clientFile.extraProperties.keys()) {
-            if (extraProperty.isGroup && extraProperty.type === ExtraPropertyType.number) {
-              if (extraProperty.id === groupId) {
-                hasActive = true;
-              }
-              if (firstId === undefined) {
-                firstId = extraProperty.id;
-              }
-            }
+    const groupId = activeGroupIdRef.current;
+    if (activeFileId === undefined) {
+      return;
+    }
+
+    const fileGroupIds = runInAction(() => {
+      const groupIds: ID[] = [];
+      const clientFile = fileStore.get(activeFileId);
+      if (clientFile !== undefined) {
+        for (const extraProperty of clientFile.extraProperties.keys()) {
+          if (extraProperty.isGroup && extraProperty.type === ExtraPropertyType.number) {
+            groupIds.push(extraProperty.id);
           }
-        } else {
-          const dto = filesRef.current.find((file) => file.id === activeFileId);
-          if (dto !== undefined) {
-            for (const extraPropertyId of Object.keys(dto.extraProperties)) {
-              const extraProperty = extraPropertyStore.get(extraPropertyId);
-              if (
-                extraProperty !== undefined &&
-                extraProperty.isGroup &&
-                extraProperty.type === ExtraPropertyType.number
-              ) {
-                if (extraPropertyId === groupId) {
-                  hasActive = true;
-                }
-                if (firstId === undefined) {
-                  firstId = extraPropertyId;
-                }
-              }
+        }
+      } else {
+        const dto = filesRef.current.find((file) => file.id === activeFileId);
+        if (dto !== undefined) {
+          for (const extraPropertyId of Object.keys(dto.extraProperties)) {
+            const extraProperty = extraPropertyStore.get(extraPropertyId);
+            if (
+              extraProperty !== undefined &&
+              extraProperty.isGroup &&
+              extraProperty.type === ExtraPropertyType.number
+            ) {
+              groupIds.push(extraPropertyId);
             }
           }
         }
-        return { hasActiveGroup: hasActive, firstGroupId: firstId };
-      });
-      if (!hasActiveGroup && firstGroupId !== undefined && firstGroupId !== groupId) {
-        extraPropertyStore.setActiveGroup(firstGroupId);
-        return;
       }
-    }
+      return groupIds;
+    });
 
-    if (groupId === undefined) {
+    const { hasActiveGroup, firstGroupId } = resolveActiveGroupForFile(fileGroupIds, groupId);
+
+    // A selected file outside every group does not belong in this panel view.
+    // Exit before replacing the list, avoiding an unnecessary loading flash.
+    if (firstGroupId === undefined) {
       return;
     }
-    if (activeFileId !== undefined) {
-      const index = filesRef.current.findIndex((file) => file.id === activeFileId);
-      if (index >= 0) {
-        listRef.current?.scrollToItem(index, 'center');
-        return;
+    if (recenterEnabledRef.current && (groupId === undefined || !hasActiveGroup)) {
+      if (firstGroupId !== groupId) {
+        extraPropertyStore.setActiveGroup(firstGroupId);
       }
+      return;
     }
-    if (activeFileId === undefined) {
+    if (groupId === undefined || !hasActiveGroup) {
+      return;
+    }
+
+    const index = filesRef.current.findIndex((file) => file.id === activeFileId);
+    if (index >= 0) {
+      listRef.current?.scrollToItem(index, 'center');
       return;
     }
     void loadInitialPage(groupId, true);
@@ -670,6 +667,24 @@ const GroupsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
     [announce, extraPropertyStore, refreshGroupPage, setFiles],
   );
 
+  const handleRemoveFile = useCallback(
+    (file: FileDTO) => {
+      const group = selectedGroup;
+      if (group === undefined) {
+        return;
+      }
+      const clientFile = fileStore.get(file.id);
+      if (clientFile === undefined) {
+        announce(`Could not remove ${file.name} from the active group.`);
+        return;
+      }
+      extraPropertyStore.removeFromFiles([clientFile], group);
+      setFiles(filesRef.current.filter((candidate) => candidate.id !== file.id));
+      announce(`Removed ${file.name} from group ${group.name}.`);
+    },
+    [announce, extraPropertyStore, fileStore, selectedGroup, setFiles],
+  );
+
   const handleFileClick = useCallback(
     (file: FileDTO) => {
       const group = selectedGroup;
@@ -865,6 +880,7 @@ const GroupsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
             onVisibleRange={handleVisibleRange}
             onRankEdit={handleRankEdit}
             onFileClick={handleFileClick}
+            onRemoveFile={handleRemoveFile}
             onReorder={handleReorder}
           />
         </div>

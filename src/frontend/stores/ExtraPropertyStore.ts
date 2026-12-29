@@ -7,7 +7,6 @@ import { DataStorage } from '../../api/data-storage';
 import { ExtraPropertyDTO, ExtraPropertyType, ExtraPropertyValue } from '../../api/extraProperty';
 import { generateId, ID } from '../../api/id';
 import { ClientExtraProperty } from '../entities/ExtraProperty';
-import { ClientExtraPropertySearchCriteria } from '../entities/SearchCriteria';
 import RootStore from './RootStore';
 import { ClientFile } from '../entities/File';
 
@@ -193,22 +192,17 @@ class ExtraPropertyStore {
   }
 
   private getGroupPresenceCriteria(groupId: ID): ConditionGroupDTO<FileDTO> {
-    const presence = new ClientExtraPropertySearchCriteria(
-      undefined,
-      'extraProperties',
-      [groupId, 0],
-      'existsInFile',
-    ).toCondition();
+    // Keep this query plain so serializing an observable criterion does not trigger MobX warnings.
+    // Index-signature conditions are not inferred by ExtractKeyByValue<FileDTO, V>.
+    const presence = {
+      key: 'extraProperties',
+      valueType: 'indexSignature',
+      operator: 'existsInFile',
+      value: [groupId, 0],
+    } as unknown as ConditionGroupDTO<FileDTO>['children'][number];
     return {
       conjunction: 'and',
-      children: [
-        {
-          key: presence.key,
-          valueType: presence.valueType,
-          operator: presence.operator,
-          value: presence.value,
-        },
-      ],
+      children: [presence],
     };
   }
 

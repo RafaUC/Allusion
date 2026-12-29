@@ -15,6 +15,7 @@ import {
   mergeGroupFiles,
   moveGroupFileOptimistically,
   parseRecenterPreference,
+  resolveActiveGroupForFile,
   setGroupFileRankOptimistically,
 } from '../src/frontend/containers/Panels/GroupsPanel/groupPanelModel';
 import {
@@ -70,8 +71,8 @@ describe('Groups panel paging model', () => {
   it('scales square thumbnails and rows to fill the cross-axis panel dimension', () => {
     expect(getGroupsPanelLayout(600, 400)).toEqual({
       orientation: 'horizontal',
-      thumbnailSize: 362,
-      itemSize: 370,
+      thumbnailSize: 350,
+      itemSize: 358,
     });
     expect(getGroupsPanelLayout(400, 600)).toEqual({
       orientation: 'vertical',
@@ -91,13 +92,13 @@ describe('Groups panel paging model', () => {
     );
     expect(getGroupsPanelLayout(2000, 600)).toEqual({
       orientation: 'horizontal',
-      thumbnailSize: 562,
-      itemSize: 570,
+      thumbnailSize: 550,
+      itemSize: 558,
     });
     expect(getGroupsPanelLayout(200, 100)).toEqual({
       orientation: 'horizontal',
-      thumbnailSize: 62,
-      itemSize: 70,
+      thumbnailSize: 50,
+      itemSize: 58,
     });
   });
 
@@ -220,6 +221,21 @@ describe('Groups panel paging model', () => {
     expect(computePrependScrollOffset(0, 1, 128)).toBe(128);
     expect(computePrependScrollOffset(0, 0, 52)).toBe(0);
     expect(computePrependScrollOffset(-100, 1, 52)).toBe(0);
+  });
+
+  it('resolves the active file group with no active group and with a mismatched group', () => {
+    expect(resolveActiveGroupForFile(['group-a', 'group-b'], undefined)).toEqual({
+      firstGroupId: 'group-a',
+      hasActiveGroup: false,
+    });
+    expect(resolveActiveGroupForFile(['group-a', 'group-b'], 'group-b')).toEqual({
+      firstGroupId: 'group-a',
+      hasActiveGroup: true,
+    });
+    expect(resolveActiveGroupForFile([], 'group-a')).toEqual({
+      firstGroupId: undefined,
+      hasActiveGroup: false,
+    });
   });
 
   it('derives active and selected row state from stable file IDs', () => {
