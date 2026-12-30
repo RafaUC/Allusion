@@ -282,6 +282,11 @@ const PAGE_DATA: () => IPageData[] = () => [
               reveal it, and a second click closes that panel.
             </p>
             <p>
+              You can also open or close any panel from the More menu (three dots) by expanding
+              &quot;Panels&quot; and choosing it from the list. This works even when the panel has
+              no toolbar button.
+            </p>
+            <p>
               You can also close a panel with the close (X) button in its tab bar. When you reopen
               it, it returns to where it was closed. While the Inspector is docked in its own
               section, its toolbar button and shortcut (<code>2</code>) hide and restore that
@@ -429,9 +434,13 @@ const PAGE_DATA: () => IPageData[] = () => [
           <>
             <p>
               The toolbar can be customized to keep the controls you use most. To show or hide
-              toolbar items, open the More menu (three dots) and expand "Toolbar items", or go to
-              Settings &gt; Appearance &gt; Toolbar Items. The More menu itself always remains
-              visible.
+              toolbar items, go to Settings &gt; Appearance &gt; Toolbar Items. The More menu itself
+              always remains visible.
+            </p>
+            <p>
+              To open or close panels, open the More menu (three dots) and expand
+              &quot;Panels&quot;. This lets you manage panels from a single menu instead of keeping
+              a button for every panel in the toolbar.
             </p>
             <p>
               To rearrange the toolbar, open the More menu and choose "Rearrange toolbar". Drag
@@ -995,9 +1004,9 @@ const PAGE_DATA: () => IPageData[] = () => [
           <>
             <p>
               File groups let you organize related files and control the order in which they appear,
-              using a numeric extra property as a shared rank. They are useful for comic references,
-              sequences of reference images, storyboards, or any set of files where ordering
-              matters.
+              using a numeric extra property as a shared rank/index. They are useful for comic
+              references, sequences of reference images, storyboards, or any set of files where
+              ordering matters.
             </p>
             <p>
               A group is simply a numeric extra property marked as a group. Each file in the group

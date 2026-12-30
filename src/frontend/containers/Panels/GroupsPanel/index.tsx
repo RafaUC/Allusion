@@ -1030,7 +1030,7 @@ const GroupsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
             disabled={selectedGroup === undefined}
           />
           <ToolbarButton
-            icon={IconSet.PREVIEW}
+            icon={gallerySyncEnabled ? IconSet.PREVIEW : IconSet.HIDDEN}
             text="Sync with Gallery"
             tooltip="Follow the Gallery's selected group and file in this panel"
             onClick={handleToggleGallerySync}

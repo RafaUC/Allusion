@@ -5,10 +5,9 @@ import { IconSet, KeyCombo } from 'widgets';
 import { MenuButton, MenuCheckboxItem, MenuDivider, MenuItem, MenuSubItem } from 'widgets/menus';
 import { RendererMessenger } from 'src/ipc/renderer';
 import { useStore } from 'src/frontend/contexts/StoreContext';
-import {
-  TOGGLEABLE_TOOLBAR_ITEM_IDS,
-  TOOLBAR_ITEM_LABELS,
-} from 'src/frontend/containers/AppToolbar/toolbarLayout';
+import { BASE_PANEL_ID, PANEL_METADATA, PanelIds, type PanelId } from '../AppLayout/panelIds';
+
+const TOGGLEABLE_PANEL_IDS: readonly PanelId[] = PanelIds.filter((id) => id !== BASE_PANEL_ID);
 
 const SecondaryCommands = observer(
   ({
@@ -34,16 +33,20 @@ const SecondaryCommands = observer(
               onClick={onToggleToolbarEditing}
               text={isToolbarEditing ? 'Finish rearranging toolbar' : 'Rearrange toolbar'}
             />
-            <MenuSubItem text="Toolbar items" icon={IconSet.MENU_HAMBURGER}>
-              {TOGGLEABLE_TOOLBAR_ITEM_IDS.map((id) => (
+            <MenuSubItem text="Panels" icon={IconSet.MENU_HAMBURGER}>
+              {TOGGLEABLE_PANEL_IDS.map((panelId) => (
                 <MenuCheckboxItem
-                  key={id}
-                  checked={layoutStore.isToolbarItemVisible(id)}
+                  key={panelId}
+                  checked={layoutStore.isPanelVisible(panelId)}
                   onClick={(event) => {
                     event.stopPropagation();
-                    layoutStore.toggleToolbarItemVisibility(id);
+                    if (panelId === 'inspector') {
+                      layoutStore.toggleInspectorVisibility();
+                    } else {
+                      layoutStore.togglePanel(panelId);
+                    }
                   }}
-                  text={TOOLBAR_ITEM_LABELS[id]}
+                  text={PANEL_METADATA[panelId].title}
                 />
               ))}
             </MenuSubItem>
