@@ -29,6 +29,7 @@ class InlineMigrationProvider implements MigrationProvider {
       '003_tag_palettes': await import('./migrations/003_tag_palettes'),
       '004_write_grant': await import('./migrations/004_write_grant'),
       '005_extra_property_groups': await import('./migrations/005_extra_property_groups'),
+      '006_ep_values_cleanup_and_file_tag_count': await import('./migrations/006_ep_values_cleanup_and_file_tag_count'), // eslint-disable-line prettier/prettier
     };
   }
 }

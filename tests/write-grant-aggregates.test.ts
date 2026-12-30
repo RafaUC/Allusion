@@ -4,6 +4,7 @@ import os from 'os';
 import path from 'path';
 
 import { OrderDirection } from '../src/api/data-storage-search';
+import { ExtraPropertyType } from '../src/api/extraProperty';
 import { FileDTO } from '../src/api/file';
 import { LocationDTO } from '../src/api/location';
 import { TagDTO } from '../src/api/tag';
@@ -152,5 +153,50 @@ describe('backend cross-connection aggregates', () => {
     const allFiles = await backendB.fetchFiles('dateAdded', OrderDirection.Asc, false);
     expect(allFiles).toHaveLength(1);
     expect(allFiles[0].tags).toEqual(['tag-2', 'loc-1']);
+  });
+
+  it('should enrich every file when the page exceeds the SQLite variable limit', async () => {
+    const dbPath = path.join(tempDir, 'library.db');
+    const backend = new Backend();
+    await backend.init(
+      dbPath,
+      undefined,
+      () => {},
+      async () => {},
+      'default',
+      {
+        actor: 'app',
+        owner: APP_OWNER,
+      },
+    );
+    externalDb = new Database(dbPath, { timeout: 50_000 });
+    setGrant(APP_OWNER);
+
+    await backend.upsertTag(createTag('tag-1'));
+    await backend.upsertLocation(createLocation('loc-1'));
+    await backend.saveExtraProperty({
+      id: 'ep-1',
+      type: ExtraPropertyType.number,
+      name: 'ep-1',
+      dateAdded: new Date(0),
+    });
+    const files: FileDTO[] = Array.from({ length: 5 }, (_, index) => ({
+      ...createFile(`file-${index}`, 'loc-1', ['tag-1']),
+      extraProperties: { 'ep-1': index + 1 },
+    }));
+    await backend.saveFiles(files);
+
+    // Simulate a user-configured page size above SQLITE_MAX_VARIABLE_NUMBER
+    // so each ID batch can hold at most two file ids.
+    (backend as any).MAX_VARS = 2;
+
+    const fetched = await backend.fetchFiles('dateAdded', OrderDirection.Asc, false);
+    expect(fetched).toHaveLength(files.length);
+    const byId = new Map(fetched.map((file) => [file.id, file]));
+    for (let index = 0; index < files.length; index++) {
+      const file = byId.get(`file-${index}`);
+      expect(file?.tags).toEqual(['tag-1', 'loc-1']);
+      expect(file?.extraProperties).toEqual({ 'ep-1': index + 1 });
+    }
   });
 });

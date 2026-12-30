@@ -116,6 +116,8 @@ export type Files = {
   relativePath: string;
   absolutePath: string;
   tagSorting: FILE_TAGS_SORTING_TYPE;
+  /** Number of explicitly assigned tags (excludes virtual location tags). */
+  tagCount: ColumnType<number, number | undefined, number>;
   dateAdded: ColumnType<DateAsNumber, DateAsNumber, never>;
   dateModified: DateAsNumber;
   dateModifiedOs: DateAsNumber;
@@ -150,8 +152,8 @@ export type EpValues = {
   fileId: ID; //pk fk
   epId: ID; //pk fk
   textValue: string | null;
+  /** Numeric value; timestamps are stored as epoch numbers in this column. */
   numberValue: number | null;
-  timestampValue: DateAsNumber | null;
 };
 
 /// SAVED SEARCHES ///

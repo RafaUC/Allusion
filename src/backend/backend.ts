@@ -96,7 +96,7 @@ const SQLite = nodeRequire('better-sqlite3'); // this is really bad, we should b
 const USE_TIMING_PROXY = IS_DEV;
 const USE_QUERY_LOGGER = false ? IS_DEV : false;
 
-type AggregatedEpValue = Omit<EpValues, 'numberValue'> & { numberValue: string | null };
+type FileEpValueRow = Pick<EpValues, 'fileId' | 'epId' | 'textValue' | 'numberValue'>;
 
 export default class Backend implements DataStorage {
   readonly MAX_VARS!: number;
@@ -117,10 +117,6 @@ export default class Backend implements DataStorage {
   #lastProtocolSnapshotJson = '';
   #isProtocolPolling = false;
   #isProtocolHeartbeating = false;
-  /** State variable that indicates if we need to recompute preAggregateJSON */
-  #isQueryDirty: boolean = true;
-  /** Last PRAGMA data_version observed when the temp aggregates were built. */
-  #aggregateDataVersion: number = -1;
   // Seed used to have deterministic order when order by random
   #seed: number = generateSeed();
 
@@ -236,8 +232,6 @@ export default class Backend implements DataStorage {
         .onConflict((oc) => oc.doNothing())
         .execute();
     }
-
-    await this.preAggregateJSON();
   }
 
   async setSeed(seed?: number): Promise<void> {
@@ -600,81 +594,107 @@ export default class Backend implements DataStorage {
     );
   }
 
-  // Original implementation by Pianissi
-  // Because creating the jsons takes a lot of time, let's preaggregate them everytime we save our files.
-  async preAggregateJSON(): Promise<void> {
-    console.info('SQLite: Updating temp aggregates...');
-    // Capture the data version before building the temporary aggregate tables.
-    // If another connection commits while they are built, the next query sees a
-    // different version and rebuilds instead of returning stale tag values.
-    const dataVersion = await this.#readDataVersion();
-    await sql`
-      DROP TABLE IF EXISTS file_tag_aggregates_temp;
-    `.execute(this.#db);
-    await sql`
-      DROP TABLE IF EXISTS file_ep_aggregates_temp;
-    `.execute(this.#db);
-
-    await sql`
-      CREATE TEMPORARY TABLE IF NOT EXISTS file_tag_aggregates_temp AS
-      SELECT
-        file_id,
-        json_group_array(tag_id) AS tags
-      FROM (
-        -- Source A: Explicit tags
-        SELECT file_id, tag_id FROM file_tags
-        UNION ALL
-        -- Source B: Virtual location tags driven by the directory_path index
-        SELECT 
-          f.id AS file_id,
-          l.id AS tag_id
-        FROM files f
-        INNER JOIN location_nodes l ON l.path = f.directory_path
-      )
-      GROUP BY file_id;
-    `.execute(this.#db);
-    // SQLite JSON rounds REAL values; strings retain enough precision for rank cursors and edits.
-    await sql`
-      CREATE TEMPORARY TABLE IF NOT EXISTS file_ep_aggregates_temp AS
-      SELECT 
-        file_id,
-        json_group_array(json_object(
-          'file_id', file_id, 
-          'ep_id', ep_id, 
-          'text_value', text_value, 
-          'number_value', CASE WHEN number_value IS NULL THEN NULL ELSE printf('%!.17g', number_value) END,
-          'timestamp_value', timestamp_value)) 
-        as extra_properties
-      FROM ep_values
-      GROUP BY file_id;
-    `.execute(this.#db);
-
-    await sql`
-      CREATE INDEX IF NOT EXISTS idx_file_tag_aggregates_temp_file ON file_tag_aggregates_temp(file_id);
-    `.execute(this.#db);
-    await sql`
-      CREATE INDEX IF NOT EXISTS idx_file_ep_aggregates_temp_file ON file_ep_aggregates_temp(file_id);
-    `.execute(this.#db);
-    this.#aggregateDataVersion = dataVersion;
-    this.#isQueryDirty = false;
-  }
-
-  async #readDataVersion(): Promise<number> {
-    try {
-      const result = await sql<{ dataVersion?: number; data_version?: number }>`
-        PRAGMA data_version
-      `.execute(this.#db);
-      const row = result.rows[0] as { dataVersion?: number; data_version?: number } | undefined;
-      return Number(row?.dataVersion ?? row?.data_version ?? 0);
-    } catch (error) {
-      console.warn('SQLite: Could not read PRAGMA data_version', error);
-      return -1;
+  /**
+   * Loads the tags of the given files: explicit assignments first, then the
+   * virtual location tags derived from each file's directory path. Both reads
+   * are scoped to the requested page of files, so the cost depends on the page
+   * size instead of the whole library. IDs are batched because the pagination
+   * size is user-configurable and can exceed SQLite's variable limit.
+   */
+  async #loadFileTags(fileIds: ID[]): Promise<Map<ID, ID[]>> {
+    const tagsByFile = new Map<ID, ID[]>();
+    if (fileIds.length === 0) {
+      return tagsByFile;
     }
+    const appendTag = (fileId: ID, tagId: ID): void => {
+      const tags = tagsByFile.get(fileId);
+      if (tags) {
+        tags.push(tagId);
+      } else {
+        tagsByFile.set(fileId, [tagId]);
+      }
+    };
+    const batchSize = computeBatchSize(this.MAX_VARS, { fileId: '' });
+
+    for (let offset = 0; offset < fileIds.length; offset += batchSize) {
+      const batch = fileIds.slice(offset, offset + batchSize);
+      // Explicit tags stored in file_tags for this batch of files.
+      const explicitTags = await this.#db
+        .selectFrom('fileTags')
+        .select(['fileId', 'tagId'])
+        .where('fileId', 'in', batch)
+        .orderBy('fileId')
+        .orderBy('tagId')
+        .execute();
+      for (const row of explicitTags) {
+        appendTag(row.fileId, row.tagId);
+      }
+      // Virtual location tags driven by the directory_path index: every location
+      // node whose path matches a file's directory path adds its node id as a tag
+      // id (location tag ids share the location node id).
+      const locationTags = await this.#db
+        .selectFrom('files')
+        .innerJoin('locationNodes', 'locationNodes.path', 'files.directoryPath')
+        .select(['files.id as fileId', 'locationNodes.id as tagId'])
+        .where('files.id', 'in', batch)
+        .orderBy('files.id')
+        .orderBy('locationNodes.id')
+        .execute();
+      for (const row of locationTags) {
+        appendTag(row.fileId, row.tagId);
+      }
+    }
+
+    return tagsByFile;
   }
 
-  async #hasExternalAggregateChanges(): Promise<boolean> {
-    const dataVersion = await this.#readDataVersion();
-    return dataVersion >= 0 && dataVersion !== this.#aggregateDataVersion;
+  /**
+   * Loads Extra Property rows for the given files. Values live in one sparse
+   * table with nullable typed columns, so only the matching page of files is
+   * queried; timestamps reuse the numeric column. IDs are batched to stay
+   * within SQLite's variable limit for arbitrarily large page sizes.
+   */
+  async #loadFileExtraProperties(fileIds: ID[]): Promise<Map<ID, FileEpValueRow[]>> {
+    const valuesByFile = new Map<ID, FileEpValueRow[]>();
+    if (fileIds.length === 0) {
+      return valuesByFile;
+    }
+    const batchSize = computeBatchSize(this.MAX_VARS, { fileId: '' });
+
+    for (let offset = 0; offset < fileIds.length; offset += batchSize) {
+      const batch = fileIds.slice(offset, offset + batchSize);
+      // Extra Property values for this batch of files.
+      const rows = await this.#db
+        .selectFrom('epValues')
+        .select(['fileId', 'epId', 'textValue', 'numberValue'])
+        .where('fileId', 'in', batch)
+        .orderBy('fileId')
+        .orderBy('epId')
+        .execute();
+      for (const row of rows) {
+        const values = valuesByFile.get(row.fileId);
+        if (values) {
+          values.push(row);
+        } else {
+          valuesByFile.set(row.fileId, [row]);
+        }
+      }
+    }
+
+    return valuesByFile;
+  }
+
+  /** Builds the DTOs for a page of file rows and their resolved relations. */
+  async #mapFilesWithRelations(dbFiles: Selectable<Files>[]): Promise<FileDTO[]> {
+    if (dbFiles.length === 0) {
+      return [];
+    }
+    const fileIds = dbFiles.map((dbFile) => dbFile.id);
+    const tagsByFile = await this.#loadFileTags(fileIds);
+    const extraPropertiesByFile = await this.#loadFileExtraProperties(fileIds);
+    return dbFiles.map((dbFile) =>
+      mapToDTO(dbFile, tagsByFile.get(dbFile.id) ?? [], extraPropertiesByFile.get(dbFile.id) ?? []),
+    );
   }
 
   async queryFiles<Q extends SelectQueryBuilder<any, any, any>>(
@@ -683,38 +703,23 @@ export default class Backend implements DataStorage {
     modifyQuery?: (qb: Q) => Q,
   ): Promise<FileDTO[]> {
     pagOptions.seed = this.#seed;
-    // Temp tables live on this connection and are only valid for the data
-    // version they were built from; another app instance or tool committing
-    // file_tags / ep_values makes them stale even though this process did not
-    // perform the write.
-    if (this.#isQueryDirty || (await this.#hasExternalAggregateChanges())) {
-      await this.preAggregateJSON();
-    }
-    const dbWithTemp = this.#db.withTables<{
-      fileTagAggregatesTemp: {
-        fileId: ID;
-        tags: ID[];
-      };
-      fileEpAggregatesTemp: {
-        fileId: ID;
-        extraProperties: AggregatedEpValue[];
-      };
-    }>();
-    // Apply the filter criterias expressions to the files QueryBuilder and execute the query.
-    let query;
-    query = dbWithTemp
-      .selectFrom('files')
-      .leftJoin('fileTagAggregatesTemp as ft', 'ft.fileId', 'files.id')
-      .leftJoin('fileEpAggregatesTemp as fe', 'fe.fileId', 'files.id')
-      .selectAll('files')
-      .select(['ft.tags', 'fe.extraProperties']);
+    // Page query: filters, cursor ordering and limit only read columns of the
+    // files table and relation subqueries, so tags and Extra Property values
+    // are resolved after pagination for the returned files only.
+    let query: SelectQueryBuilder<AllusionDB_SQL, 'files', Selectable<Files>>;
+    query = this.#db.selectFrom('files').selectAll('files');
     query = applyFileFilters(query, criteria);
     query = await applyPagination(this.#db, query, pagOptions);
     if (modifyQuery) {
-      query = modifyQuery(query as any);
+      query = modifyQuery(query as any) as SelectQueryBuilder<
+        AllusionDB_SQL,
+        'files',
+        Selectable<Files>
+      >;
     }
 
-    const files = (await query.execute()).map(mapToDTO);
+    const dbFiles = await query.execute();
+    const files = await this.#mapFilesWithRelations(dbFiles);
     const shouldReverse = pagOptions.pagination === 'before' && pagOptions.cursor !== undefined;
     return shouldReverse ? files.reverse() : files;
   }
@@ -1022,7 +1027,6 @@ export default class Backend implements DataStorage {
         }
       }
     });
-    this.#isQueryDirty = true;
     this.#notifyChange();
     console.info('SQLite: Files created successfully', { path, count: filesDTO.length });
   }
@@ -1183,7 +1187,6 @@ export default class Backend implements DataStorage {
           SELECT * FROM ${sql.id(tempEpValues)}
         `.execute(trx);
         }
-        this.#isQueryDirty = true;
         console.info('SQLite: Files saved successfully');
       } finally {
         // Clean temp table.
@@ -1235,7 +1238,6 @@ export default class Backend implements DataStorage {
       await applyGroupRankUpdates(trx, groupId, updates, options);
     });
 
-    this.#isQueryDirty = true;
     this.#notifyChange();
   }
 
@@ -1514,8 +1516,6 @@ export default class Backend implements DataStorage {
       })
       .onConflict((oc) => oc.doNothing())
       .execute();
-
-    this.#isQueryDirty = true;
   }
 
   async removeTagsFromFiles(tagIds: ID[], criteria?: ConditionGroupDTO<FileDTO>): Promise<void> {
@@ -1534,8 +1534,6 @@ export default class Backend implements DataStorage {
       .where('fileId', 'in', fileSubquery)
       .where('tagId', 'in', tagIds)
       .execute();
-
-    this.#isQueryDirty = true;
   }
 
   async clearTagsFromFiles(criteria?: ConditionGroupDTO<FileDTO>): Promise<void> {
@@ -1547,8 +1545,6 @@ export default class Backend implements DataStorage {
     fileSubquery = applyFileFilters(fileSubquery, criteria);
 
     await this.#db.deleteFrom('fileTags').where('fileId', 'in', fileSubquery).execute();
-
-    this.#isQueryDirty = true;
   }
 
   async countFiles(
@@ -1704,14 +1700,6 @@ export default class Backend implements DataStorage {
         height: number | null;
         dateCreated: number;
       };
-      fileTagAggregatesTemp: {
-        fileId: ID;
-        tags: ID[];
-      };
-      fileEpAggregatesTemp: {
-        fileId: ID;
-        extraProperties: AggregatedEpValue[];
-      };
     }>();
 
     // first insert all missing files into a temp table for easier and db optimized querying
@@ -1773,10 +1761,8 @@ export default class Backend implements DataStorage {
             ]),
           ),
       )
-      .leftJoin('fileTagAggregatesTemp as ft', 'ft.fileId', 'files.id')
-      .leftJoin('fileEpAggregatesTemp as fe', 'fe.fileId', 'files.id')
       .selectAll('files')
-      .select(['ft.tags', 'fe.extraProperties', 'tempMissingFiles.id as missingSourceId'])
+      .select(['tempMissingFiles.id as missingSourceId'])
       // prioritize matches by name first, then by id to have a stable order
       .orderBy('tempMissingFiles.id')
       .orderBy(sql`CASE WHEN files.name = ${sql.ref('tempMissingFiles.name')} THEN 0 ELSE 1 END`)
@@ -1786,18 +1772,22 @@ export default class Backend implements DataStorage {
     await sql`DROP TABLE IF EXISTS ${sql.id(tempMissingName)}`.execute(this.#db);
 
     // multiple matches can be found for the same missing file, keep the best one (first by name)
-    const uniqueMatches = new Map<ID, FileDTO>();
+    const uniqueMatches = new Map<ID, Selectable<Files>>();
     for (const row of matches) {
       if (!uniqueMatches.has(row.missingSourceId as ID)) {
         const { missingSourceId, ...fileData } = row;
-        uniqueMatches.set(missingSourceId as ID, mapToDTO(fileData));
+        uniqueMatches.set(missingSourceId as ID, fileData);
       }
     }
 
+    // Resolve tags and Extra Properties only for the matched files.
+    const missingIds = Array.from(uniqueMatches.keys());
+    const matchedFiles = await this.#mapFilesWithRelations(Array.from(uniqueMatches.values()));
+
     // return entries for compatibility with worker mode.
-    const result: Array<[missingFileId: ID, dbMatch: FileDTO]> = Array.from(
-      uniqueMatches.entries(),
-    ).map(([missingId, matchedFile]) => [missingId, matchedFile]);
+    const result: Array<[missingFileId: ID, dbMatch: FileDTO]> = missingIds.map(
+      (missingId, index) => [missingId, matchedFiles[index]],
+    );
 
     console.info('SQLite: Missing file DB matches resolved', {
       missingFiles: missingFiles.length,
@@ -1935,21 +1925,14 @@ function createTimingProxy(obj: Backend): Backend {
   });
 }
 
-function mapToDTO(
-  dbFile:
-    | (Selectable<Files> & { tags: string[] | null; extraProperties: AggregatedEpValue[] | null })
-    | {
-        [x: string]: any;
-      },
-): FileDTO {
+function mapToDTO(dbFile: Selectable<Files>, tags: ID[], epValues: FileEpValueRow[]): FileDTO {
   // convert data into FileDTO format
   const extraPropertyIDs: ID[] = [];
   const extraProperties: ExtraProperties = {};
-  for (const ep of dbFile.extraProperties ?? []) {
+  for (const ep of epValues) {
     extraPropertyIDs.push(ep.epId);
-    const numberValue =
-      typeof ep.numberValue === 'string' ? Number(ep.numberValue) : ep.numberValue;
-    const val = ep.textValue ?? numberValue; // ?? ep.timestampValue;
+    // Values are read directly from SQLite, so numeric values keep their native type.
+    const val = ep.textValue ?? ep.numberValue;
     if (val !== null) {
       extraProperties[ep.epId] = val;
     }
@@ -1971,7 +1954,7 @@ function mapToDTO(
     size: dbFile.size,
     width: dbFile.width,
     height: dbFile.height,
-    tags: dbFile.tags ?? [],
+    tags,
     extraProperties: extraProperties,
   };
 }
@@ -2018,13 +2001,11 @@ async function applyExplicitGroupRankUpdates(
         epId: groupId,
         textValue: null,
         numberValue: rank,
-        timestampValue: null,
       })
       .onConflict((oc) =>
         oc.columns(['fileId', 'epId']).doUpdateSet({
           textValue: null,
           numberValue: rank,
-          timestampValue: null,
         }),
       )
       .execute();
