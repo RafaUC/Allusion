@@ -100,7 +100,25 @@ interface IOverview {
   openPage: (page: number) => void;
 }
 
+const getSectionId = (title: string) => title.toLowerCase().replaceAll(' ', '-');
+
 const Overview = memo(function Overview({ id, pages, openPage }: IOverview) {
+  const handleSectionClick = useCallback(
+    (event: React.MouseEvent<HTMLAnchorElement>, pageIndex: number, sectionTitle: string) => {
+      // Fragment links in the popup document would trigger a full navigation on
+      // about:blank, which fires beforeunload and closes the Help Center.
+      event.preventDefault();
+      const ownerDocument = event.currentTarget.ownerDocument;
+      const sectionId = getSectionId(sectionTitle);
+      openPage(pageIndex);
+      const ownerWindow = ownerDocument.defaultView;
+      ownerWindow?.setTimeout(() => {
+        ownerDocument.getElementById(sectionId)?.scrollIntoView({ block: 'start' });
+      }, 0);
+    },
+    [openPage],
+  );
+
   return (
     <nav id={id} className="doc-overview">
       {pages.map((page, pageIndex) => (
@@ -112,8 +130,8 @@ const Overview = memo(function Overview({ id, pages, openPage }: IOverview) {
           {page.sections.map((section) => (
             <a
               key={section.title}
-              href={`#${section.title.toLowerCase().replaceAll(' ', '-')}`}
-              onClick={() => openPage(pageIndex)}
+              href={`#${getSectionId(section.title)}`}
+              onClick={(event) => handleSectionClick(event, pageIndex, section.title)}
             >
               {section.title}
             </a>
@@ -151,7 +169,7 @@ const Page = (props: IPage) => {
       {toolbar}
       <article className="doc-page-content">
         {pages[pageIndex].sections.map((section) => (
-          <section id={section.title.toLowerCase().replaceAll(' ', '-')} key={section.title}>
+          <section id={getSectionId(section.title)} key={section.title}>
             <h2>{section.title}</h2>
             {section.content}
           </section>
@@ -232,13 +250,14 @@ const PAGE_DATA: () => IPageData[] = () => [
               The main window is a flexible workspace built from panels around the Content area,
               where your images are shown. The Content area is always present and cannot be closed,
               hidden, collapsed, or moved into another window. Every other panel (Locations, Tags,
-              Saved Searches, Inspector, Tag Summary, File Tags Editor, Extra File Properties Editor
-              and File Info) can be shown when needed, moved around, grouped into tabs, collapsed,
-              or opened in its own floating window.
+              Saved Searches, Groups, Inspector, Tag Summary, File Tags Editor, Extra File
+              Properties Editor and File Info) can be shown when needed, moved around, grouped into
+              tabs, collapsed, or opened in its own floating window.
             </p>
             <p>
               In the default arrangement, Locations, Tags and Saved Searches are on the left side of
-              the window, and the Content area is in the center. Inspector, Tag Summary, File Tags
+              the window, Groups sits in its own column between the Content area and the right-side
+              panels, and the Content area is in the center. Inspector, Tag Summary, File Tags
               Editor, Extra File Properties Editor and File Info share one collapsible section on
               the right that starts hidden; restore it with the Inspector button or shortcut.
             </p>
@@ -923,7 +942,8 @@ const PAGE_DATA: () => IPageData[] = () => [
               To add an extra property to a file or multiple files, first select the files you want
               to edit. Then, go to the Extra File Properties Editor and click the "+" button to open
               the Extra Property Selector. You can search for a specific property using the text
-              input and/or select the one you want to add.
+              input and/or select the one you want to add. Properties already assigned to the
+              selected files are listed first, followed by the remaining properties.
             </p>
             <p>
               To edit the value of an extra property for a file or group of selected files, use the
@@ -935,6 +955,16 @@ const PAGE_DATA: () => IPageData[] = () => [
             <p>
               To rename, remove from a file, or delete an extra property definition, right-click the
               property in the Extra File Properties Editor or in the Extra Property Selector.
+              Choosing "Rename" turns the property name into an inline text field; press Enter or
+              click away to save the new name, or press Escape to cancel. You can also double-click
+              a property name in the Extra File Properties Editor to rename it.
+            </p>
+            <p>
+              Numeric extra properties can also be used as file groups. In the context menu of a
+              numeric property in the Extra Property Selector or the Extra File Properties Editor,
+              use the "Use as file group" checkbox to switch it between an ordinary property and a
+              file group. Existing file values are preserved when switching. See the "File Groups"
+              page for details about grouping and ordering files.
             </p>
             <p>
               You can sort your files by extra property values using the "Sort by" option in the
@@ -942,12 +972,254 @@ const PAGE_DATA: () => IPageData[] = () => [
             </p>
             <p>
               You can also use extra properties to create advanced search criteria and filter files
-              based on their values.
+              based on their values. File groups can be filtered separately from ordinary extra
+              properties in both quick search and advanced search.
             </p>
             <p>
               Extra properties are exported to file metadata when using the "Export Tags to File
               Metadata" option in the import/export settings menu, and are read back by the
               corresponding import option. The values are preserved in the XMP metadata.
+            </p>
+          </>
+        ),
+      },
+    ],
+  },
+  {
+    title: 'File Groups',
+    icon: IconSet.FILE_GROUP,
+    sections: [
+      {
+        title: 'What are File Groups',
+        content: (
+          <>
+            <p>
+              File groups let you organize related files and control the order in which they appear,
+              using a numeric extra property as a shared rank. They are useful for comic references,
+              sequences of reference images, storyboards, or any set of files where ordering
+              matters.
+            </p>
+            <p>
+              A group is simply a numeric extra property marked as a group. Each file in the group
+              stores its position as the numeric value of that property, called its rank. Files with
+              a smaller rank appear first. A file can belong to several groups at once, and each
+              group has its own independent ordering. Because groups are stored as extra properties,
+              you can also see and edit their values in the Extra File Properties Editor and export
+              them with your metadata like other extra properties.
+            </p>
+            <p>
+              Only numeric extra properties can be groups. Text properties cannot be marked as
+              groups, but any numeric property can be switched between an ordinary property and a
+              group at any time without losing the values already assigned to your files.
+            </p>
+          </>
+        ),
+      },
+      {
+        title: 'Creating and Managing Groups',
+        content: (
+          <>
+            <p>
+              To turn an existing numeric extra property into a group, right-click it in the Extra
+              Property Selector or in the Extra File Properties Editor and enable the checkbox "Use
+              as file group". The property then appears in all group selectors, including the Groups
+              panel, the "Add to Group..." menu and group search filters. Unchecking the option
+              turns it back into an ordinary numeric extra property; the values stored on your files
+              are kept either way.
+            </p>
+            <p>
+              To create a new group directly, open any group selector and type a name that does not
+              exist yet. Choose the "Create Group" option to create a numeric group with that name.
+              Group selectors are available in the Groups panel toolbar, the "Add to Group..." file
+              context menu, the group quick search option and the Group field in Advanced Search. In
+              the regular Extra Property Selector you can also create new number or text properties
+              with the "Create Property" options.
+            </p>
+            <p>
+              To rename a group, right-click it in a selector or in the Extra File Properties Editor
+              and choose "Rename". Type the new name and press Enter or click away to save; press
+              Escape to cancel. In the Extra File Properties Editor you can also double-click the
+              property name to start renaming.
+            </p>
+            <p>
+              Right-clicking a group also gives you options to remove it from files or delete it.
+              "Remove extra property from file(s)" removes membership and rank values only from the
+              selected files. "Delete extra property and remove it from all files" permanently
+              removes the group and its values from your library after you confirm the alert. To
+              temporarily stop using a property as a group without deleting its values, uncheck "Use
+              as file group" instead.
+            </p>
+          </>
+        ),
+      },
+      {
+        title: 'Adding and Removing Files',
+        content: (
+          <>
+            <p>There are several ways to add files to a group:</p>
+            <ul>
+              <li>
+                <strong>Groups panel toolbar:</strong> Select one or more files in the Gallery,
+                choose the group in the Groups panel, and click "Add selected". If all selected
+                files are already in the group, the button becomes "Remove selected" and asks for
+                confirmation before removing their membership.
+              </li>
+              <li>
+                <strong>Gallery context menu:</strong> Right-click selected files in the Gallery,
+                open "Add to Group..." and choose a group. You can also type a new name there to
+                create a group and add the selected files in one step.
+              </li>
+              <li>
+                <strong>Drag and drop:</strong> Drag selected files from the Gallery onto the group
+                list in the Groups panel. Drop between thumbnails to insert them at that position in
+                the order.
+              </li>
+              <li>
+                <strong>Extra properties editor:</strong> Give a file a value for the group property
+                directly, just like any other numeric extra property.
+              </li>
+            </ul>
+            <p>
+              When files are added through the group actions, existing members keep their ranks and
+              new members are placed after them. To remove a file, right-click its thumbnail in the
+              Groups panel and choose "Remove file from active group", or select files in the
+              Gallery and use "Remove selected" in the panel toolbar. Removing a file from a group
+              only removes its membership and rank; the file remains in your library.
+            </p>
+          </>
+        ),
+      },
+      {
+        title: 'Groups Panel',
+        content: (
+          <>
+            <p>
+              The Groups panel is a dockable panel titled "Groups". In the default workspace it
+              occupies its own column between the Content area and the right-side panel section.
+              Like any other panel, it can be hidden, moved, grouped into tabs, collapsed, or
+              floated, and you can toggle it from its toolbar button.
+            </p>
+            <p>The panel toolbar contains:</p>
+            <ul>
+              <li>
+                <strong>Group selector:</strong> Shows the active group and opens a selector that
+                lists only groups. Use it to switch groups or create a new one by typing a name.
+                Right-click a group to rename it, remove it from files, delete it, or toggle "Use as
+                file group".
+              </li>
+              <li>
+                <strong>Add selected / Remove selected:</strong> Adds the selected Gallery files to
+                the active group, or removes them when every selected file already belongs to it.
+              </li>
+              <li>
+                <strong>Reload:</strong> Reloads the current group's list. While "Sync with Gallery"
+                is on, it loads a page centered on the selected Gallery file.
+              </li>
+              <li>
+                <strong>Sync with Gallery:</strong> A toggle that is on by default and keeps the
+                panel linked to the Gallery. When enabled, selecting a file in the Gallery scrolls
+                to that file in the group list, loads the surrounding page if needed, and switches
+                to one of the file's groups if the active group does not contain it. Turn it off to
+                browse a group independently of the Gallery selection. The preference is remembered
+                between sessions.
+              </li>
+              <li>
+                <strong>View group in main gallery:</strong> Replaces the current Gallery filters
+                with this group's membership filter and sorts the Gallery by the group's rank in
+                ascending order.
+              </li>
+            </ul>
+            <p>
+              The member list is virtualized so large groups stay responsive. It switches
+              automatically between a vertical and a horizontal layout depending on which direction
+              has more room in the panel, using square thumbnails with the filename and rank. Scroll
+              near the beginning or end of the loaded list to load older or newer pages
+              automatically; a loading indicator appears while a page is requested, and a retry
+              action is offered if loading fails. If the panel is in an error state or the group has
+              no files, an inline message explains what happened.
+            </p>
+            <p>
+              Clicking a thumbnail selects that file in the Gallery and reveals it. If the Gallery
+              is not already showing the group, Allusion switches the Gallery to the group's ordered
+              view first, then selects and centers the file. Selected Gallery files are highlighted
+              in the list, and while "Sync with Gallery" is on the active file is highlighted and
+              kept in view. Right-click a thumbnail to remove that file from the active group.
+            </p>
+          </>
+        ),
+      },
+      {
+        title: 'Ordering Files and Ranks',
+        content: (
+          <>
+            <p>
+              Members are ordered from the smallest rank to the largest. Each file has a numeric
+              rank shown below its thumbnail. To change the order, drag a thumbnail and drop it
+              before or after another file; a drop indicator shows the insertion point. Dragging
+              near the edge of the list scrolls it automatically. To drop before the first or after
+              the last loaded file, first load the adjacent page by scrolling in that direction.
+            </p>
+            <p>
+              You can also edit a rank directly: click the rank number below a thumbnail, or focus a
+              row and press Enter or F2, then type a finite number and press Enter to apply or
+              Escape to cancel. Invalid input keeps the editor open and marked as invalid. A group
+              can use whole-number ranks or decimal ranks. If the entered rank collides with another
+              file, or a decimal gap becomes too small, Allusion automatically adjusts the affected
+              ranks so the group stays ordered with unique positions. The list updates immediately
+              and then confirms the final rank from the library.
+            </p>
+            <p>Keyboard shortcuts in the member list:</p>
+            <ul>
+              <li>
+                <code>Arrow keys</code>: Move focus between rows in the panel's current orientation.
+              </li>
+              <li>
+                <code>Alt+Arrow keys</code>: Move the focused file one position earlier or later in
+                the group.
+              </li>
+              <li>
+                <code>Enter</code> or <code>F2</code>: Edit the focused file's rank.
+              </li>
+              <li>
+                <code>Escape</code>: Cancel rank editing.
+              </li>
+            </ul>
+          </>
+        ),
+      },
+      {
+        title: 'Groups in the Gallery and Search',
+        content: (
+          <>
+            <p>
+              In addition to the "View group in main gallery" button, you can open a group view from
+              the Groups panel by clicking any member thumbnail. The Gallery replaces its current
+              filters with the group membership criterion and sorts ascending by the group's rank.
+              To reverse the order while viewing a group, open the Sort menu in the Gallery toolbar
+              or context menu and choose "Reverse file group order". This option appears only when
+              the Gallery is filtered to a single group and sorted by that group's rank; it toggles
+              the sort direction without changing the filter or the sorted property.
+            </p>
+            <p>Groups can also be used directly in searches:</p>
+            <ul>
+              <li>
+                <strong>Quick search:</strong> While typing in the quick search bar, choose "Search
+                for files in a group" from the suggestions, then pick a group in the group-only
+                selector. This adds a criterion such as{' '}
+                <code>Group: "Comic pages" Exists in File</code>.
+              </li>
+              <li>
+                <strong>Advanced search:</strong> Choose "Group" as the field in a criteria row,
+                then select the group. The operator is fixed to "Exists in File" and the value field
+                is not editable. You can combine group criteria with tags and other file properties
+                like any other search criterion.
+              </li>
+            </ul>
+            <p>
+              In both places, a group criterion matches files that have a value assigned to that
+              group, including files with a rank of zero. Ordinary extra property filters remain
+              available for both groups and regular properties; group-related labels distinguish
+              groups from ordinary extra properties.
             </p>
           </>
         ),
@@ -985,6 +1257,11 @@ const PAGE_DATA: () => IPageData[] = () => [
               the search bar. Such as searching the text/value in an extra property or in the file
               path.
             </p>
+            <p>
+              The quick search suggestions also include "Search for files in a group". Choosing it
+              opens the group selector so you can pick a group, and adds a group criterion such as{' '}
+              <code>Group: "Comic pages" Exists in File</code> to your search.
+            </p>
             <p>You can also quickly refresh the gallery using the R shortcut.</p>
           </>
         ),
@@ -1009,6 +1286,12 @@ const PAGE_DATA: () => IPageData[] = () => [
               date. You can then select an operator such as "equals", "greater than", "includes"
               etc. Finally you can enter the value of the selected property you wish to look for.
               Adding multiple criteria will again help you narrow down a search result.
+            </p>
+            <p>
+              The "Group" field lets you filter by a file group: selecting it opens the group-only
+              selector and keeps the operator fixed to "Exists in File", with the value field
+              disabled. Group criteria can be combined with tags and other criteria in the same
+              search.
             </p>
             <p>
               To provide some extra control when searching with multiple queries, you can swap

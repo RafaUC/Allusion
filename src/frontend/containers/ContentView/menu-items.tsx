@@ -4,7 +4,7 @@ import SysPath from 'path';
 import React, { useCallback } from 'react';
 
 import { IconSet } from 'widgets';
-import { MenuItem, MenuRadioItem, MenuSubItem } from 'widgets/menus';
+import { MenuCheckboxItem, MenuItem, MenuRadioItem, MenuSubItem } from 'widgets/menus';
 import { useStore } from '../../contexts/StoreContext';
 import { AppToaster } from '../../components/Toaster';
 import { ExtraPropertySelector } from '../../components/ExtraPropertySelector';
@@ -20,6 +20,7 @@ import { ClientTag } from '../../entities/Tag';
 import { LocationTreeItemRevealer } from '../Panels/LocationsPanel';
 import { TagsTreeItemRevealer } from '../Panels/TagsPanel/TagsTree';
 import { ClientExtraProperty } from 'src/frontend/entities/ExtraProperty';
+import { ExtraPropertyType } from 'src/api/extraProperty';
 import { isFileExtensionVideo } from 'common/fs';
 import { runInAction } from 'mobx';
 
@@ -486,9 +487,16 @@ export const FileExtraPropertyMenuItems = observer(
     onRemove: (extraProperty: ClientExtraProperty) => void;
     onRename: (extraProperty: ClientExtraProperty) => void;
   }) => {
-    const { uiStore } = useStore();
+    const { uiStore, extraPropertyStore } = useStore();
 
     const isMultiple = uiStore.fileSelection.size > 1;
+    const toggleFileGroup = () => {
+      const isGroup = !extraProperty.isGroup;
+      extraProperty.setIsGroup(isGroup);
+      if (!isGroup && extraPropertyStore.activeGroupId === extraProperty.id) {
+        extraPropertyStore.setActiveGroup(undefined);
+      }
+    };
     return (
       <>
         <MenuItem
@@ -497,6 +505,13 @@ export const FileExtraPropertyMenuItems = observer(
           icon={IconSet.CLOSE}
         />
         <MenuItem onClick={() => onRename(extraProperty)} text="Rename" icon={IconSet.EDIT} />
+        {extraProperty.type === ExtraPropertyType.number && (
+          <MenuCheckboxItem
+            checked={extraProperty.isGroup}
+            onClick={toggleFileGroup}
+            text="Use as file group"
+          />
+        )}
         <MenuItem
           onClick={() => onDelete(extraProperty)}
           text="Delete extra property and remove it from all files"

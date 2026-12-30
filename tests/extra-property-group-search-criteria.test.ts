@@ -88,4 +88,39 @@ describe('Extra Property group search criteria', () => {
       second,
     ]);
   });
+
+  it('should allow toggling numeric properties between groups and ordinary properties', () => {
+    const numericProperty = createExtraProperty(
+      'number-1',
+      'Page count',
+      ExtraPropertyType.number,
+      false,
+    );
+
+    expect(numericProperty.isGroup).toBe(false);
+    expect(filterExtraPropertiesForSelector([numericProperty], '', true)).toEqual([]);
+
+    numericProperty.setIsGroup(true);
+
+    expect(numericProperty.isGroup).toBe(true);
+    expect(numericProperty.serialize().isGroup).toBe(true);
+    expect(filterExtraPropertiesForSelector([numericProperty], '', true)).toEqual([
+      numericProperty,
+    ]);
+
+    numericProperty.setIsGroup(false);
+
+    expect(numericProperty.isGroup).toBe(false);
+    expect(numericProperty.serialize().isGroup).toBe(false);
+    expect(filterExtraPropertiesForSelector([numericProperty], '', true)).toEqual([]);
+  });
+
+  it('should keep text properties out of groups when toggled', () => {
+    const textProperty = createExtraProperty('text-1', 'Caption', ExtraPropertyType.text, false);
+
+    textProperty.setIsGroup(true);
+
+    expect(textProperty.isGroup).toBe(false);
+    expect(textProperty.serialize().isGroup).toBe(false);
+  });
 });
