@@ -110,7 +110,6 @@ const Toolbar: React.FC<ToolbarProps> = (props: ToolbarProps) => {
       aria-labelledby={labelledby}
       aria-controls={controls}
     >
-      {children}
       {showAlignToggle && (
         <button
           type="button"
@@ -126,6 +125,7 @@ const Toolbar: React.FC<ToolbarProps> = (props: ToolbarProps) => {
           {alignment === 'end' ? IconSet.ALIGN_LEFT : IconSet.ALIGN_RIGHT}
         </button>
       )}
+      {children}
     </div>
   );
 };

@@ -8,6 +8,7 @@ import {
   ExtraPropertyRemoval,
   ExtraPropertyUnAssign,
   FileRemoval,
+  GroupFileRemoval,
   LocationRemoval,
   MoveFilesToTrashBin,
   SavedSearchRemoval,
@@ -219,6 +220,20 @@ function buildDialogDescriptors(uiStore: UiStore): HostedDialog[] {
         <ExtraPropertyOverwrite
           object={uiStore.extraPropertyToOverwrite}
           onClose={uiStore.closeExtraPropertyOverwrite}
+        />
+      ),
+    });
+  }
+
+  // Groups
+  if (uiStore.groupFilesToRemove) {
+    dialogs.push({
+      key: 'group-file-removal',
+      onClose: uiStore.closeGroupFileRemoval,
+      element: (
+        <GroupFileRemoval
+          object={uiStore.groupFilesToRemove}
+          onClose={uiStore.closeGroupFileRemoval}
         />
       ),
     });

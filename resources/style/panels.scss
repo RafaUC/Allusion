@@ -42,7 +42,9 @@
   }
 
   .tree-content-label:hover > .btn-icon,
-  .tree-content-label > .btn-icon[aria-hidden='false'] {
+  .tree-content-label:focus-within > .btn-icon,
+  .tree-content-label > .btn-icon[aria-hidden='false'],
+  .tree-content-label > .btn-icon[aria-pressed='true'] {
     display: flex;
   }
 }
@@ -59,6 +61,7 @@ header {
 // LIST
 
 .tree-content-label {
+  position: relative;
   display: flex;
   flex: 1 1 auto;
   align-items: center;
@@ -112,8 +115,25 @@ header {
     }
   }
 
+  > .tag-search-button {
+    position: absolute;
+    z-index: 2;
+    top: 50%;
+    right: 0;
+    transform: translateY(-50%);
+    box-sizing: border-box;
+    width: 1.5rem;
+    height: 1.5rem;
+    min-width: 1.5rem;
+    min-height: 1.5rem;
+    margin: 0;
+    padding: 0;
+    background: var(--background-color-alt);
+  }
+
   > .label-text {
     flex: 1;
+    min-width: 0;
     text-overflow: ellipsis;
     white-space: nowrap;
     overflow: clip visible;

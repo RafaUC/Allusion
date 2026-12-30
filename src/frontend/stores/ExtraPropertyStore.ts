@@ -1,4 +1,7 @@
-import { action, computed, makeObservable, observable } from 'mobx';
+import { action, computed, makeObservable, observable, runInAction } from 'mobx';
+import { ConditionGroupDTO, Cursor, PaginationDirection } from '../../api/data-storage-search';
+import { FileDTO } from '../../api/file';
+import { OrderDirection } from '../../api/data-storage-search';
 import { timeout as wait } from 'common/timeout';
 import { DataStorage } from '../../api/data-storage';
 import { ExtraPropertyDTO, ExtraPropertyType, ExtraPropertyValue } from '../../api/extraProperty';
@@ -11,6 +14,43 @@ const TAGGING_EXTRA_PROPERTY_TEXT_MAX_LENGTH = 500;
 const AUTO_SAVE_DISABLE_TIMEOUT_MS = 30_000;
 const APPLY_EXTRA_PROPERTY_SNAPSHOT_HANDLER_ID = 'apply-extra-property-snapshot';
 let autoSaveHandlerCounter = 0;
+
+export type GroupPage = {
+  files: readonly FileDTO[];
+  firstCursor: Cursor | undefined;
+  lastCursor: Cursor | undefined;
+};
+
+export interface CenteredGroupPageCounts {
+  before: number;
+  after: number;
+}
+
+export function normalizeGroupPageSize(limit: number): number {
+  if (!Number.isFinite(limit)) {
+    return 1;
+  }
+  return Math.max(1, Math.trunc(limit));
+}
+
+/**
+ * Splits the non-active slots of a centered group page across both sides while
+ * keeping the total page within the explicit page limit.
+ */
+export function getCenteredGroupPageCounts(limit: number): CenteredGroupPageCounts {
+  const pageSize = normalizeGroupPageSize(limit);
+  const before = Math.floor((pageSize - 1) / 2);
+  return { before, after: pageSize - 1 - before };
+}
+
+// Reject UI input that cannot represent a finite numeric rank.
+export function parseFiniteRank(input: string): number | undefined {
+  if (input.trim().length === 0) {
+    return undefined;
+  }
+  const rank = Number(input);
+  return Number.isFinite(rank) ? rank : undefined;
+}
 
 export interface TaggingServiceExtraPropertyDefinition {
   id: string;
@@ -84,7 +124,14 @@ class ExtraPropertyStore {
     try {
       const fetchedExtraProperties = await this.backend.fetchExtraProperties();
       for (const sp of fetchedExtraProperties) {
-        const extraProperty = new ClientExtraProperty(this, sp.id, sp.type, sp.name, sp.dateAdded);
+        const extraProperty = new ClientExtraProperty(
+          this,
+          sp.id,
+          sp.type,
+          sp.name,
+          sp.dateAdded,
+          sp.isGroup,
+        );
         this.extraPropertiesMap.set(extraProperty.id, extraProperty);
       }
       this.isInitialized = true;
@@ -130,12 +177,238 @@ class ExtraPropertyStore {
     return this.count === 0;
   }
 
+  static GROUP_PAGE_SIZE = 250;
+
+  // Panel state remains independent of the Gallery's selected file and active filters.
+  @observable activeGroupId: ID | undefined = undefined;
+  @observable isGroupGallerySyncEnabled: boolean = true;
+
+  @action.bound setActiveGroup(groupId: ID | undefined): void {
+    this.activeGroupId = groupId;
+  }
+
+  @action.bound setGroupGallerySyncEnabled(enabled: boolean): void {
+    this.isGroupGallerySyncEnabled = enabled;
+  }
+
+  private getGroupPresenceCriteria(groupId: ID): ConditionGroupDTO<FileDTO> {
+    // Keep this query plain so serializing an observable criterion does not trigger MobX warnings.
+    // Index-signature conditions are not inferred by ExtractKeyByValue<FileDTO, V>.
+    const presence = {
+      key: 'extraProperties',
+      valueType: 'indexSignature',
+      operator: 'existsInFile',
+      value: [groupId, 0],
+    } as unknown as ConditionGroupDTO<FileDTO>['children'][number];
+    return {
+      conjunction: 'and',
+      children: [presence],
+    };
+  }
+
+  private getGroupFileCursor(file: FileDTO, groupId: ID): Cursor {
+    const rank = file.extraProperties[groupId];
+    return {
+      id: file.id,
+      orderValue: typeof rank === 'number' && Number.isFinite(rank) ? rank : null,
+    };
+  }
+
+  @action.bound async fetchGroupPage(
+    groupId: ID,
+    pagination: PaginationDirection,
+    cursor: Cursor | undefined,
+    limit = ExtraPropertyStore.GROUP_PAGE_SIZE,
+  ): Promise<GroupPage> {
+    const group = this.extraPropertiesMap.get(groupId);
+    if (group === undefined || !group.isGroup || group.type !== ExtraPropertyType.number) {
+      return { files: [], firstCursor: undefined, lastCursor: undefined };
+    }
+
+    const pageSize = normalizeGroupPageSize(limit);
+    const files = await this.backend.searchFiles(
+      this.getGroupPresenceCriteria(groupId),
+      'extraProperties',
+      OrderDirection.Asc,
+      false,
+      pageSize,
+      pagination,
+      cursor,
+      groupId,
+    );
+
+    const firstFile = files.at(0);
+    const lastFile = files.at(-1);
+    return {
+      files,
+      firstCursor: firstFile ? this.getGroupFileCursor(firstFile, groupId) : undefined,
+      lastCursor: lastFile ? this.getGroupFileCursor(lastFile, groupId) : undefined,
+    };
+  }
+
+  @action.bound async fetchFirstGroupPage(
+    groupId: ID,
+    limit = ExtraPropertyStore.GROUP_PAGE_SIZE,
+    activeFileId?: ID,
+  ): Promise<GroupPage> {
+    const pageSize = normalizeGroupPageSize(limit);
+    if (activeFileId === undefined) {
+      return this.fetchGroupPage(groupId, 'after', undefined, pageSize);
+    }
+
+    const group = this.extraPropertiesMap.get(groupId);
+    if (group === undefined || !group.isGroup || group.type !== ExtraPropertyType.number) {
+      return { files: [], firstCursor: undefined, lastCursor: undefined };
+    }
+
+    // Center the independent group page around the active file only when it is a member.
+    const activeFiles = await this.backend.fetchFilesByID([activeFileId]);
+    const activeFile = activeFiles.at(0);
+    if (activeFile === undefined) {
+      return this.fetchGroupPage(groupId, 'after', undefined, pageSize);
+    }
+    const rank = activeFile.extraProperties[groupId];
+    if (typeof rank !== 'number' || !Number.isFinite(rank)) {
+      return this.fetchGroupPage(groupId, 'after', undefined, pageSize);
+    }
+
+    const { before: beforeSize, after: afterSize } = getCenteredGroupPageCounts(pageSize);
+    const activeCursor = this.getGroupFileCursor(activeFile, groupId);
+
+    const beforePage =
+      beforeSize > 0
+        ? await this.backend.searchFiles(
+            this.getGroupPresenceCriteria(groupId),
+            'extraProperties',
+            OrderDirection.Asc,
+            false,
+            beforeSize,
+            'before',
+            activeCursor,
+            groupId,
+          )
+        : [];
+    const afterPage =
+      afterSize > 0
+        ? await this.backend.searchFiles(
+            this.getGroupPresenceCriteria(groupId),
+            'extraProperties',
+            OrderDirection.Asc,
+            false,
+            afterSize,
+            'after',
+            activeCursor,
+            groupId,
+          )
+        : [];
+
+    // The backend already returns before-pages in ascending order; splice the active member between both sides.
+    const orderedFiles = [...beforePage, activeFile, ...afterPage];
+    const seen = new Set<ID>();
+    const uniqueFiles: FileDTO[] = [];
+    for (const file of orderedFiles) {
+      if (!seen.has(file.id)) {
+        seen.add(file.id);
+        uniqueFiles.push(file);
+      }
+    }
+
+    const firstFile = uniqueFiles.at(0);
+    const lastFile = uniqueFiles.at(-1);
+    return {
+      files: uniqueFiles,
+      firstCursor: firstFile ? this.getGroupFileCursor(firstFile, groupId) : undefined,
+      lastCursor: lastFile ? this.getGroupFileCursor(lastFile, groupId) : undefined,
+    };
+  }
+
+  // Direct input is validated before the store or backend receives a rank mutation.
+  @action.bound async updateFileRanksInGroup(
+    groupId: ID,
+    updates: Array<{ fileId: ID; rank: number }>,
+  ): Promise<void> {
+    if (updates.length === 0) {
+      return;
+    }
+    const group = this.extraPropertiesMap.get(groupId);
+    if (group === undefined || !group.isGroup || group.type !== ExtraPropertyType.number) {
+      return;
+    }
+    await this.backend.updateGroupFileRanks(groupId, updates, { collisionMode: 'insert' });
+    await this.rootStore.fileStore.refetch({ preserveSlideModeIfActiveFileRemains: true });
+  }
+
+  @action.bound async setFileRankInGroup(
+    groupId: ID,
+    fileId: ID,
+    rankInput: string,
+  ): Promise<boolean> {
+    const rank = parseFiniteRank(rankInput);
+    if (rank === undefined) {
+      return false;
+    }
+    const group = this.extraPropertiesMap.get(groupId);
+    if (group === undefined || !group.isGroup || group.type !== ExtraPropertyType.number) {
+      return false;
+    }
+
+    await this.backend.updateGroupFileRanks(groupId, [{ fileId, rank }]);
+    await this.rootStore.fileStore.refetch({ preserveSlideModeIfActiveFileRemains: true });
+    return true;
+  }
+
+  // DnD supplies a finite target rank; persistence and reconciliation stay narrow.
+  @action.bound async moveFileInGroup(groupId: ID, fileId: ID, rank: number): Promise<boolean> {
+    if (!Number.isFinite(rank)) {
+      return false;
+    }
+    const group = this.extraPropertiesMap.get(groupId);
+    if (group === undefined || !group.isGroup || group.type !== ExtraPropertyType.number) {
+      return false;
+    }
+
+    await this.backend.updateGroupFileRanks(groupId, [{ fileId, rank }], {
+      collisionMode: 'insert',
+    });
+    await this.rootStore.fileStore.refetch({ preserveSlideModeIfActiveFileRemains: true });
+    return true;
+  }
+
+  @action.bound async fetchNextGroupPage(
+    groupId: ID,
+    lastFile: FileDTO,
+    limit = ExtraPropertyStore.GROUP_PAGE_SIZE,
+  ): Promise<GroupPage> {
+    return this.fetchGroupPage(groupId, 'after', this.getGroupFileCursor(lastFile, groupId), limit);
+  }
+
+  @action.bound async fetchPreviousGroupPage(
+    groupId: ID,
+    firstFile: FileDTO,
+    limit = ExtraPropertyStore.GROUP_PAGE_SIZE,
+  ): Promise<GroupPage> {
+    return this.fetchGroupPage(
+      groupId,
+      'before',
+      this.getGroupFileCursor(firstFile, groupId),
+      limit,
+    );
+  }
+
   @action.bound async createExtraProperty(
     propertyName: string,
     type: ExtraPropertyType,
+    isGroup = false,
   ): Promise<ClientExtraProperty> {
     const id = generateId();
-    const extraProperty = new ClientExtraProperty(this, id, type, propertyName, new Date());
+    const extraProperty = new ClientExtraProperty(
+      this,
+      id,
+      type,
+      propertyName,
+      new Date(),
+      type === ExtraPropertyType.number && isGroup,
+    );
     this.extraPropertiesMap.set(extraProperty.id, extraProperty);
     await this.backend.createExtraProperty(extraProperty.serialize());
     return extraProperty;
@@ -168,6 +441,7 @@ class ExtraPropertyStore {
             dto.type,
             dto.name,
             dto.dateAdded,
+            dto.isGroup,
           );
           this.extraPropertiesMap.set(extraProperty.id, extraProperty);
         } else {
@@ -313,14 +587,61 @@ class ExtraPropertyStore {
     value?: ExtraPropertyValue,
     overwrite: boolean = true,
   ): Promise<void> {
+    const isAllFilesSelected = this.rootStore.uiStore.isAllFilesSelected;
+
+    // Adding files to a group appends them with normalized ranks after the current maximum.
+    if (
+      extraProperty.isGroup &&
+      extraProperty.type === ExtraPropertyType.number &&
+      value === undefined &&
+      !overwrite
+    ) {
+      if (!isAllFilesSelected && !files.some((f) => !f.extraProperties.has(extraProperty))) {
+        return;
+      }
+
+      const lastMembers = await this.backend.searchFiles(
+        this.getGroupPresenceCriteria(extraProperty.id),
+        'extraProperties',
+        OrderDirection.Desc,
+        false,
+        1,
+        'after',
+        undefined,
+        extraProperty.id,
+      );
+      const lastRank = lastMembers.at(0)?.extraProperties[extraProperty.id];
+      let nextRank = (typeof lastRank === 'number' && Number.isFinite(lastRank) ? lastRank : 0) + 1;
+
+      const dispatchGroupMembership = async (batchFiles: ClientFile[]) => {
+        runInAction(() => {
+          for (const file of [...batchFiles].sort((a, b) => a.id.localeCompare(b.id))) {
+            if (file.extraProperties.has(extraProperty)) {
+              continue;
+            }
+            file.setExtraProperty(extraProperty, nextRank);
+            nextRank += 1;
+          }
+        });
+      };
+
+      if (isAllFilesSelected) {
+        await this.rootStore.fileStore.dispatchToFilteredFiles(dispatchGroupMembership);
+      } else {
+        await dispatchGroupMembership(Array.from(files));
+      }
+      return;
+    }
+
     const dispatch = async (batchFiles: ClientFile[]) => {
-      batchFiles.forEach((f) => {
-        if (overwrite || !f.extraProperties.has(extraProperty)) {
-          f.setExtraProperty(extraProperty, value);
-        }
+      runInAction(() => {
+        batchFiles.forEach((f) => {
+          if (overwrite || !f.extraProperties.has(extraProperty)) {
+            f.setExtraProperty(extraProperty, value);
+          }
+        });
       });
     };
-    const isAllFilesSelected = this.rootStore.uiStore.isAllFilesSelected;
     await dispatch(Array.from(files));
     if (isAllFilesSelected) {
       await this.rootStore.fileStore.dispatchToFilteredFiles(dispatch);

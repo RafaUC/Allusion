@@ -77,6 +77,11 @@ const MasonryRenderer = observer(({ contentRect, select, lastSelectionIndex }: G
    * reading the store outside a reactive context. It also detects the exit run.
    */
   const slideModeRef = useRef(isSlideMode);
+  // Latest render's file-list version for async layout callbacks to mark ready.
+  const currentRefetchRef = useRef(lastRefetch);
+  currentRefetchRef.current = lastRefetch;
+  /** File-list version the worker's layout has finished computing for. */
+  const [layoutReadyRefetch, setLayoutReadyRefetch] = useState(lastRefetch);
   /**
    * File list the worker layout was last computed for. The item-order effect
    * also re-runs on a slide-mode toggle; comparing against this tells that case
@@ -218,6 +223,7 @@ const MasonryRenderer = observer(({ contentRect, select, lastSelectionIndex }: G
         );
         setContainerHeight(containerHeight);
         setLayoutTimestamp(new Date());
+        setLayoutReadyRefetch(lastRefetch);
         setForceRerenderObj(new Date());
         computedEnvironment.current = environmentKey;
       } catch (e) {
@@ -256,6 +262,7 @@ const MasonryRenderer = observer(({ contentRect, select, lastSelectionIndex }: G
         );
         setContainerHeight(containerHeight);
         setLayoutTimestamp(new Date());
+        setLayoutReadyRefetch(lastRefetch);
         computedEnvironment.current = environmentKey;
         // setForceRerenderObj(new Date()); // doesn't seem necessary anymore, which is nice, because it caused flickering when refetching
       } catch (e) {
@@ -289,6 +296,7 @@ const MasonryRenderer = observer(({ contentRect, select, lastSelectionIndex }: G
           });
           setContainerHeight(containerHeight);
           setLayoutTimestamp(new Date());
+          setLayoutReadyRefetch(currentRefetchRef.current);
           computedEnvironment.current = getMasonryEnvironmentKey(
             containerWidth,
             thumbnailSize,
@@ -348,6 +356,7 @@ const MasonryRenderer = observer(({ contentRect, select, lastSelectionIndex }: G
       overscan={thumbnailSize * 3}
       lastSelectionIndex={lastSelectionIndex}
       layoutUpdateDate={layoutTimestamp}
+      layoutReadyRefetch={layoutReadyRefetch}
       padding={MASONRY_PADDING}
     />
   );

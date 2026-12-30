@@ -16,6 +16,7 @@ export const PanelIds = [
   'locations',
   'tags',
   'saved-searches',
+  'groups',
   'inspector',
   'file-tags-editor',
   'file-extra-properties-editor',
@@ -56,6 +57,7 @@ export const PANEL_CAPABILITIES: Readonly<Record<PanelId, PanelCapabilities>> = 
   locations: { isBase: false, canFloat: true, canClose: true, canHide: true, canTab: true },
   tags: { isBase: false, canFloat: true, canClose: true, canHide: true, canTab: true },
   'saved-searches': { isBase: false, canFloat: true, canClose: true, canHide: true, canTab: true },
+  groups: { isBase: false, canFloat: true, canClose: true, canHide: true, canTab: true },
   inspector: { isBase: false, canFloat: true, canClose: true, canHide: true, canTab: true },
   'file-tags-editor': {
     isBase: false,
@@ -82,6 +84,7 @@ export const PANEL_METADATA: Readonly<Record<PanelId, PanelMetadata>> = {
   locations:                      { title: 'Locations',                    icon: 'FOLDER_CLOSE' },
   tags:                           { title: 'Tags',                         icon: 'TAG_TREE' },
   'saved-searches':               { title: 'Saved Searches',               icon: 'SEARCH' },
+  groups:                         { title: 'Groups',                       icon: 'FILE_GROUP' },
   inspector:                      { title: 'Inspector',                    icon: 'INFO' },
   'file-tags-editor':             { title: 'File Tags Editor',             icon: 'TAG_LINE' },
   'file-extra-properties-editor': { title: 'Extra File Properties Editor', icon: 'META_INFO' },

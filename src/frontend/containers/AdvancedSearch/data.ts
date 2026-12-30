@@ -24,6 +24,13 @@ import { clamp } from 'common/core';
 export type Query = CriteriaGroup;
 export type QueryDispatch = React.Dispatch<React.SetStateAction<Query>>;
 
+export function createGroupPresenceCriterion(
+  id: ID | undefined,
+  groupId: ID,
+): ClientExtraPropertySearchCriteria {
+  return new ClientExtraPropertySearchCriteria(id, 'extraProperties', [groupId, 0], 'existsInFile');
+}
+
 export function generateCriteriaId() {
   return generateWidgetId('__criteria');
 }
@@ -57,7 +64,8 @@ export type Criteria =
   | Field<'dateAdded' | 'dateCreated' | 'dateModified' | 'dateModifiedOS', NumberOperatorType, Date>
   | ExtraPropertyField<ExtraPropertyID, ExtraPropertyOperatorType, any>
   | ExtraPropertyField<ExtraPropertyID, NumberOperatorType, number>
-  | ExtraPropertyField<ExtraPropertyID, StringOperatorType, string>;
+  | ExtraPropertyField<ExtraPropertyID, StringOperatorType, string>
+  | GroupField<ExtraPropertyID>;
 
 interface Field<K extends Key, O extends Operator, V extends Value> {
   id: ID;
@@ -74,21 +82,27 @@ interface ExtraPropertyField<
   extraProperty: EP;
 }
 
-export type Key = keyof Pick<
-  FileDTO,
-  | 'tags'
-  | 'name'
-  | 'absolutePath'
-  | 'extension'
-  | 'size'
-  | 'width'
-  | 'height'
-  | 'dateAdded'
-  | 'dateCreated'
-  | 'dateModified'
-  | 'dateModifiedOS'
-  | 'extraProperties'
->;
+interface GroupField<EP extends ExtraPropertyID> extends Field<'groups', 'existsInFile', number> {
+  extraProperty: EP;
+}
+
+export type Key =
+  | keyof Pick<
+      FileDTO,
+      | 'tags'
+      | 'name'
+      | 'absolutePath'
+      | 'extension'
+      | 'size'
+      | 'width'
+      | 'height'
+      | 'dateAdded'
+      | 'dateCreated'
+      | 'dateModified'
+      | 'dateModifiedOS'
+      | 'extraProperties'
+    >
+  | 'groups';
 
 export const FileKeyOptions: Record<Key, string> = {
   tags: 'Tags',
@@ -103,6 +117,7 @@ export const FileKeyOptions: Record<Key, string> = {
   dateModified: 'Date Modified In App',
   dateModifiedOS: 'Date Modified',
   extraProperties: 'Extra Property',
+  groups: 'Group',
 };
 
 export const QuickSearchKeyOptions = {
@@ -182,6 +197,14 @@ export function defaultQuery(key: Key, extraPropertyType?: ExtraPropertyType): C
         operator: 'equals',
       };
     }
+    case 'groups':
+      return {
+        id: generateId(),
+        extraProperty: undefined,
+        key: 'groups',
+        value: 0,
+        operator: 'existsInFile',
+      };
     default: {
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const _exhaustiveCheck: never = key;
@@ -242,20 +265,27 @@ export function fromCriteria(criteria: ClientFileSearchCriteria): [ID, Criteria]
       break;
     case 'extraProperties':
       if (criteria instanceof ClientExtraPropertySearchCriteria) {
-        (
-          query as ExtraPropertyField<
-            ExtraPropertyID,
-            StringOperatorType | NumberOperatorType,
-            ExtraPropertyValue
-          >
-        ).extraProperty = criteria.value[0];
-        query.value = criteria.value[1];
+        if (criteria.operator === 'existsInFile' || criteria.operator === 'notExistsInFile') {
+          query.key = 'groups';
+          (query as unknown as GroupField<ExtraPropertyID>).extraProperty = criteria.value[0];
+          query.value = 0;
+        } else {
+          (
+            query as ExtraPropertyField<
+              ExtraPropertyID,
+              StringOperatorType | NumberOperatorType,
+              ExtraPropertyValue
+            >
+          ).extraProperty = criteria.value[0];
+          query.value = criteria.value[1];
+        }
         isMatched = true;
       }
       break;
+    case 'groups':
+      break;
     default:
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      const _exhaustiveCheck: never = key;
       break;
   }
   if (isMatched) {
@@ -308,10 +338,12 @@ export function intoCriteria(query: Criteria, tagStore: TagStore): ClientFileSea
     case 'extraProperties':
       return new ClientExtraPropertySearchCriteria(
         query.id,
-        key,
+        'extraProperties',
         [query.extraProperty ?? '', query.value],
         query.operator,
       );
+    case 'groups':
+      return createGroupPresenceCriterion(query.id, query.extraProperty ?? '');
     default: {
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const _exhaustiveCheck: never = key;

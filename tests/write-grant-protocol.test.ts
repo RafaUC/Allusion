@@ -117,7 +117,12 @@ describe('write grant protocol', () => {
     await db.insertInto('files').values(createFileRow('file1')).execute();
     await db
       .insertInto('extraProperties')
-      .values({ id: 'ep1', type: ExtraPropertyType.text, name: 'ep1', dateAdded: Date.now() })
+      .values({
+        id: 'ep1',
+        type: ExtraPropertyType.text,
+        name: 'ep1',
+        dateAdded: Date.now(),
+      })
       .execute();
     await db
       .insertInto('tagPalettes')
@@ -339,7 +344,12 @@ describe('write grant protocol', () => {
         insert: () =>
           db
             .insertInto('extraProperties')
-            .values({ id: 'ep2', type: ExtraPropertyType.text, name: 'ep2', dateAdded: Date.now() })
+            .values({
+              id: 'ep2',
+              type: ExtraPropertyType.text,
+              name: 'ep2',
+              dateAdded: Date.now(),
+            })
             .execute(),
         update: () =>
           db

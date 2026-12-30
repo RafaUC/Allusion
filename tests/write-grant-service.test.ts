@@ -193,8 +193,8 @@ function createFakeStores() {
       },
     },
     fileStore: {
-      async refetch() {
-        calls.fileRefetch.push([]);
+      async refetch(options?: unknown) {
+        calls.fileRefetch.push(options === undefined ? [] : [options]);
       },
     },
     tagPaletteStore: {
@@ -950,7 +950,7 @@ describe('ProtocolService', () => {
     focus.value = true;
     await service.handleWindowFocus();
 
-    expect(stores.calls.fileRefetch).toHaveLength(1);
+    expect(stores.calls.fileRefetch).toEqual([[{ preserveSlideModeIfActiveFileRemains: true }]]);
   });
 
   it('should show the failure banner and reload when reconcile throws', async () => {

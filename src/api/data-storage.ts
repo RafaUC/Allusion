@@ -11,7 +11,7 @@ import { FileSearchDTO } from './file-search';
 import { ID } from './id';
 import { LocationDTO } from './location';
 import { TagDTO } from './tag';
-import { ExtraPropertyDTO } from './extraProperty';
+import { ExtraPropertyDTO, GroupFileRankOptions, GroupFileRankUpdate } from './extraProperty';
 import { BatchFetcher } from 'common/promise';
 import { TagPaletteDTO } from './tagPalette';
 
@@ -65,6 +65,11 @@ export interface DataStorage {
   saveLocation(location: LocationDTO): Promise<void>;
   saveSearch(search: FileSearchDTO): Promise<void>;
   saveExtraProperty(extraProperty: ExtraPropertyDTO): Promise<void>;
+  updateGroupFileRanks(
+    groupId: ID,
+    updates: GroupFileRankUpdate[],
+    options?: GroupFileRankOptions,
+  ): Promise<void>;
   saveTagPalette(palette: TagPaletteDTO): Promise<void>;
   removeTags(tags: ID[]): Promise<void>;
   mergeTags(tagToBeRemoved: ID, tagToMergeWith: ID): Promise<void>;

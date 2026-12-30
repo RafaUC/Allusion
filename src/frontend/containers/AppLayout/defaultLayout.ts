@@ -115,8 +115,8 @@ export function createDefaultLayout(): LayoutDTO {
     kind: 'split',
     id: MAIN_SPLIT_ID,
     axis: 'horizontal',
-    children: [leftPanels, leafNode(BASE_PANEL_ID), createRightPanelsSplit()],
-    sizes: [0.2, 0.6, 0.2],
+    children: [leftPanels, leafNode(BASE_PANEL_ID), leafNode('groups'), createRightPanelsSplit()],
+    sizes: [0.2, 0.45, 0.15, 0.2],
   };
 
   return {
@@ -126,6 +126,7 @@ export function createDefaultLayout(): LayoutDTO {
       'locations',
       'tags',
       'saved-searches',
+      'groups',
       ...RIGHT_PANEL_IDS,
     ]),
     focusedPanelId: BASE_PANEL_ID,

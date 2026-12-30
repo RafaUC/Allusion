@@ -142,6 +142,76 @@ export const ExtraPropertyUnAssign = observer(
   },
 );
 
+export const GroupFileRemoval = observer(
+  (
+    props: IRemovalProps<{
+      files: ClientFile[];
+      group: ClientExtraProperty;
+      isAllFilesSelected: boolean;
+    }>,
+  ) => {
+    const { extraPropertyStore, fileStore } = useStore();
+    const { files, group, isAllFilesSelected } = props.object;
+    const fileCount = files.length;
+    const fileLabel = fileCount === 1 ? 'file' : 'files';
+    const groupName = group.name;
+
+    const handleConfirm = async () => {
+      props.onClose();
+      if (isAllFilesSelected) {
+        let removalStatus: string | undefined;
+        try {
+          await fileStore.dispatchToFilteredFiles(
+            async (batchFiles) => extraPropertyStore.removeFromFiles(batchFiles, group),
+            undefined,
+            undefined,
+            (_total, _successCount, status) => {
+              removalStatus = status;
+            },
+          );
+        } catch (error) {
+          console.error('Could not remove selected files from group', error);
+          removalStatus = 'error';
+        }
+        if (removalStatus !== 'success') {
+          AppToaster.show({
+            message: `Could not remove selected files from group "${groupName}".`,
+            type: 'error',
+            timeout: 5000,
+          });
+          return;
+        }
+        AppToaster.show({
+          message: `Removed selected files from group "${groupName}".`,
+          type: 'success',
+          timeout: 3000,
+        });
+        return;
+      }
+
+      extraPropertyStore.removeFromFiles(files, group);
+      AppToaster.show({
+        message: `Removed ${fileCount} ${fileLabel} from group "${groupName}".`,
+        type: 'success',
+        timeout: 3000,
+      });
+    };
+
+    return (
+      <RemovalAlert
+        open
+        title={`Remove ${fileCount} selected ${fileLabel} from group "${groupName}"?`}
+        information="The files will remain in Allusion; only their membership in this group will be removed."
+        primaryButtonText="Remove"
+        onCancel={props.onClose}
+        onConfirm={() => {
+          void handleConfirm();
+        }}
+      />
+    );
+  },
+);
+
 export const ExtraPropertyOverwrite = observer(
   (
     props: IRemovalProps<{

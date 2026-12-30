@@ -39,6 +39,7 @@ import DELETE from 'resources/icons/delete.svg?react';
 // import DESELECT_ALL_ROUND from 'resources/icons/deselect-all-round.svg?react';
 import DOUBLE_CARET from 'resources/icons/double-caret.svg?react';
 import EDIT from 'resources/icons/edit.svg?react';
+import FILE_GROUP from 'resources/icons/file-group.svg?react';
 // import FILTER from 'resources/icons/filter.svg?react';
 import FILTER_DATE from 'resources/icons/filter-date.svg?react';
 import FILTER_FILE_TYPE from 'resources/icons/filter-file-type.svg?react';
@@ -67,6 +68,7 @@ import LOGO from 'resources/logo/svg/white/allusion-logomark-white.svg?react';
 // import LOGOMARK_BLACK from 'resources/logo/svg/full-color/allusion-logo-ver-fc-black.svg?react';
 // import LOGOMARK_WHITE from 'resources/logo/svg/full-color/allusion-logo-ver-fc-white.svg?react';
 import MEDIA from 'resources/icons/media.svg?react';
+import MINUS from 'resources/icons/minus.svg?react';
 import MENU_HAMBURGER from 'resources/icons/menu-hamburger.svg?react';
 import META_INFO from 'resources/icons/meta-info.svg?react';
 import META_INFO_2 from 'resources/icons/meta-info-2.svg?react';
@@ -148,6 +150,7 @@ const IconSet = {
   // DESELECT_ALL_ROUND: toSvg(DESELECT_ALL_ROUND),
   DOUBLE_CARET: toSvg(DOUBLE_CARET),
   EDIT: toSvg(EDIT),
+  FILE_GROUP: toSvg(FILE_GROUP),
   // FILTER: toSvg(FILTER),
   FILTER_DATE: toSvg(FILTER_DATE),
   FILTER_FILE_TYPE: toSvg(FILTER_FILE_TYPE),
@@ -177,6 +180,7 @@ const IconSet = {
   // LOGO_MARK_BLACK: toSvg(LOGOMARK_BLACK),
   // LOGO_MARK_WHITE: toSvg(LOGOMARK_WHITE),
   MEDIA: toSvg(MEDIA),
+  MINUS: toSvg(MINUS),
   MENU_HAMBURGER: toSvg(MENU_HAMBURGER),
   META_INFO: toSvg(META_INFO),
   META_INFO_2: toSvg(META_INFO_2),

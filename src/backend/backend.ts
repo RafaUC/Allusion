@@ -23,6 +23,7 @@ import {
 } from './schemaTypes';
 import {
   Kysely,
+  Transaction,
   SqliteDialect,
   ParseJSONResultsPlugin,
   CamelCasePlugin,
@@ -57,7 +58,14 @@ import {
   Cursor,
   IndexableType,
 } from 'src/api/data-storage-search';
-import { ExtraProperties, ExtraPropertyDTO } from 'src/api/extraProperty';
+import {
+  ExtraProperties,
+  ExtraPropertyDTO,
+  ExtraPropertyType,
+  GroupFileRankOptions,
+  GroupFileRankUpdate,
+  normalizeExtraPropertyDTO,
+} from 'src/api/extraProperty';
 import { FileDTO, FileStats } from 'src/api/file';
 import { FileSearchDTO, SearchGroupDTO } from 'src/api/file-search';
 import { generateId, ID } from 'src/api/id';
@@ -87,6 +95,8 @@ const SQLite = nodeRequire('better-sqlite3'); // this is really bad, we should b
 // Use to debug perfomance.
 const USE_TIMING_PROXY = IS_DEV;
 const USE_QUERY_LOGGER = false ? IS_DEV : false;
+
+type AggregatedEpValue = Omit<EpValues, 'numberValue'> & { numberValue: string | null };
 
 export default class Backend implements DataStorage {
   readonly MAX_VARS!: number;
@@ -623,6 +633,7 @@ export default class Backend implements DataStorage {
       )
       GROUP BY file_id;
     `.execute(this.#db);
+    // SQLite JSON rounds REAL values; strings retain enough precision for rank cursors and edits.
     await sql`
       CREATE TEMPORARY TABLE IF NOT EXISTS file_ep_aggregates_temp AS
       SELECT 
@@ -631,7 +642,7 @@ export default class Backend implements DataStorage {
           'file_id', file_id, 
           'ep_id', ep_id, 
           'text_value', text_value, 
-          'number_value', number_value, 
+          'number_value', CASE WHEN number_value IS NULL THEN NULL ELSE printf('%!.17g', number_value) END,
           'timestamp_value', timestamp_value)) 
         as extra_properties
       FROM ep_values
@@ -686,7 +697,7 @@ export default class Backend implements DataStorage {
       };
       fileEpAggregatesTemp: {
         fileId: ID;
-        extraProperties: EpValues[];
+        extraProperties: AggregatedEpValue[];
       };
     }>();
     // Apply the filter criterias expressions to the files QueryBuilder and execute the query.
@@ -936,12 +947,14 @@ export default class Backend implements DataStorage {
     const eProperties = (
       await this.#db.selectFrom('extraProperties').selectAll().orderBy('name').execute()
     ).map(
-      (dbEp): ExtraPropertyDTO => ({
-        id: dbEp.id,
-        type: dbEp.type,
-        name: dbEp.name,
-        dateAdded: deserializeDate(dbEp.dateAdded),
-      }),
+      (dbEp): ExtraPropertyDTO =>
+        normalizeExtraPropertyDTO({
+          id: dbEp.id,
+          type: dbEp.type,
+          name: dbEp.name,
+          dateAdded: deserializeDate(dbEp.dateAdded),
+          isGroup: deserializeBoolean(dbEp.isGroup),
+        }),
     );
     return eProperties;
   }
@@ -1182,6 +1195,50 @@ export default class Backend implements DataStorage {
     this.#notifyChange();
   }
 
+  async updateGroupFileRanks(
+    groupId: ID,
+    updates: GroupFileRankUpdate[],
+    options?: GroupFileRankOptions,
+  ): Promise<void> {
+    if (updates.length === 0) {
+      return;
+    }
+
+    const fileIds = updates.map(({ fileId }) => fileId);
+    if (new Set(fileIds).size !== fileIds.length) {
+      throw new Error('Group rank updates cannot contain duplicate file IDs');
+    }
+    if (updates.some(({ rank }) => rank !== null && !Number.isFinite(rank))) {
+      throw new Error('Group ranks must be finite numbers or null');
+    }
+    if (
+      !(await this.#requireWriteAccess(
+        'updateGroupFileRanks',
+        'ep_values',
+        fileIds,
+        updates.length,
+      ))
+    ) {
+      return;
+    }
+
+    await this.#db.transaction().execute(async (trx) => {
+      const group = await trx
+        .selectFrom('extraProperties')
+        .select('type')
+        .where('id', '=', groupId)
+        .executeTakeFirst();
+      if (!group || group.type !== ExtraPropertyType.number) {
+        throw new Error('Group rank updates require a numeric Extra Property');
+      }
+
+      await applyGroupRankUpdates(trx, groupId, updates, options);
+    });
+
+    this.#isQueryDirty = true;
+    this.#notifyChange();
+  }
+
   async saveLocation(location: LocationDTO): Promise<void> {
     console.info('SQLite: Saving location...', { location });
     return this.upsertLocation(location);
@@ -1257,11 +1314,16 @@ export default class Backend implements DataStorage {
     ) {
       return;
     }
-    const extraProperties: Insertable<DbExtraProperties>[] = [extraProperty].map((ep) => ({
+    const normalized = normalizeExtraPropertyDTO(extraProperty);
+    if (normalized.isGroup === true && normalized.type !== ExtraPropertyType.number) {
+      throw new Error('Only numeric Extra Properties can be groups');
+    }
+    const extraProperties: Insertable<DbExtraProperties>[] = [normalized].map((ep) => ({
       id: ep.id,
       type: ep.type,
       name: ep.name,
       dateAdded: serializeDate(ep.dateAdded),
+      isGroup: serializeBoolean(ep.isGroup === true),
     }));
     await this.#db.transaction().execute(async (trx) => {
       await upsertTable(this.MAX_VARS, trx, 'extraProperties', extraProperties, ['id'], ['dateAdded']); // eslint-disable-line prettier/prettier
@@ -1648,7 +1710,7 @@ export default class Backend implements DataStorage {
       };
       fileEpAggregatesTemp: {
         fileId: ID;
-        extraProperties: EpValues[];
+        extraProperties: AggregatedEpValue[];
       };
     }>();
 
@@ -1875,7 +1937,7 @@ function createTimingProxy(obj: Backend): Backend {
 
 function mapToDTO(
   dbFile:
-    | (Selectable<Files> & { tags: string[] | null; extraProperties: EpValues[] | null })
+    | (Selectable<Files> & { tags: string[] | null; extraProperties: AggregatedEpValue[] | null })
     | {
         [x: string]: any;
       },
@@ -1885,7 +1947,9 @@ function mapToDTO(
   const extraProperties: ExtraProperties = {};
   for (const ep of dbFile.extraProperties ?? []) {
     extraPropertyIDs.push(ep.epId);
-    const val = ep.textValue ?? ep.numberValue; // ?? ep.timestampValue;
+    const numberValue =
+      typeof ep.numberValue === 'string' ? Number(ep.numberValue) : ep.numberValue;
+    const val = ep.textValue ?? numberValue; // ?? ep.timestampValue;
     if (val !== null) {
       extraProperties[ep.epId] = val;
     }
@@ -1910,6 +1974,368 @@ function mapToDTO(
     tags: dbFile.tags ?? [],
     extraProperties: extraProperties,
   };
+}
+
+type GroupRankRow = {
+  fileId: ID;
+  numberValue: number | null;
+};
+
+function isFiniteGroupRank(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+async function getGroupRankRows(
+  trx: Transaction<AllusionDB_SQL>,
+  groupId: ID,
+): Promise<GroupRankRow[]> {
+  return trx
+    .selectFrom('epValues')
+    .select(['fileId', 'numberValue'])
+    .where('epId', '=', groupId)
+    .execute();
+}
+
+async function applyExplicitGroupRankUpdates(
+  trx: Transaction<AllusionDB_SQL>,
+  groupId: ID,
+  updates: GroupFileRankUpdate[],
+): Promise<void> {
+  for (const { fileId, rank } of updates) {
+    if (rank === null) {
+      await trx
+        .deleteFrom('epValues')
+        .where('fileId', '=', fileId)
+        .where('epId', '=', groupId)
+        .execute();
+      continue;
+    }
+
+    await trx
+      .insertInto('epValues')
+      .values({
+        fileId,
+        epId: groupId,
+        textValue: null,
+        numberValue: rank,
+        timestampValue: null,
+      })
+      .onConflict((oc) =>
+        oc.columns(['fileId', 'epId']).doUpdateSet({
+          textValue: null,
+          numberValue: rank,
+          timestampValue: null,
+        }),
+      )
+      .execute();
+  }
+}
+
+function orderGroupRankRows(rows: GroupRankRow[], updates: GroupFileRankUpdate[]): GroupRankRow[] {
+  const updateOrder = new Map<ID, number>();
+  updates.forEach(({ fileId, rank }, index) => {
+    if (rank !== null && !updateOrder.has(fileId)) {
+      updateOrder.set(fileId, index);
+    }
+  });
+
+  return [...rows].sort((a, b) => {
+    const rankA = isFiniteGroupRank(a.numberValue) ? a.numberValue : Number.POSITIVE_INFINITY;
+    const rankB = isFiniteGroupRank(b.numberValue) ? b.numberValue : Number.POSITIVE_INFINITY;
+    if (rankA !== rankB) {
+      return rankA < rankB ? -1 : 1;
+    }
+
+    const updateA = updateOrder.get(a.fileId);
+    const updateB = updateOrder.get(b.fileId);
+    if (updateA !== undefined || updateB !== undefined) {
+      if (updateA !== undefined && updateB === undefined) {
+        return -1;
+      }
+      if (updateA === undefined && updateB !== undefined) {
+        return 1;
+      }
+      if (updateA !== undefined && updateB !== undefined && updateA !== updateB) {
+        return updateA - updateB;
+      }
+    }
+
+    return a.fileId < b.fileId ? -1 : a.fileId > b.fileId ? 1 : 0;
+  });
+}
+
+async function normalizeGroupRanks(
+  trx: Transaction<AllusionDB_SQL>,
+  groupId: ID,
+  rows: GroupRankRow[],
+  updates: GroupFileRankUpdate[],
+): Promise<void> {
+  const ordered = orderGroupRankRows(rows, updates);
+  for (let index = 0; index < ordered.length; index++) {
+    const row = ordered[index];
+    const newRank = index + 1;
+    if (row.numberValue !== newRank) {
+      await trx
+        .updateTable('epValues')
+        .set({ numberValue: newRank })
+        .where('fileId', '=', row.fileId)
+        .where('epId', '=', groupId)
+        .execute();
+    }
+  }
+}
+
+const MAX_GROUP_RANK_DECIMAL_PLACES = 6;
+const MIN_GROUP_RANK_STEP = 0.5;
+
+function splitDecimalNotation(value: number): { mantissa: string; exponent: number } {
+  const text = Math.abs(value).toString();
+  const exponentIndex = text.indexOf('e');
+  return exponentIndex < 0
+    ? { mantissa: text, exponent: 0 }
+    : { mantissa: text.slice(0, exponentIndex), exponent: Number(text.slice(exponentIndex + 1)) };
+}
+
+function getDecimalPlaces(value: number): number {
+  if (!Number.isFinite(value)) {
+    return 0;
+  }
+  const { mantissa, exponent } = splitDecimalNotation(value);
+  const fractionLength = mantissa.split('.')[1]?.length ?? 0;
+  return Math.max(0, fractionLength - exponent);
+}
+
+interface ScaledDecimalBound {
+  floor: number;
+  ceil: number;
+}
+
+function getScaledDecimalBound(value: number, precision: number): ScaledDecimalBound | undefined {
+  const { mantissa, exponent } = splitDecimalNotation(value);
+  const [integerPart, fractionPart = ''] = mantissa.split('.');
+  const digits = `${integerPart}${fractionPart}`.replace(/^0+(?=\d)/, '');
+  const decimalPlaces = fractionPart.length - exponent;
+
+  let magnitudeFloor: number;
+  let magnitudeCeil: number;
+  if (decimalPlaces <= precision) {
+    const magnitude = Number(digits + '0'.repeat(precision - decimalPlaces));
+    if (!Number.isSafeInteger(magnitude)) {
+      return undefined;
+    }
+    magnitudeFloor = magnitude;
+    magnitudeCeil = magnitude;
+  } else {
+    const droppedDigits = decimalPlaces - precision;
+    const wholeDigits = digits.slice(0, -droppedDigits) || '0';
+    const fractionDigits = digits.slice(-droppedDigits);
+    magnitudeFloor = Number(wholeDigits);
+    if (!Number.isSafeInteger(magnitudeFloor)) {
+      return undefined;
+    }
+    magnitudeCeil = magnitudeFloor + (/[1-9]/.test(fractionDigits) ? 1 : 0);
+    if (!Number.isSafeInteger(magnitudeCeil)) {
+      return undefined;
+    }
+  }
+
+  return value < 0
+    ? { floor: -magnitudeCeil, ceil: -magnitudeFloor }
+    : { floor: magnitudeFloor, ceil: magnitudeCeil };
+}
+
+function getDecimalRanksAfterRaw(
+  left: number,
+  right: number | undefined,
+  count: number,
+): number[] | undefined {
+  const ranks: number[] = [];
+  let previous = left;
+  for (let index = 1; index <= count; index++) {
+    let rank: number;
+    if (right === undefined) {
+      const step = Math.max(0.5, Math.abs(previous) * Number.EPSILON);
+      rank = previous + step;
+    } else {
+      const fraction = index / (count + 1);
+      const distance = right - left;
+      rank = Number.isFinite(distance)
+        ? left + distance * fraction
+        : left * (1 - fraction) + right * fraction;
+    }
+    if (!Number.isFinite(rank) || rank <= previous || (right !== undefined && rank >= right)) {
+      return undefined;
+    }
+    ranks.push(rank);
+    previous = rank;
+  }
+  return ranks;
+}
+
+function getDecimalRanksAfter(
+  left: number,
+  right: number | undefined,
+  count: number,
+): number[] | undefined {
+  const initialPrecision = Math.min(
+    MAX_GROUP_RANK_DECIMAL_PLACES,
+    Math.max(1, getDecimalPlaces(left), right === undefined ? 0 : getDecimalPlaces(right)),
+  );
+
+  for (let precision = initialPrecision; precision <= MAX_GROUP_RANK_DECIMAL_PLACES; precision++) {
+    const leftBound = getScaledDecimalBound(left, precision);
+    if (leftBound === undefined) {
+      return getDecimalRanksAfterRaw(left, right, count);
+    }
+
+    const scale = 10 ** precision;
+    if (right === undefined) {
+      const step = Math.max(Math.round(MIN_GROUP_RANK_STEP * scale), 1);
+      const firstStepIndex = Math.floor(leftBound.floor / step) + 1;
+      const ranks: number[] = [];
+      for (let index = 0; index < count; index++) {
+        const scaled = (firstStepIndex + index) * step;
+        if (!Number.isSafeInteger(scaled)) {
+          return getDecimalRanksAfterRaw(left, right, count);
+        }
+        const rank = scaled / scale;
+        if (!Number.isFinite(rank) || rank <= left) {
+          return undefined;
+        }
+        ranks.push(rank);
+      }
+      return ranks;
+    }
+
+    const rightBound = getScaledDecimalBound(right, precision);
+    if (rightBound === undefined) {
+      return getDecimalRanksAfterRaw(left, right, count);
+    }
+
+    const firstGridIndex = leftBound.floor + 1;
+    const lastGridIndex = rightBound.ceil - 1;
+    const availableCount = lastGridIndex - firstGridIndex + 1;
+    if (availableCount < count) {
+      continue;
+    }
+
+    const ranks: number[] = [];
+    for (let index = 1; index <= count; index++) {
+      const offset = Math.floor((index * availableCount) / (count + 1));
+      const rank = (firstGridIndex + offset) / scale;
+      if (!Number.isFinite(rank) || rank <= left || rank >= right) {
+        return undefined;
+      }
+      ranks.push(rank);
+    }
+    return ranks;
+  }
+
+  return undefined;
+}
+
+async function resolveDecimalGroupRankCollisions(
+  trx: Transaction<AllusionDB_SQL>,
+  groupId: ID,
+  rows: GroupRankRow[],
+  updates: GroupFileRankUpdate[],
+  collisionMode: 'insert' | 'preserve',
+): Promise<void> {
+  if (rows.some((row) => !isFiniteGroupRank(row.numberValue))) {
+    throw new Error('Cannot resolve decimal group ranks with invalid values');
+  }
+  const ordered = orderGroupRankRows(rows, updates).map((row) => ({ ...row }));
+  // For drops, work backwards so the existing destination keeps its rank when possible.
+  const direction = collisionMode === 'insert' ? -1 : 1;
+  if (direction === -1) {
+    ordered.reverse();
+  }
+  const originalRanks = new Map(rows.map((row) => [row.fileId, row.numberValue]));
+
+  for (let index = 0; index < ordered.length - 1; ) {
+    const anchor = (ordered[index].numberValue as number) * direction;
+    if (anchor !== (ordered[index + 1].numberValue as number) * direction) {
+      index++;
+      continue;
+    }
+
+    let end = index + 2;
+    while (end < ordered.length && (ordered[end].numberValue as number) * direction === anchor) {
+      end++;
+    }
+    // Expand only this run when adjacent floating-point values leave no usable gap.
+    let replacementRanks: number[] | undefined;
+    while (replacementRanks === undefined) {
+      const right =
+        end < ordered.length ? (ordered[end].numberValue as number) * direction : undefined;
+      replacementRanks = getDecimalRanksAfter(anchor, right, end - index - 1);
+      if (replacementRanks === undefined) {
+        if (end === ordered.length) {
+          throw new Error(
+            'Cannot resolve decimal group rank collision within finite numeric range',
+          );
+        }
+        end++;
+      }
+    }
+    for (let offset = 0; offset < replacementRanks.length; offset++) {
+      const rank = replacementRanks[offset] * direction;
+      ordered[index + 1 + offset].numberValue = rank === 0 ? 0 : rank;
+    }
+    index = end;
+  }
+
+  for (const row of ordered) {
+    if (row.numberValue !== originalRanks.get(row.fileId)) {
+      await trx
+        .updateTable('epValues')
+        .set({ numberValue: row.numberValue })
+        .where('fileId', '=', row.fileId)
+        .where('epId', '=', groupId)
+        .execute();
+    }
+  }
+}
+
+async function applyGroupRankUpdates(
+  trx: Transaction<AllusionDB_SQL>,
+  groupId: ID,
+  updates: GroupFileRankUpdate[],
+  options?: GroupFileRankOptions,
+): Promise<void> {
+  const previousRows = await getGroupRankRows(trx, groupId);
+  const domainValues =
+    previousRows.length > 0
+      ? previousRows.map((row) => row.numberValue)
+      : updates.map((u) => u.rank);
+  const hasDecimalDomain = domainValues.some(
+    (value) => isFiniteGroupRank(value) && !Number.isInteger(value),
+  );
+
+  await applyExplicitGroupRankUpdates(trx, groupId, updates);
+  const rows = await getGroupRankRows(trx, groupId);
+  if (rows.length === 0) {
+    return;
+  }
+
+  const allFinite = rows.every((row) => isFiniteGroupRank(row.numberValue));
+  const uniqueCount = new Set(
+    rows.map((row) => (isFiniteGroupRank(row.numberValue) ? row.numberValue : null)),
+  ).size;
+  const hasDuplicates = !allFinite || uniqueCount !== rows.length;
+  const allIntegers = allFinite && rows.every((row) => Number.isInteger(row.numberValue as number));
+
+  if (hasDecimalDomain && hasDuplicates) {
+    await resolveDecimalGroupRankCollisions(
+      trx,
+      groupId,
+      rows,
+      updates,
+      options?.collisionMode ?? 'preserve',
+    );
+  } else if (!hasDecimalDomain && (allIntegers || hasDuplicates)) {
+    await normalizeGroupRanks(trx, groupId, rows, updates);
+  }
 }
 
 export async function getSqliteMaxVariables(db: Kysely<AllusionDB_SQL>): Promise<number> {

@@ -257,7 +257,8 @@ export class ClientExtraPropertySearchCriteria extends ClientFileSearchCriteria 
         operatorString = NumberOperatorSymbols[this.operator as NumberOperatorType];
       }
     }
-    return `EP: "${ep?.name || 'Invalid Property'}" ${
+    const prefix = ep?.isGroup ? 'Group' : 'EP';
+    return `${prefix}: "${ep?.name || 'Invalid Property'}" ${
       operatorString || camelCaseToSpaced(this.operator)
     } ${isExtraPropertyOperatorType(this.operator) ? '' : `"${this.value[1]}"`}`;
   };

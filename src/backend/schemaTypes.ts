@@ -143,6 +143,7 @@ export type ExtraProperties = {
   type: ExtraPropertyType;
   name: string;
   dateAdded: ColumnType<DateAsNumber, DateAsNumber, never>;
+  isGroup: ColumnType<BooleanAsNumber, BooleanAsNumber | undefined, BooleanAsNumber | undefined>;
 };
 
 export type EpValues = {

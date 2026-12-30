@@ -520,7 +520,7 @@ export class ProtocolService {
     }
 
     if (hasAnyDomain(changedDomains, FILE_DOMAINS)) {
-      await this.rootStore.fileStore.refetch();
+      await this.rootStore.fileStore.refetch({ preserveSlideModeIfActiveFileRemains: true });
     }
 
     if (hasAnyDomain(changedDomains, PALETTE_DOMAINS)) {

@@ -14,18 +14,19 @@ const Main = () => {
   const { uiStore } = useStore();
   const data = useRef(observable({ source: undefined, target: undefined }));
   const workspaceRef = useRef<HTMLDivElement>(null);
+  const isWorkspaceInert = uiStore.isWorkspaceInert;
 
   useEffect(() => {
     const workspace = workspaceRef.current;
     if (!workspace) {
       return;
     }
-    if (uiStore.isWorkspaceInert) {
+    if (isWorkspaceInert) {
       workspace.setAttribute('inert', '');
     } else {
       workspace.removeAttribute('inert');
     }
-  }, [uiStore.isWorkspaceInert]);
+  }, [isWorkspaceInert]);
 
   useEffect(() => {
     const handleDragEnd = action((event: DragEvent) => {

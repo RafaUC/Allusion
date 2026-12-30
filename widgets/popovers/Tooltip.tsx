@@ -230,7 +230,7 @@ export const TooltipLayer = ({ document }: { document: Document }) => {
         return;
       }
       const nextContent = target.dataset['tooltip'] ?? '';
-      const nextKind = target.dataset['tooltipType'] as TooltipType | undefined;
+      const nextKind = (target.dataset['tooltipType'] as TooltipType | undefined) ?? 'text';
       const nextTitle =
         target.dataset['tooltipTitle'] ||
         target.getAttribute('aria-label') ||

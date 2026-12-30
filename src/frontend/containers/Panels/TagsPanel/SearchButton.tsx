@@ -25,8 +25,8 @@ const SearchButton: React.FC<SearchButtonProps> = ({
 
   return (
     <button
-      className="btn btn-icon"
-      aria-hidden={!isSearched}
+      className="btn btn-icon tag-search-button"
+      aria-pressed={isSearched}
       onClick={onClick}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}

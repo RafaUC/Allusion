@@ -92,6 +92,7 @@ describe('layout payload parsing', () => {
 
     expect(result.layout.panelState['tags'].open).toBe(false);
     expect(result.layout.panelState['locations'].open).toBe(false);
+    expect(result.layout.panelState.groups.open).toBe(false);
     expect(result.layout.panelState['content'].open).toBe(true);
     for (const id of PanelIds) {
       expect(result.layout.panelState[id]).toBeDefined();
@@ -235,5 +236,6 @@ describe('default layout values', () => {
   test('missing panel entries default to closed except content', () => {
     expect(defaultPanelState('content').open).toBe(true);
     expect(defaultPanelState('tags').open).toBe(false);
+    expect(defaultPanelState('groups').open).toBe(false);
   });
 });

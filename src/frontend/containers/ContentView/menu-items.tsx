@@ -1,11 +1,13 @@
 import { shell } from 'electron';
 import { observer } from 'mobx-react-lite';
 import SysPath from 'path';
-import React from 'react';
+import React, { useCallback } from 'react';
 
 import { IconSet } from 'widgets';
-import { MenuItem, MenuRadioItem, MenuSubItem } from 'widgets/menus';
+import { MenuCheckboxItem, MenuItem, MenuRadioItem, MenuSubItem } from 'widgets/menus';
 import { useStore } from '../../contexts/StoreContext';
+import { AppToaster } from '../../components/Toaster';
+import { ExtraPropertySelector } from '../../components/ExtraPropertySelector';
 import { ClientFile } from '../../entities/File';
 import {
   ClientDateSearchCriteria,
@@ -18,6 +20,7 @@ import { ClientTag } from '../../entities/Tag';
 import { LocationTreeItemRevealer } from '../Panels/LocationsPanel';
 import { TagsTreeItemRevealer } from '../Panels/TagsPanel/TagsTree';
 import { ClientExtraProperty } from 'src/frontend/entities/ExtraProperty';
+import { ExtraPropertyType } from 'src/api/extraProperty';
 import { isFileExtensionVideo } from 'common/fs';
 import { runInAction } from 'mobx';
 
@@ -53,7 +56,7 @@ export const JumpMenuItems = () => {
 };
 
 export const FileViewerMenuItems = ({ file }: { file: ClientFile }) => {
-  const { uiStore, locationStore, fileStore, layoutStore } = useStore();
+  const { uiStore, locationStore, fileStore, extraPropertyStore, layoutStore } = useStore();
 
   const handleClearSelectedFileTags = () => {
     // Currently copy tags to clipboard as backup in case of error by the user
@@ -91,6 +94,57 @@ export const FileViewerMenuItems = ({ file }: { file: ClientFile }) => {
     uiStore.selectFile(file, true);
     uiStore.copyImageToClipboard();
   };
+
+  const handleAddToGroup = useCallback(
+    async (group: ClientExtraProperty) => {
+      let files: ClientFile[] = [];
+      let addedCount = 0;
+      let groupName = '';
+      let groupId = '';
+      runInAction(() => {
+        files = Array.from(uiStore.fileSelection);
+        if (files.length === 0) {
+          return;
+        }
+        addedCount = files.filter((file) => !file.extraProperties.has(group)).length;
+        groupName = group.name;
+        groupId = group.id;
+      });
+      if (files.length === 0) {
+        return;
+      }
+      // Return focus outside the selector so the context menu dismisses itself.
+      window.setTimeout(() => {
+        const active = document.activeElement;
+        if (active instanceof HTMLElement && active.closest('[data-popover="true"]') !== null) {
+          active.blur();
+        }
+      }, 0);
+
+      try {
+        await extraPropertyStore.dispatchOnFiles(files, group, undefined, false);
+        extraPropertyStore.setActiveGroup(groupId);
+        AppToaster.show({
+          message:
+            addedCount > 0
+              ? `Added ${addedCount} ${
+                  addedCount === 1 ? 'file' : 'files'
+                } to group "${groupName}".`
+              : `Selected files are already in group "${groupName}".`,
+          type: addedCount > 0 ? 'success' : 'info',
+          timeout: 3000,
+        });
+      } catch (error) {
+        console.error('Could not add files to a group', error);
+        AppToaster.show({
+          message: `Could not add files to group "${groupName}".`,
+          type: 'error',
+          timeout: 5000,
+        });
+      }
+    },
+    [extraPropertyStore, uiStore],
+  );
 
   return (
     <>
@@ -133,6 +187,9 @@ export const FileViewerMenuItems = ({ file }: { file: ClientFile }) => {
           text="Clear Selected Files Tags (and copy tags)"
           icon={IconSet.TAG_BLANCO}
         />
+      </MenuSubItem>
+      <MenuSubItem text="Add to Group..." icon={IconSet.FILE_GROUP}>
+        <ExtraPropertySelector groupOnly onSelect={handleAddToGroup} />
       </MenuSubItem>
       <MenuItem onClick={uiStore.copyTagsToClipboard} text="Copy Tags" icon={IconSet.TAG_GROUP} />
       <MenuItem
@@ -430,9 +487,16 @@ export const FileExtraPropertyMenuItems = observer(
     onRemove: (extraProperty: ClientExtraProperty) => void;
     onRename: (extraProperty: ClientExtraProperty) => void;
   }) => {
-    const { uiStore } = useStore();
+    const { uiStore, extraPropertyStore } = useStore();
 
     const isMultiple = uiStore.fileSelection.size > 1;
+    const toggleFileGroup = () => {
+      const isGroup = !extraProperty.isGroup;
+      extraProperty.setIsGroup(isGroup);
+      if (!isGroup && extraPropertyStore.activeGroupId === extraProperty.id) {
+        extraPropertyStore.setActiveGroup(undefined);
+      }
+    };
     return (
       <>
         <MenuItem
@@ -441,6 +505,13 @@ export const FileExtraPropertyMenuItems = observer(
           icon={IconSet.CLOSE}
         />
         <MenuItem onClick={() => onRename(extraProperty)} text="Rename" icon={IconSet.EDIT} />
+        {extraProperty.type === ExtraPropertyType.number && (
+          <MenuCheckboxItem
+            checked={extraProperty.isGroup}
+            onClick={toggleFileGroup}
+            text="Use as file group"
+          />
+        )}
         <MenuItem
           onClick={() => onDelete(extraProperty)}
           text="Delete extra property and remove it from all files"

@@ -17,19 +17,65 @@ import { debounce } from 'common/timeout';
 import { useGalleryInputKeydownHandler } from '../hooks/useHandleInputKeydown';
 import { ExtraPropertiesCounter } from './FileExtraPropertiesEditor';
 import { ExtraPropertyType } from 'src/api/extraProperty';
+import type { ID } from 'src/api/id';
 
 interface IExtraPropertySelectorProps {
   counter?: ExtraPropertiesCounter;
   onSelect: (item: ClientExtraProperty) => void;
   onChange?: () => void;
   disabled?: boolean;
+  groupOnly?: boolean;
   onContextMenu?: (e: React.MouseEvent<HTMLElement>, extraProperty: ClientExtraProperty) => void;
+  editingExtraPropertyId?: ID;
+  onRenameExtraProperty?: (extraProperty: ClientExtraProperty, name: string) => void;
+  onFinishRenameExtraProperty?: () => void;
+}
+
+export function filterExtraPropertiesForSelector(
+  extraProperties: readonly ClientExtraProperty[],
+  inputText: string,
+  groupOnly: boolean,
+): readonly ClientExtraProperty[] {
+  const textLower = inputText.toLowerCase();
+  return extraProperties.filter((extraProperty) => {
+    if (groupOnly && !extraProperty.isGroup) {
+      return false;
+    }
+    return inputText.length === 0 || extraProperty.name.toLowerCase().includes(textLower);
+  });
+}
+
+export function prioritizeExtraPropertiesForSelector(
+  extraProperties: readonly ClientExtraProperty[],
+  prioritizedExtraProperties: readonly ClientExtraProperty[],
+): readonly ClientExtraProperty[] {
+  const prioritized = new Set(prioritizedExtraProperties);
+  return extraProperties
+    .map((extraProperty, index) => ({ extraProperty, index }))
+    .sort((a, b) => {
+      const aPriority = prioritized.has(a.extraProperty) ? 1 : 0;
+      const bPriority = prioritized.has(b.extraProperty) ? 1 : 0;
+      if (aPriority !== bPriority) {
+        return bPriority - aPriority;
+      }
+      return a.index - b.index;
+    })
+    .map(({ extraProperty }) => extraProperty);
 }
 
 export const ExtraPropertySelector = (props: IExtraPropertySelectorProps) => {
   const gridId = useId();
   const tagSelectorID = useId();
-  const { counter, onSelect, onContextMenu, onChange } = props;
+  const {
+    counter,
+    onSelect,
+    onContextMenu,
+    onChange,
+    groupOnly = false,
+    editingExtraPropertyId,
+    onRenameExtraProperty,
+    onFinishRenameExtraProperty,
+  } = props;
   const [inputText, setInputText] = useState('');
 
   const inputRef = useRef<HTMLInputElement>(null);
@@ -136,6 +182,10 @@ export const ExtraPropertySelector = (props: IExtraPropertySelectorProps) => {
         resetTextBox={resetTextBox}
         onSelect={onSelect}
         onContextMenu={onContextMenu}
+        groupOnly={groupOnly}
+        editingExtraPropertyId={editingExtraPropertyId}
+        onRenameExtraProperty={onRenameExtraProperty}
+        onFinishRenameExtraProperty={onFinishRenameExtraProperty}
       />
     </div>
   );
@@ -147,36 +197,73 @@ interface ExtraPropertyListProps {
   inputText: string;
   resetTextBox: () => void;
   onSelect: (extraProperty: ClientExtraProperty) => void;
+  groupOnly?: boolean;
   onContextMenu?: (e: React.MouseEvent<HTMLElement>, ExtraProperty: ClientExtraProperty) => void;
+  editingExtraPropertyId?: ID;
+  onRenameExtraProperty?: (extraProperty: ClientExtraProperty, name: string) => void;
+  onFinishRenameExtraProperty?: () => void;
 }
 
 const ExtraPropertyList = observer(
   React.forwardRef(function MatchingTagsList(
-    { id, counter, inputText, resetTextBox, onSelect, onContextMenu }: ExtraPropertyListProps,
+    {
+      id,
+      counter,
+      inputText,
+      resetTextBox,
+      onSelect,
+      onContextMenu,
+      groupOnly = false,
+      editingExtraPropertyId,
+      onRenameExtraProperty,
+      onFinishRenameExtraProperty,
+    }: ExtraPropertyListProps,
     ref: ForwardedRef<HTMLDivElement>,
   ) {
-    const { extraPropertyStore } = useStore();
+    const { extraPropertyStore, uiStore } = useStore();
 
     const matches = useMemo(
       () =>
         computed(() => {
-          if (inputText.length === 0) {
-            return extraPropertyStore.extraPropertiesList;
-          } else {
-            const textLower = inputText.toLowerCase();
-            return extraPropertyStore.extraPropertiesList.filter((t) =>
-              t.name.toLowerCase().includes(textLower),
-            );
+          const filtered = filterExtraPropertiesForSelector(
+            extraPropertyStore.extraPropertiesList,
+            inputText,
+            groupOnly,
+          );
+          const prioritized: ClientExtraProperty[] = [];
+
+          if (counter !== undefined) {
+            for (const [extraProperty, [count]] of counter.get()) {
+              if (count > 0) {
+                prioritized.push(extraProperty);
+              }
+            }
           }
+
+          const activeFile = uiStore.firstSelectedFile;
+          if (activeFile !== undefined) {
+            for (const extraProperty of activeFile.extraProperties.keys()) {
+              if (!groupOnly || extraProperty.isGroup) {
+                if (!prioritized.includes(extraProperty)) {
+                  prioritized.push(extraProperty);
+                }
+              }
+            }
+          }
+
+          return prioritizeExtraPropertiesForSelector(filtered, prioritized);
         }),
-      [inputText, extraPropertyStore],
+      [inputText, extraPropertyStore, groupOnly, counter, uiStore],
     ).get();
 
     return (
       <Grid ref={ref} id={id} multiselectable>
         {matches.map((extraProperty) => {
-          const selected =
+          const isInCounter =
             counter !== undefined ? (counter.get().get(extraProperty)?.[0] ?? 0) > 0 : false;
+          const isOnActiveFile =
+            uiStore.firstSelectedFile?.extraProperties.has(extraProperty) ?? false;
+          const selected = isInCounter || (isOnActiveFile && (!groupOnly || extraProperty.isGroup));
           const extraPropCount = counter?.get()?.get(extraProperty)?.[0] ?? 0;
           const hint = extraPropCount > 1 ? extraPropCount.toString() : '';
           return (
@@ -189,14 +276,26 @@ const ExtraPropertyList = observer(
               onSelect={onSelect}
               resetTextBox={resetTextBox}
               onContextMenu={onContextMenu}
+              isEditingName={editingExtraPropertyId === extraProperty.id}
+              onRenameExtraProperty={onRenameExtraProperty}
+              onFinishRenameExtraProperty={onFinishRenameExtraProperty}
             />
           );
         })}
-        <CreateOptions
-          inputText={inputText}
-          hasMatches={matches.length > 0}
-          resetTextBox={resetTextBox}
-        />
+        {groupOnly ? (
+          <CreateGroupOption
+            inputText={inputText}
+            hasMatches={matches.length > 0}
+            resetTextBox={resetTextBox}
+            onSelect={onSelect}
+          />
+        ) : (
+          <CreateOptions
+            inputText={inputText}
+            hasMatches={matches.length > 0}
+            resetTextBox={resetTextBox}
+          />
+        )}
       </Grid>
     );
   }),
@@ -210,6 +309,9 @@ interface ExtraPropertyOptionProps {
   onSelect: (extraProperty: ClientExtraProperty) => void;
   resetTextBox?: () => void;
   onContextMenu?: (e: React.MouseEvent<HTMLElement>, extraProperty: ClientExtraProperty) => void;
+  isEditingName?: boolean;
+  onRenameExtraProperty?: (extraProperty: ClientExtraProperty, name: string) => void;
+  onFinishRenameExtraProperty?: () => void;
 }
 
 export const ExtraPropertyOption = observer(
@@ -221,15 +323,72 @@ export const ExtraPropertyOption = observer(
     onSelect,
     resetTextBox,
     onContextMenu,
+    isEditingName = false,
+    onRenameExtraProperty,
+    onFinishRenameExtraProperty,
   }: ExtraPropertyOptionProps) => {
+    const inputRef = useRef<HTMLInputElement>(null);
+    const renameCommittedRef = useRef(false);
+    useEffect(() => {
+      if (isEditingName) {
+        renameCommittedRef.current = false;
+        inputRef.current?.focus();
+        inputRef.current?.select();
+      }
+    }, [isEditingName]);
+
+    const commitRename = useCallback(() => {
+      if (renameCommittedRef.current) {
+        return;
+      }
+      renameCommittedRef.current = true;
+      const input = inputRef.current;
+      if (input === null) {
+        onFinishRenameExtraProperty?.();
+        return;
+      }
+      const name = input.value.trim();
+      if (name.length > 0) {
+        onRenameExtraProperty?.(extraProperty, name);
+      }
+      onFinishRenameExtraProperty?.();
+    }, [extraProperty, onFinishRenameExtraProperty, onRenameExtraProperty]);
+
     const onclick = useCallback(() => {
+      if (isEditingName) {
+        return;
+      }
       onSelect(extraProperty);
       resetTextBox?.();
-    }, [onSelect, resetTextBox, extraProperty]);
+    }, [isEditingName, onSelect, resetTextBox, extraProperty]);
+
+    const value = isEditingName ? (
+      <input
+        ref={inputRef}
+        className="input"
+        type="text"
+        defaultValue={extraProperty.name}
+        onClick={(event) => event.stopPropagation()}
+        onBlur={commitRename}
+        onKeyDown={(event) => {
+          event.stopPropagation();
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            commitRename();
+          } else if (event.key === 'Escape') {
+            event.preventDefault();
+            renameCommittedRef.current = true;
+            onFinishRenameExtraProperty?.();
+          }
+        }}
+      />
+    ) : (
+      extraProperty.name
+    );
     return (
       <Row
         id={id}
-        value={extraProperty.name}
+        value={value}
         selected={selected}
         icon={<span>{IconSet.SMALL_ARROW_RIGHT}</span>}
         onClick={onclick}
@@ -250,6 +409,54 @@ export const ExtraPropertyOption = observer(
     );
   },
 );
+
+interface CreateGroupOptionProps {
+  inputText: string;
+  hasMatches: boolean;
+  resetTextBox: () => void;
+  onSelect: (extraProperty: ClientExtraProperty) => void;
+}
+
+const CreateGroupOption = ({
+  inputText,
+  hasMatches,
+  resetTextBox,
+  onSelect,
+}: CreateGroupOptionProps) => {
+  const { extraPropertyStore } = useStore();
+
+  const createGroup = useCallback(async () => {
+    if (inputText.length === 0 || extraPropertyStore.exists(inputText)) {
+      return;
+    }
+    const newGroup = await extraPropertyStore.createExtraProperty(
+      inputText,
+      ExtraPropertyType.number,
+      true,
+    );
+    onSelect(newGroup);
+    resetTextBox();
+  }, [extraPropertyStore, inputText, onSelect, resetTextBox]);
+
+  if (inputText.length === 0 || extraPropertyStore.exists(inputText)) {
+    return null;
+  }
+
+  return (
+    <>
+      {hasMatches && <RowSeparator />}
+      <Row
+        id="extra-property-create-group-option"
+        selected={false}
+        value={`Create Group "${inputText}"`}
+        onClick={createGroup}
+        icon={IconSet.PLUS}
+      >
+        <GridCell className="tag-option-hint" __html="numeric group" />
+      </Row>
+    </>
+  );
+};
 
 interface CreateOptionProps {
   inputText: string;

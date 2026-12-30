@@ -22,6 +22,8 @@ interface IRendererProps {
   /** Render images outside of the viewport within this margin (pixels) */
   overscan?: number;
   layoutUpdateDate: Date;
+  /** File-list version the worker layout has finished computing for. */
+  layoutReadyRefetch: Date;
   padding?: number;
   /** The index of the currently selected image, or the "last selected" image when a range is selected */
   lastSelectionIndex: React.MutableRefObject<number | undefined>;
@@ -41,6 +43,7 @@ const VirtualizedRenderer = observer(
     overscan = 0,
     lastSelectionIndex,
     layoutUpdateDate,
+    layoutReadyRefetch,
     padding,
   }: IRendererProps) => {
     const { uiStore, fileStore } = useStore();
@@ -203,6 +206,37 @@ const VirtualizedRenderer = observer(
       }
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [isSlideMode, firstItem]);
+
+    // Center a file requested from another panel once its layout is ready.
+    const galleryScrollRequest = uiStore.galleryScrollRequest;
+    const galleryScrollFileId = galleryScrollRequest?.fileId;
+    const galleryScrollRequestId = galleryScrollRequest?.requestId;
+    const fileListLastRefetch = fileStore.fileListLastRefetch;
+    useLayoutEffect(() => {
+      if (
+        galleryScrollFileId === undefined ||
+        galleryScrollRequestId === undefined ||
+        layoutReadyRefetch !== fileListLastRefetch
+      ) {
+        return;
+      }
+      const index = fileStore.getIndex(galleryScrollFileId);
+      if (index === undefined) {
+        return;
+      }
+      scrollToIndex(index, 'center');
+      lastSelectionIndex.current = index;
+      uiStore.clearGalleryScrollRequest(galleryScrollRequestId);
+    }, [
+      fileListLastRefetch,
+      fileStore,
+      galleryScrollFileId,
+      galleryScrollRequestId,
+      layoutReadyRefetch,
+      lastSelectionIndex,
+      scrollToIndex,
+      uiStore,
+    ]);
 
     return (
       // One div as the scrollable viewport

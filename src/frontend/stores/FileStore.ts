@@ -19,6 +19,7 @@ import { AppToaster, IToastProps } from '../components/Toaster';
 import { ClientFile, mergeMovedFile } from '../entities/File';
 import { ClientLocation } from '../entities/Location';
 import {
+  ClientExtraPropertySearchCriteria,
   ClientFileSearchCriteria,
   ClientStringSearchCriteria,
   ClientTagSearchCriteria,
@@ -30,6 +31,7 @@ import { Dimensions } from '@floating-ui/core';
 import {
   detectExtraPropertyType,
   ExtraProperties,
+  ExtraPropertyType,
   ExtraPropertyValue,
 } from 'src/api/extraProperty';
 import { InheritedTagsVisibilityModeType } from './UiStore';
@@ -46,6 +48,10 @@ const LOG_SCOPE = '[FileStore]';
 const AUTO_SAVE_DISABLE_TIMEOUT_MS = 30_000;
 const FILES_FROM_BACKEND_HANDLER_ID = 'files-from-backend';
 let autoSaveHandlerCounter = 0;
+
+type RefetchOptions = {
+  preserveSlideModeIfActiveFileRemains?: boolean;
+};
 
 type FetchArgs = [
   OrderBy<FileDTO>, //order
@@ -124,6 +130,7 @@ class FileStore {
   @observable orderBy: OrderBy<FileDTO> = 'dateAdded';
   @observable isNaturalOrderingEnabled: boolean = false;
   @observable orderByExtraProperty: ID = '';
+  private groupContentOrderId: ID | undefined;
   @observable paginationSize: number = FileStore.MIN_PAGINATION_SIZE;
 
   @observable numTotalFiles = 0;
@@ -780,27 +787,77 @@ class FileStore {
     return this.rootStore.uiStore.inheritedTagsVisibilityMode;
   }
 
-  @action private setContent(content: Content): void {
+  private isGroupContentCriteria(criteria: ConditionGroupDTO<FileDTO>, groupId: ID): boolean {
+    const conditions: ConditionGroupDTO<FileDTO>['children'][number][] = [];
+    const collectConditions = (group: ConditionGroupDTO<FileDTO>) => {
+      for (const child of group.children) {
+        if ('children' in child) {
+          collectConditions(child);
+        } else {
+          conditions.push(child);
+        }
+      }
+    };
+    collectConditions(criteria);
+    if (conditions.length !== 1) {
+      return false;
+    }
+    const condition = conditions[0] as unknown as {
+      key: string;
+      valueType: string;
+      operator: string;
+      value: unknown;
+    };
+    return (
+      condition.key === 'extraProperties' &&
+      condition.valueType === 'indexSignature' &&
+      condition.operator === 'existsInFile' &&
+      Array.isArray(condition.value) &&
+      condition.value[0] === groupId
+    );
+  }
+
+  private resetGroupContentOrdering(): void {
+    if (this.groupContentOrderId === undefined) {
+      return;
+    }
+    this.groupContentOrderId = undefined;
+    this.setOrderBy('dateAdded');
+    this.setOrderDirection(OrderDirection.Desc);
+    this.setOrderByExtraProperty('');
+  }
+
+  private resetGroupContentOrderingIfNeeded(criteria: ConditionGroupDTO<FileDTO>): void {
+    const groupId = this.groupContentOrderId;
+    if (groupId !== undefined && !this.isGroupContentCriteria(criteria, groupId)) {
+      this.resetGroupContentOrdering();
+    }
+  }
+
+  @action private setContent(content: Content, preserveSlideMode = false): void {
+    if (content !== Content.Query) {
+      this.resetGroupContentOrdering();
+    }
     this.content = content;
-    if (this.rootStore.uiStore.isSlideMode) {
+    if (this.rootStore.uiStore.isSlideMode && !preserveSlideMode) {
       this.rootStore.uiStore.disableSlideMode();
     }
   }
 
-  private setContentQuery(): void {
-    this.setContent(Content.Query);
+  private setContentQuery(preserveSlideMode = false): void {
+    this.setContent(Content.Query, preserveSlideMode);
   }
 
-  private setContentAll(): void {
-    this.setContent(Content.All);
+  private setContentAll(preserveSlideMode = false): void {
+    this.setContent(Content.All, preserveSlideMode);
   }
 
-  private setContentUntagged(): void {
-    this.setContent(Content.Untagged);
+  private setContentUntagged(preserveSlideMode = false): void {
+    this.setContent(Content.Untagged, preserveSlideMode);
   }
 
-  private setContentMissing() {
-    this.setContent(Content.Missing);
+  private setContentMissing(preserveSlideMode = false): void {
+    this.setContent(Content.Missing, preserveSlideMode);
   }
 
   @computed get showsAllContent(): boolean {
@@ -841,6 +898,60 @@ class FileStore {
     this.setOrderBy('extraProperties');
     this.setOrderByExtraProperty(extraProperty.id);
     this.refetch();
+  }
+
+  @action.bound private focusLoadedFileInGallery(fileId: ID): void {
+    const loadedFile = this.get(fileId);
+    if (loadedFile === undefined) {
+      return;
+    }
+    const { uiStore } = this.rootStore;
+    uiStore.selectFile(loadedFile, true);
+    uiStore.requestGalleryScrollToFile(loadedFile.id);
+  }
+
+  @action.bound async viewExtraPropertyInGallery(
+    extraProperty: ClientExtraProperty,
+    targetFile?: ClientFile | FileDTO,
+  ): Promise<void> {
+    const { uiStore } = this.rootStore;
+    const membership = new ClientExtraPropertySearchCriteria(
+      undefined,
+      'extraProperties',
+      [extraProperty.id, 0],
+      'existsInFile',
+    );
+    this.groupContentOrderId =
+      extraProperty.isGroup && extraProperty.type === ExtraPropertyType.number
+        ? extraProperty.id
+        : undefined;
+
+    uiStore.replaceSearchCriteriaWithoutRefetch(membership);
+    this.setOrderBy('extraProperties');
+    this.setOrderByExtraProperty(extraProperty.id);
+    this.setOrderDirection(OrderDirection.Asc);
+    if (targetFile !== undefined) {
+      // Use the clicked file as the query cursor so the refreshed page centers on it.
+      uiStore.clearFileSelection();
+      uiStore.setFirstItem(targetFile);
+    }
+    await this.fetchFilesByQuery();
+    if (targetFile !== undefined) {
+      this.focusLoadedFileInGallery(targetFile.id);
+    }
+  }
+
+  @action.bound async revealFileInGallery(file: ClientFile | FileDTO): Promise<void> {
+    const { uiStore } = this.rootStore;
+    if (this.get(file.id) !== undefined) {
+      this.focusLoadedFileInGallery(file.id);
+      return;
+    }
+    // The file is outside the loaded gallery page: refetch with it as cursor and center it.
+    uiStore.clearFileSelection();
+    uiStore.setFirstItem(file);
+    await this.refetch();
+    this.focusLoadedFileInGallery(file.id);
   }
 
   @computed get activeAverageFetchTimeKey(): string {
@@ -1091,15 +1202,29 @@ class FileStore {
     return this.fetchPage('before');
   }
 
-  @action.bound async refetch(): Promise<void> {
+  @action.bound async refetch(options: RefetchOptions = {}): Promise<void> {
+    const { uiStore } = this.rootStore;
+    const preserveSlideMode =
+      options.preserveSlideModeIfActiveFileRemains === true && uiStore.isSlideMode;
+    const activeFileId = preserveSlideMode ? uiStore.firstItem?.id : undefined;
+
     if (this.showsAllContent) {
-      return this.fetchAllFiles();
+      await this.fetchAllFilesInternal(preserveSlideMode);
     } else if (this.showsUntaggedContent) {
-      return this.fetchUntaggedFiles();
+      await this.fetchUntaggedFilesInternal(preserveSlideMode);
     } else if (this.showsQueryContent) {
-      return this.fetchFilesByQuery();
+      await this.fetchFilesByQueryInternal(preserveSlideMode);
     } else if (this.showsMissingContent) {
-      return this.fetchMissingFiles();
+      await this.fetchMissingFilesInternal(preserveSlideMode);
+    }
+
+    if (preserveSlideMode) {
+      const activeFile = activeFileId ? this.get(activeFileId) : undefined;
+      if (activeFile) {
+        uiStore.setFirstItem(activeFile);
+      } else {
+        uiStore.disableSlideMode();
+      }
     }
   }
 
@@ -1189,9 +1314,13 @@ class FileStore {
   }
 
   @action.bound async fetchAllFiles(): Promise<void> {
+    return this.fetchAllFilesInternal(false);
+  }
+
+  @action private async fetchAllFilesInternal(preserveSlideMode: boolean): Promise<void> {
     console.info(`${LOG_SCOPE} fetch:all:start`);
     try {
-      this.setContentAll();
+      this.setContentAll(preserveSlideMode);
       // Indicate a new fetch process
       const start = await this.newFetchTaskId();
       this.rootStore.uiStore.clearSearchCriteriaTree();
@@ -1212,9 +1341,13 @@ class FileStore {
   }
 
   @action.bound async fetchUntaggedFiles(): Promise<void> {
+    return this.fetchUntaggedFilesInternal(false);
+  }
+
+  @action private async fetchUntaggedFilesInternal(preserveSlideMode: boolean): Promise<void> {
     console.info(`${LOG_SCOPE} fetch:untagged:start`);
     try {
-      this.setContentUntagged();
+      this.setContentUntagged(preserveSlideMode);
       // Indicate a new fetch process
       const { uiStore } = this.rootStore;
       uiStore.clearSearchCriteriaTree();
@@ -1238,12 +1371,16 @@ class FileStore {
   }
 
   @action.bound async fetchMissingFiles(): Promise<void> {
+    return this.fetchMissingFilesInternal(false);
+  }
+
+  @action private async fetchMissingFilesInternal(preserveSlideMode: boolean): Promise<void> {
     try {
       const {
         rootStore: { uiStore },
       } = this;
 
-      this.setContentMissing();
+      this.setContentMissing(preserveSlideMode);
       uiStore.clearSearchCriteriaTree();
 
       const allMissingClientFiles = await this._fetchMissingFiles();
@@ -1270,17 +1407,22 @@ class FileStore {
   }
 
   @action.bound async fetchFilesByQuery(): Promise<void> {
+    return this.fetchFilesByQueryInternal(false);
+  }
+
+  @action private async fetchFilesByQueryInternal(preserveSlideMode: boolean): Promise<void> {
     const { uiStore } = this.rootStore;
     if (uiStore.searchRootGroup.children.length === 0) {
-      return this.fetchAllFiles();
+      return this.fetchAllFilesInternal(preserveSlideMode);
     }
 
     const criterias = uiStore.searchRootGroup.toCondition(this.rootStore);
+    this.resetGroupContentOrderingIfNeeded(criterias);
     console.info(`${LOG_SCOPE} fetch:query:start`, {
       criteriaCount: uiStore.searchRootGroup.children.length,
     });
     try {
-      this.setContentQuery();
+      this.setContentQuery(preserveSlideMode);
       // Indicate a new fetch process
       const start = await this.newFetchTaskId();
       const fetchedFiles = await this.initialFetch(criterias);
@@ -1375,6 +1517,60 @@ class FileStore {
   @action get(id: ID): ClientFile | undefined {
     const fileIndex = this.index.get(id);
     return fileIndex !== undefined ? this.fileList[fileIndex] : undefined;
+  }
+
+  async resolveFileIdsByAbsolutePaths(paths: readonly string[]): Promise<ID[]> {
+    const normalizedPaths = Array.from(paths, (path) => path.normalize('NFC'));
+    const uniquePaths = Array.from(new Set(normalizedPaths));
+    if (uniquePaths.length === 0) {
+      return [];
+    }
+
+    const resolved = new Map<string, ID>();
+    const unresolved: string[] = [];
+    const { selectedFiles, loadedFiles } = runInAction(() => ({
+      selectedFiles: Array.from(this.rootStore.uiStore.fileSelection),
+      loadedFiles: this.fileList.slice(),
+    }));
+
+    for (const file of selectedFiles) {
+      const normalizedPath = file.absolutePath.normalize('NFC');
+      if (uniquePaths.includes(normalizedPath)) {
+        resolved.set(normalizedPath.toLowerCase(), file.id);
+      }
+    }
+    for (const file of loadedFiles) {
+      if (file === undefined) {
+        continue;
+      }
+      const normalizedPath = file.absolutePath.normalize('NFC');
+      if (uniquePaths.includes(normalizedPath)) {
+        resolved.set(normalizedPath.toLowerCase(), file.id);
+      }
+    }
+
+    for (const path of uniquePaths) {
+      if (!resolved.has(path.toLowerCase())) {
+        unresolved.push(path);
+      }
+    }
+    if (unresolved.length > 0) {
+      const dtos = await this.backend.fetchFilesByKey('absolutePath', unresolved);
+      for (const dto of dtos) {
+        resolved.set(dto.absolutePath.normalize('NFC').toLowerCase(), dto.id);
+      }
+    }
+
+    const result: ID[] = [];
+    const seenIds = new Set<ID>();
+    for (const path of uniquePaths) {
+      const id = resolved.get(path.toLowerCase());
+      if (id !== undefined && !seenIds.has(id)) {
+        seenIds.add(id);
+        result.push(id);
+      }
+    }
+    return result;
   }
 
   getIndex(id: ID): number | undefined {
