@@ -3,10 +3,37 @@ import { IconSet } from 'widgets/icons';
 
 type ToolbarAlignment = 'start' | 'end';
 
+const TOOLBAR_ALIGNMENT_STORAGE_PREFIX = 'toolbar-alignment:';
+
+function readStoredAlignment(persistKey: string | undefined): ToolbarAlignment | null {
+  if (!persistKey) {
+    return null;
+  }
+  try {
+    const value = localStorage.getItem(`${TOOLBAR_ALIGNMENT_STORAGE_PREFIX}${persistKey}`);
+    return value === 'start' || value === 'end' ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function storeAlignment(persistKey: string | undefined, alignment: ToolbarAlignment): void {
+  if (!persistKey) {
+    return;
+  }
+  try {
+    localStorage.setItem(`${TOOLBAR_ALIGNMENT_STORAGE_PREFIX}${persistKey}`, alignment);
+  } catch {
+    // Local storage may be unavailable; alignment still works for this instance.
+  }
+}
+
 interface ToolbarProps {
   children?: React.ReactNode;
   controls?: string;
   id?: string;
+  /** Stable key for persisting the start/end alignment in localStorage (e.g. a panel id). */
+  persistKey?: string;
   label?: string;
   labelledby?: string;
   isCompact?: boolean;
@@ -19,6 +46,7 @@ const Toolbar: React.FC<ToolbarProps> = (props: ToolbarProps) => {
   const {
     children,
     id,
+    persistKey,
     label,
     labelledby,
     isCompact = false,
@@ -27,9 +55,11 @@ const Toolbar: React.FC<ToolbarProps> = (props: ToolbarProps) => {
     showAlignToggle = true,
   } = props;
   const toolbar = useRef<HTMLDivElement>(null);
-  // The value is local to this toolbar instance on purpose. `null` means the
-  // CSS alignment was neither start nor end (e.g. centered).
-  const [alignment, setAlignment] = useState<ToolbarAlignment | null>(null);
+  // `null` means no persisted alignment yet and the CSS alignment was neither
+  // start nor end (e.g. centered).
+  const [alignment, setAlignment] = useState<ToolbarAlignment | null>(() =>
+    readStoredAlignment(persistKey),
+  );
 
   // Either the first item or last focused toolbar item needs to be part of the
   // tab order.
@@ -71,10 +101,10 @@ const Toolbar: React.FC<ToolbarProps> = (props: ToolbarProps) => {
   }, [alignment, showAlignToggle]);
 
   const toggleAlignment = useCallback(() => {
-    setAlignment((current) => {
-      if (current !== null) {
-        return current === 'start' ? 'end' : 'start';
-      }
+    let next: ToolbarAlignment;
+    if (alignment !== null) {
+      next = alignment === 'start' ? 'end' : 'start';
+    } else {
       // First click flips whatever the current CSS alignment is.
       const justify = toolbar.current ? getComputedStyle(toolbar.current).justifyContent : '';
       const isStart =
@@ -82,9 +112,11 @@ const Toolbar: React.FC<ToolbarProps> = (props: ToolbarProps) => {
         justify === 'start' ||
         justify === 'left' ||
         justify === 'normal';
-      return isStart ? 'end' : 'start';
-    });
-  }, []);
+      next = isStart ? 'end' : 'start';
+    }
+    setAlignment(next);
+    storeAlignment(persistKey, next);
+  }, [alignment, persistKey]);
 
   let alignLabel = 'Toggle toolbar alignment';
   if (alignment === 'start') {

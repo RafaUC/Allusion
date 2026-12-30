@@ -10,6 +10,7 @@ import { Toolbar, ToolbarButton } from 'widgets/toolbar';
 import { ExtraPropertyType } from '../../../../api/extraProperty';
 import type { FileDTO } from '../../../../api/file';
 import type { ID } from '../../../../api/id';
+import { usePanelId } from '../../../contexts/PanelIdContext';
 import { useStore } from '../../../contexts/StoreContext';
 import { AppToaster } from '../../../components/Toaster';
 import type { ClientExtraProperty } from '../../../entities/ExtraProperty';
@@ -117,6 +118,7 @@ function isGroupContentFilterActive(
 
 const GroupsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
   const { extraPropertyStore, fileStore, uiStore } = useStore();
+  const panelId = usePanelId();
 
   const activeGroupId = extraPropertyStore.activeGroupId;
   const activeGroupCandidate =
@@ -1009,7 +1011,7 @@ const GroupsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
       dockMode
       {...props}
       headerToolbar={
-        <Toolbar controls="groups-panel-content" isCompact>
+        <Toolbar controls="groups-panel-content" persistKey={panelId} isCompact>
           <GroupSelector activeGroupName={selectedGroupName} onSelect={handleSelectGroup} />
           <ToolbarButton
             icon={isSelectionInActiveGroup ? IconSet.MINUS : IconSet.PLUS}

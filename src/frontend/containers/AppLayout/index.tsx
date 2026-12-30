@@ -8,6 +8,7 @@ import {
 } from 'widgets/dock/collapseHandles';
 import { getSplitCornerSlots } from 'widgets/dock/splitSlots';
 
+import { PanelIdContext } from '../../contexts/PanelIdContext';
 import { useStore } from '../../contexts/StoreContext';
 import { useComputed } from '../../hooks/mobx';
 import { getFloatDragCoordinator, type FloatDragCoordinator } from '../../layout/floatDrag';
@@ -48,7 +49,11 @@ function getCollapseHandles(root: DockNode): Map<string, DockCollapseHandle> {
  */
 const renderPanel = ({ panelId }: DockPanelRenderProps) => {
   const Panel = PANEL_REGISTRY[panelId as PanelId];
-  return <Panel />;
+  return (
+    <PanelIdContext.Provider value={panelId}>
+      <Panel />
+    </PanelIdContext.Provider>
+  );
 };
 
 /*

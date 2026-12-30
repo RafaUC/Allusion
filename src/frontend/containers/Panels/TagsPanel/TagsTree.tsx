@@ -16,6 +16,7 @@ import {
   createLeafOnKeyDown,
 } from 'widgets/tree';
 import { ROOT_TAG_ID } from '../../../../api/tag';
+import { usePanelId } from '../../../contexts/PanelIdContext';
 import { useStore } from '../../../contexts/StoreContext';
 import { DnDTagType, useTagDnD } from '../../../contexts/TagDnDContext';
 import { ClientTagSearchCriteria } from '../../../entities/SearchCriteria';
@@ -565,6 +566,7 @@ const useStableMappedTagTreeNodes = (root: ClientTag) => {
 
 const TagsTree = observer((props: Partial<MultiSplitPaneProps>) => {
   const { tagStore, uiStore } = useStore();
+  const panelId = usePanelId();
   const root = tagStore.root;
   const [state, dispatchFn] = useReducer(reducer, {
     expansion: {},
@@ -806,7 +808,7 @@ const TagsTree = observer((props: Partial<MultiSplitPaneProps>) => {
         onDrop: handleDrop,
       }}
       headerToolbar={
-        <Toolbar controls="tag-hierarchy" isCompact>
+        <Toolbar controls="tag-hierarchy" persistKey={panelId} isCompact>
           <SearchTagBar />
           {!tagStore.fileCountsInitialized && (
             <ToolbarButton

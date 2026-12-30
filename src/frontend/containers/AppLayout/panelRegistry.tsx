@@ -16,6 +16,7 @@ import GroupsPanel from '../Panels/GroupsPanel';
 import LocationsPanel from '../Panels/LocationsPanel';
 import SavedSearchesPanel from '../Panels/SavedSearchesPanel';
 import TagsPanel from '../Panels/TagsPanel';
+import { usePanelId } from '../../contexts/PanelIdContext';
 import { useStore } from '../../contexts/StoreContext';
 import type { PanelId } from './panelIds';
 
@@ -54,9 +55,15 @@ const DockEditorHeaderSlot = ({
   children: (headerId: string) => React.ReactNode;
 }) => {
   const headerId = useId();
+  const panelId = usePanelId();
   return (
     <div className="dock-panel-fill">
-      <Toolbar id={headerId} className="dock-panel-toolbar" label="Panel controls" />
+      <Toolbar
+        id={headerId}
+        persistKey={panelId}
+        className="dock-panel-toolbar"
+        label="Panel controls"
+      />
       {children(headerId)}
     </div>
   );

@@ -13,6 +13,7 @@ import { ITreeItem, createBranchOnKeyDown } from 'widgets/tree';
 import { RendererMessenger } from '../../../../ipc/renderer';
 import { AppToaster } from '../../../components/Toaster';
 import DropContext from '../../../contexts/DropContext';
+import { usePanelId } from '../../../contexts/PanelIdContext';
 import { useStore } from '../../../contexts/StoreContext';
 import { DnDLocationType, useLocationDnD } from '../../../contexts/TagDnDContext';
 import { ClientLocation, ClientSubLocation } from '../../../entities/Location';
@@ -569,6 +570,7 @@ const LocationsTree = () => {
 
 const LocationsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
   const { locationStore, uiStore } = useStore();
+  const panelId = usePanelId();
 
   // TODO: Offer option to replace child location(s) with the parent loc, so no data of imported images is lost
   const handleChooseWatchedDir = useCallback(async () => {
@@ -639,7 +641,7 @@ const LocationsPanel = observer((props: Partial<MultiSplitPaneProps>) => {
       title="Locations"
       className={`${isEmpty ? 'attention' : ''} ${isDropping ? 'info' : ''}`}
       headerToolbar={
-        <Toolbar controls="location-list" isCompact>
+        <Toolbar controls="location-list" persistKey={panelId} isCompact>
           {locationStore.locationList.length > 0 && (
             <ToolbarButton
               icon={IconSet.RELOAD_COMPACT}

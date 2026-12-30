@@ -9,6 +9,7 @@ import { Callout } from 'widgets/notifications';
 import { Toolbar, ToolbarButton } from 'widgets/toolbar';
 import Tree, { ITreeItem, createBranchOnKeyDown } from 'widgets/tree';
 import { generateId } from '../../../../api/id';
+import { usePanelId } from '../../../contexts/PanelIdContext';
 import { useStore } from '../../../contexts/StoreContext';
 import { DnDSearchType, SearchDnDProvider, useSearchDnD } from '../../../contexts/TagDnDContext';
 import { ClientFileSearchCriteria, CustomKeyDict } from '../../../entities/SearchCriteria';
@@ -371,6 +372,7 @@ const SavedSearchesList = () => {
 const SavedSearchesPanel = observer((props: Partial<MultiSplitPaneProps>) => {
   const rootStore = useStore();
   const { searchStore, uiStore } = rootStore;
+  const panelId = usePanelId();
 
   const isEmpty = searchStore.searchList.length === 0;
 
@@ -399,7 +401,7 @@ const SavedSearchesPanel = observer((props: Partial<MultiSplitPaneProps>) => {
         id="saved-searches"
         title="Saved Searches"
         headerToolbar={
-          <Toolbar controls="saved-searches-list" isCompact>
+          <Toolbar controls="saved-searches-list" persistKey={panelId} isCompact>
             <ToolbarButton
               icon={IconSet.PLUS}
               text="Save current search"
