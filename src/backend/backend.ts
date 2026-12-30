@@ -1361,6 +1361,19 @@ export default class Backend implements DataStorage {
     this.#notifyChange();
   }
 
+  async #getFileIdsForTags(tagIds: ID[], db: Kysely<AllusionDB_SQL> = this.#db): Promise<ID[]> {
+    if (tagIds.length === 0) {
+      return [];
+    }
+    const rows = await db
+      .selectFrom('fileTags')
+      .select('fileId')
+      .distinct()
+      .where('tagId', 'in', tagIds)
+      .execute();
+    return rows.map((row) => row.fileId);
+  }
+
   async mergeTags(tagToBeRemoved: ID, tagToMergeWith: ID): Promise<void> {
     console.info('SQLite: Merging tags...', { tagToBeRemoved, tagToMergeWith });
     if (
@@ -1370,6 +1383,7 @@ export default class Backend implements DataStorage {
     }
 
     await this.#db.transaction().execute(async (trx) => {
+      const affectedFileIds = await this.#getFileIdsForTags([tagToBeRemoved], trx);
       // Merge in FileTags
       // first delete the records that would make a duplicate
       await trx
@@ -1401,6 +1415,7 @@ export default class Backend implements DataStorage {
 
       // delete the tag
       await trx.deleteFrom('tags').where('id', '=', tagToBeRemoved).execute();
+      await this.#refreshFileTagCounts(affectedFileIds, trx);
     });
     this.#notifyChange();
   }
@@ -1411,7 +1426,11 @@ export default class Backend implements DataStorage {
       return;
     }
     // Cascade delte in other tables deleting from tags table.
-    await this.#db.deleteFrom('tags').where('id', 'in', tags).execute();
+    await this.#db.transaction().execute(async (trx) => {
+      const affectedFileIds = await this.#getFileIdsForTags(tags, trx);
+      await trx.deleteFrom('tags').where('id', 'in', tags).execute();
+      await this.#refreshFileTagCounts(affectedFileIds, trx);
+    });
     this.#notifyChange();
   }
 
@@ -1491,31 +1510,76 @@ export default class Backend implements DataStorage {
     this.#notifyChange();
   }
 
+  /**
+   * Recomputes and persists explicit tag counts for the given files. For use by
+   * external writers when they mutate file_tags directly; in-app tag mutations
+   * use the private transactional helper below.
+   */
+  async refreshFileTagCounts(fileIds: ID[]): Promise<void> {
+    if (fileIds.length === 0) {
+      return;
+    }
+    if (
+      !(await this.#requireWriteAccess('refreshFileTagCounts', 'files', fileIds, fileIds.length))
+    ) {
+      return;
+    }
+    await this.#refreshFileTagCounts(fileIds);
+    this.#notifyChange();
+  }
+
+  /**
+   * Recomputes explicit tag counts for the given files. Callers must invoke this
+   * inside the same transaction as a file_tags mutation; external direct-SQLite
+   * writers are responsible for keeping files.tag_count aligned themselves.
+   */
+  async #refreshFileTagCounts(fileIds: ID[], db: Kysely<AllusionDB_SQL> = this.#db): Promise<void> {
+    if (fileIds.length === 0) {
+      return;
+    }
+    const batchSize = computeBatchSize(this.MAX_VARS, { fileId: '' });
+    for (let i = 0; i < fileIds.length; i += batchSize) {
+      const batch = fileIds.slice(i, i + batchSize);
+      await db
+        .updateTable('files')
+        .set({
+          tagCount: sql<number>`(SELECT COUNT(*) FROM file_tags WHERE file_tags.file_id = files.id)`,
+        })
+        .where('id', 'in', batch)
+        .execute();
+    }
+  }
+
   async addTagsToFiles(tagIds: ID[], criteria?: ConditionGroupDTO<FileDTO>): Promise<void> {
     console.info('SQLite: Add tags to filtered files...', { criteria, tagIds });
     if (!(await this.#requireWriteAccess('addTagsToFiles', 'file_tags', tagIds, tagIds.length))) {
       return;
     }
-    // Subquery tipado correctamente
-    let fileSubquery = this.#db.selectFrom('files').select('files.id as fileId');
-    fileSubquery = applyFileFilters(fileSubquery, criteria);
+    const tagValues = tagIds.map((id) => `SELECT '${id}' as tag_id`).join(' UNION ALL ');
 
-    // Crear valores de tags como CTE o subquery
-    await this.#db
-      .insertInto('fileTags')
-      .columns(['fileId', 'tagId'])
-      .expression(() => {
-        // Usar raw SQL para el cross join con los valores
-        const tagValues = tagIds.map((id) => `SELECT '${id}' as tag_id`).join(' UNION ALL ');
+    await this.#db.transaction().execute(async (trx) => {
+      const matchedFilesQuery = applyFileFilters(
+        trx.selectFrom('files').select('files.id as fileId'),
+        criteria,
+      );
+      const matchedFiles = await matchedFilesQuery.execute();
+      const matchedFileIds = matchedFiles.map((row) => row.fileId);
 
-        return this.#db
-          .selectFrom(fileSubquery.as('matchedFiles'))
-          .crossJoin(sql`(${sql.raw(tagValues)})`.as('tagValues'))
-          .select(['matchedFiles.fileId', sql<number>`tag_values.tag_id`.as('tagId')])
-          .where(sql<SqlBool>`true`);
-      })
-      .onConflict((oc) => oc.doNothing())
-      .execute();
+      await trx
+        .insertInto('fileTags')
+        .columns(['fileId', 'tagId'])
+        .expression(() => {
+          return trx
+            .selectFrom(matchedFilesQuery.as('matchedFiles'))
+            .crossJoin(sql`(${sql.raw(tagValues)})`.as('tagValues'))
+            .select(['matchedFiles.fileId', sql<number>`tag_values.tag_id`.as('tagId')])
+            .where(sql<SqlBool>`true`);
+        })
+        .onConflict((oc) => oc.doNothing())
+        .execute();
+
+      await this.#refreshFileTagCounts(matchedFileIds, trx);
+    });
   }
 
   async removeTagsFromFiles(tagIds: ID[], criteria?: ConditionGroupDTO<FileDTO>): Promise<void> {
@@ -1526,14 +1590,22 @@ export default class Backend implements DataStorage {
       return;
     }
 
-    let fileSubquery = this.#db.selectFrom('files').select('files.id');
-    fileSubquery = applyFileFilters(fileSubquery, criteria);
+    await this.#db.transaction().execute(async (trx) => {
+      const matchedFilesQuery = applyFileFilters(
+        trx.selectFrom('files').select('files.id'),
+        criteria,
+      );
+      const matchedFiles = await matchedFilesQuery.execute();
+      const matchedFileIds = matchedFiles.map((row) => row.id);
 
-    await this.#db
-      .deleteFrom('fileTags')
-      .where('fileId', 'in', fileSubquery)
-      .where('tagId', 'in', tagIds)
-      .execute();
+      await trx
+        .deleteFrom('fileTags')
+        .where('fileId', 'in', matchedFilesQuery)
+        .where('tagId', 'in', tagIds)
+        .execute();
+
+      await this.#refreshFileTagCounts(matchedFileIds, trx);
+    });
   }
 
   async clearTagsFromFiles(criteria?: ConditionGroupDTO<FileDTO>): Promise<void> {
@@ -1541,10 +1613,19 @@ export default class Backend implements DataStorage {
     if (!(await this.#requireWriteAccess('clearTagsFromFiles', 'file_tags', [], 0))) {
       return;
     }
-    let fileSubquery = this.#db.selectFrom('files').select('files.id');
-    fileSubquery = applyFileFilters(fileSubquery, criteria);
 
-    await this.#db.deleteFrom('fileTags').where('fileId', 'in', fileSubquery).execute();
+    await this.#db.transaction().execute(async (trx) => {
+      const matchedFilesQuery = applyFileFilters(
+        trx.selectFrom('files').select('files.id'),
+        criteria,
+      );
+      const matchedFiles = await matchedFilesQuery.execute();
+      const matchedFileIds = matchedFiles.map((row) => row.id);
+
+      await trx.deleteFrom('fileTags').where('fileId', 'in', matchedFilesQuery).execute();
+
+      await this.#refreshFileTagCounts(matchedFileIds, trx);
+    });
   }
 
   async countFiles(
@@ -1944,6 +2025,7 @@ function mapToDTO(dbFile: Selectable<Files>, tags: ID[], epValues: FileEpValueRo
     relativePath: dbFile.relativePath,
     absolutePath: dbFile.absolutePath,
     tagSorting: dbFile.tagSorting,
+    tagCount: dbFile.tagCount,
     dateAdded: deserializeDate(dbFile.dateAdded),
     dateModified: deserializeDate(dbFile.dateModified),
     dateModifiedOS: deserializeDate(dbFile.dateModifiedOs),
@@ -2384,6 +2466,7 @@ const exampleFileDTO: FileDTO = {
   locationId: '',
   extension: 'jpg',
   tagSorting: 'hierarchy',
+  tagCount: 0,
   size: 0,
   width: 0,
   height: 0,
@@ -3113,6 +3196,7 @@ function normalizeFiles(sourceFiles: FileDTO[]) {
       relativePath: file.relativePath,
       absolutePath: file.absolutePath,
       tagSorting: file.tagSorting,
+      tagCount: file.tagCount,
       name: file.name,
       extension: file.extension,
       size: file.size,

@@ -11,6 +11,7 @@ import {
 } from 'widgets/menus';
 import { useStore } from '../contexts/StoreContext';
 import { observer } from 'mobx-react-lite';
+import { TagCountIndicator } from 'widgets/tag';
 
 const TagSelectorSettingsButton = observer(() => {
   const { uiStore, tagPaletteStore } = useStore();
@@ -81,5 +82,12 @@ const TagSelectorSettingsButton = observer(() => {
     </MenuButton>
   );
 });
+
+export const TagSelectorToolbarActions = ({ tagCount }: { tagCount: number }) => (
+  <div className="tag-toolbar-actions">
+    <TagSelectorSettingsButton />
+    <TagCountIndicator count={tagCount} />
+  </div>
+);
 
 export default TagSelectorSettingsButton;

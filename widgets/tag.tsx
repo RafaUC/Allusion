@@ -51,4 +51,18 @@ const Tag = (props: TagProps) => {
   );
 };
 
-export { Tag };
+interface TagCountIndicatorProps {
+  count: number;
+}
+
+const TagCountIndicator = ({ count }: TagCountIndicatorProps) => {
+  const label = `${count} assigned ${count === 1 ? 'tag' : 'tags'}`;
+  return (
+    <span className="tag-count-indicator" data-tooltip={label} aria-label={label}>
+      {IconSet.TAG}
+      {count}
+    </span>
+  );
+};
+
+export { Tag, TagCountIndicator };

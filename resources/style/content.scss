@@ -549,6 +549,7 @@
 
     .thumbnail-overlay {
       display: flex;
+      
       justify-content: space-between;
       column-gap: 0.25em;
 
@@ -567,22 +568,37 @@
       transition: background-color 0.25s $pt-transition-cubic2;
 
       // Resolution is always visible if enabled by truncating the filename
-      > :first-child {
-        white-space: nowrap;
-        overflow: hidden visible;
-        text-overflow: ellipsis;
-        
-        // Only here to avoid vertical scrollbar due to overflow-x: hidden
-        // It won't take up more than 1 line due to no-wrap
-        height: 2em;
-      }
-
       .thumbnail-filename {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        height: 2em;
         cursor: pointer;
         transition: transform 0.08s ease-in-out;
 
         &:active {
           transform: scale(0.96);
+        }
+      }
+
+      .thumbnail-overlay-details {
+        display: flex;
+        align-items: center;
+        gap: 0.25em;
+        margin-left: auto;
+        flex-shrink: 0;
+      }
+
+      .thumbnail-tag-count {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.15em;
+        white-space: nowrap;
+
+        .custom-icon {
+          margin-top: 0.15em;
+          width: 0.9em;
+          height: 0.9em;
         }
       }
     }
@@ -595,7 +611,7 @@
 
         &:hover {
           // Expand filename on hover if it was truncated
-          > :first-child {
+          .thumbnail-filename {
             overflow: inherit;
             text-overflow: inherit;
             // Allow text selection

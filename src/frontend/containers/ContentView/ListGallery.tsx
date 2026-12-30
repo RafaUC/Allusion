@@ -246,7 +246,7 @@ const COLUMN_HEADERS: ColumnHeaderData[] = [
   { title: 'Dimensions' },
   { title: 'Date added', sortKey: 'dateAdded' },
   { title: 'Size', sortKey: 'size' },
-  { title: 'Tags' },
+  { title: 'Tags', sortKey: 'tagCount' },
 ];
 
 const Header = () => {

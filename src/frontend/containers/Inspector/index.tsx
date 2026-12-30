@@ -53,6 +53,19 @@ const Inspector = observer(({ dockMode = false }: InspectorProps) => {
           />
         </section>
       )}
+      <section>
+        <header>
+          <h2>Path to file</h2>
+        </header>
+        <div className="input-file">
+          <input readOnly className="input input-file-value" value={path} />
+          <IconButton
+            icon={IconSet.FOLDER_CLOSE}
+            onClick={() => shell.showItemInFolder(path)}
+            text="Open in file explorer"
+          />
+        </div>
+      </section>
       {first && (
         <section>
           <header>
@@ -85,6 +98,10 @@ const Inspector = observer(({ dockMode = false }: InspectorProps) => {
                 <span className="file-info-value">{first.extension.toUpperCase()}</span>
               </div>
               <div className="file-info-row">
+                <span className="file-info-name">Tag count</span>
+                <span className="file-info-value">{first.tagCount}</span>
+              </div>
+              <div className="file-info-row">
                 <span className="file-info-name">Dimensions</span>
                 <span className="file-info-value">
                   {`${first.width || '?'} x ${first.height || '?'}`}
@@ -106,19 +123,6 @@ const Inspector = observer(({ dockMode = false }: InspectorProps) => {
           )}
         </section>
       )}
-      <section>
-        <header>
-          <h2>Path to file</h2>
-        </header>
-        <div className="input-file">
-          <input readOnly className="input input-file-value" value={path} />
-          <IconButton
-            icon={IconSet.FOLDER_CLOSE}
-            onClick={() => shell.showItemInFolder(path)}
-            text="Open in file explorer"
-          />
-        </div>
-      </section>
     </aside>
   );
 });

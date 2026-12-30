@@ -9,7 +9,7 @@ import {
 } from '../../components/FileExtraPropertiesEditor';
 import { FileTagsEditor } from '../../components/FileTagsEditor';
 import FileTags from '../../components/FileTag';
-import TagSelectorSettingsButton from '../../components/TagSelectorSettingsButton';
+import { TagSelectorToolbarActions } from '../../components/TagSelectorSettingsButton';
 import ContentView from '../ContentView';
 import Inspector from '../Inspector';
 import GroupsPanel from '../Panels/GroupsPanel';
@@ -90,12 +90,13 @@ const DockFileInfo = observer(() => {
 const DockTagSummary = observer(() => {
   const { uiStore } = useStore();
   const file = uiStore.focusedFile;
+  const tagCount = file?.tagCount ?? 0;
   return (
     <DockEditorHeaderSlot>
       {(headerId) => (
         <>
           <PortalButtonWrapper containerId={headerId}>
-            <TagSelectorSettingsButton />
+            <TagSelectorToolbarActions tagCount={tagCount} />
           </PortalButtonWrapper>
           <div className="tag-summary-panel config-scrollbar">
             {file ? (

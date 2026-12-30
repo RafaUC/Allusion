@@ -70,6 +70,7 @@ const sortMenuData: Array<{
   // { prop: 'tags', icon: IconSet.TAG, text: 'Tag' },
   { prop: 'name', icon: IconSet.FILTER_NAME_UP, text: 'Name' },
   { prop: 'absolutePath', icon: IconSet.FOLDER_OPEN, text: 'Path' },
+  { prop: 'tagCount', icon: IconSet.TAG, text: 'Tag count' },
   { prop: 'extension', icon: IconSet.FILTER_FILE_TYPE, text: 'File type' },
   { prop: 'size', icon: IconSet.FILTER_FILTER_DOWN, text: 'File size' },
   { prop: 'dateAdded', icon: IconSet.FILTER_DATE, text: 'Date added' },

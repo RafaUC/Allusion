@@ -583,6 +583,36 @@
 }
 
 // Panel toolbars -----------------------------------------------------------
+.tag-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex: 0 0 auto;
+}
+
+.dock-panel-toolbar .tag-toolbar-actions > .toolbar-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  min-width: 1.5rem;
+  min-height: 1.5rem;
+  max-width: 1.5rem;
+  max-height: 1.5rem;
+  padding: 0;
+  line-height: 1;
+
+  .custom-icon {
+    width: 0.875rem;
+    height: 0.875rem;
+  }
+}
+
+.dock-panel-toolbar[data-align='end'] .tag-toolbar-actions .tag-count-indicator {
+  order: -1;
+}
+
 .dock-panel-toolbar,
 .dock-root #exif-viewer .exif-viewer-toolbar {
   display: flex;

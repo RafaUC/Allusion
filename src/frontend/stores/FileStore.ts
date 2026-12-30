@@ -399,10 +399,9 @@ class FileStore {
           }
           return {
             absolutePath: f.absolutePath,
-            tagHierarchy: Array.from(
-              f.tags,
-              action((t) => t.cleanPath),
-            ),
+            tagHierarchy: Array.from(f.tags)
+              .filter((tag) => !tag.isLocationTag)
+              .map(action((t) => t.cleanPath)),
             // Empty string means "no extra properties": writeTags can then skip files that
             // have neither tags nor extra properties, and clear the XMP tag when tags exist.
             extraPropsValues: Object.keys(extraProps).length ? JSON.stringify(extraProps) : '',
