@@ -115,7 +115,9 @@ const Content = observer(({ dockMode }: ContentViewProps) => {
       className={isMaximized ? '' : 'unmaximized'}
       tabIndex={-1}
       data-show-overlay={
-        uiStore.isThumbnailFilenameOverlayEnabled || uiStore.isThumbnailResolutionOverlayEnabled
+        uiStore.isThumbnailFilenameOverlayEnabled ||
+        uiStore.isThumbnailResolutionOverlayEnabled ||
+        uiStore.isThumbnailTagCountOverlayEnabled
       }
       data-selected-file-dropping={isDroppingTagOnSelection}
       data-gallery-scrollbar-position={uiStore.galleryScrollbarPosition}

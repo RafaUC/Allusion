@@ -14,7 +14,7 @@ import { IconSet, SVG } from './icons';
 import { KeyCombo, keyComboToString } from './KeyCombo';
 import { Radio, RadioGroup } from './radio';
 import { Split } from './split';
-import { Tag } from './tag';
+import { Tag, TagCountIndicator } from './tag';
 import Tree from './tree';
 
 export {
@@ -38,6 +38,7 @@ export {
   Split,
   SVG,
   Tag,
+  TagCountIndicator,
   Tree,
   Toggle,
 };

@@ -145,6 +145,12 @@ export const Appearance = observer(() => {
         >
           Show resolution
         </Toggle>
+        <Toggle
+          checked={uiStore.isThumbnailTagCountOverlayEnabled}
+          onChange={uiStore.toggleThumbnailTagCountOverlay}
+        >
+          Show assigned tag count
+        </Toggle>
         <RadioGroup
           orientation="horizontal"
           name="Show tags"

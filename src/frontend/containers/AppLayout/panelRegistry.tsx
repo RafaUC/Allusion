@@ -9,13 +9,14 @@ import {
 } from '../../components/FileExtraPropertiesEditor';
 import { FileTagsEditor } from '../../components/FileTagsEditor';
 import FileTags from '../../components/FileTag';
-import TagSelectorSettingsButton from '../../components/TagSelectorSettingsButton';
+import { TagSelectorToolbarActions } from '../../components/TagSelectorSettingsButton';
 import ContentView from '../ContentView';
 import Inspector from '../Inspector';
 import GroupsPanel from '../Panels/GroupsPanel';
 import LocationsPanel from '../Panels/LocationsPanel';
 import SavedSearchesPanel from '../Panels/SavedSearchesPanel';
 import TagsPanel from '../Panels/TagsPanel';
+import { usePanelId } from '../../contexts/PanelIdContext';
 import { useStore } from '../../contexts/StoreContext';
 import type { PanelId } from './panelIds';
 
@@ -54,9 +55,15 @@ const DockEditorHeaderSlot = ({
   children: (headerId: string) => React.ReactNode;
 }) => {
   const headerId = useId();
+  const panelId = usePanelId();
   return (
     <div className="dock-panel-fill">
-      <Toolbar id={headerId} className="dock-panel-toolbar" label="Panel controls" />
+      <Toolbar
+        id={headerId}
+        persistKey={panelId}
+        className="dock-panel-toolbar"
+        label="Panel controls"
+      />
       {children(headerId)}
     </div>
   );
@@ -90,12 +97,13 @@ const DockFileInfo = observer(() => {
 const DockTagSummary = observer(() => {
   const { uiStore } = useStore();
   const file = uiStore.focusedFile;
+  const tagCount = file?.tagCount ?? 0;
   return (
     <DockEditorHeaderSlot>
       {(headerId) => (
         <>
           <PortalButtonWrapper containerId={headerId}>
-            <TagSelectorSettingsButton />
+            <TagSelectorToolbarActions tagCount={tagCount} />
           </PortalButtonWrapper>
           <div className="tag-summary-panel config-scrollbar">
             {file ? (

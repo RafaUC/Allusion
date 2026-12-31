@@ -329,7 +329,6 @@ describe('write grant protocol', () => {
               epId: 'ep1',
               textValue: 'a',
               numberValue: null,
-              timestampValue: null,
             })
             .execute(),
         update: () =>

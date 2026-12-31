@@ -185,6 +185,7 @@ type PersistentPreferenceFields =
   | 'inheritedTagsVisibilityMode'
   | 'isThumbnailFilenameOverlayEnabled'
   | 'isThumbnailResolutionOverlayEnabled'
+  | 'isThumbnailTagCountOverlayEnabled'
   | 'slideInspectorWidth'
   | 'overviewInspectorWidth'
   | 'recentlyUsedTagsMaxLength'
@@ -232,6 +233,7 @@ class UiStore {
     'visible-when-inherited';
   @observable isThumbnailFilenameOverlayEnabled: boolean = false;
   @observable isThumbnailResolutionOverlayEnabled: boolean = false;
+  @observable isThumbnailTagCountOverlayEnabled: boolean = false;
   /** Refresh locations and detect file changes at startup  */
   @observable isRefreshLocationsStartupEnabled: boolean = false;
   /** Whether to restore the last search query on start-up */
@@ -635,6 +637,10 @@ class UiStore {
 
   @action.bound toggleThumbnailResolutionOverlay(): void {
     this.isThumbnailResolutionOverlayEnabled = !this.isThumbnailResolutionOverlayEnabled;
+  }
+
+  @action.bound toggleThumbnailTagCountOverlay(): void {
+    this.isThumbnailTagCountOverlayEnabled = !this.isThumbnailTagCountOverlayEnabled;
   }
 
   @action.bound setLargeThumbFullResThreshold(value: number): void {
@@ -1243,7 +1249,9 @@ class UiStore {
   }
 
   @action.bound copyTagsToClipboard(): void {
-    this.tagClipboard = Array.from(this.fileSelection).map((file) => [...file.tags]);
+    this.tagClipboard = Array.from(this.fileSelection).map((file) =>
+      Array.from(file.tags).filter((tag) => !tag.isLocationTag),
+    );
     const allTagNames = this.tagClipboard
       .flatMap((tags) => tags)
       .map((tag) => tag.name)
@@ -1984,6 +1992,7 @@ class UiStore {
         this.showTreeConnectorLines = Boolean(prefs.showTreeConnectorLines ?? false);
         this.isThumbnailFilenameOverlayEnabled = Boolean(prefs.isThumbnailFilenameOverlayEnabled ?? false); // eslint-disable-line prettier/prettier
         this.isThumbnailResolutionOverlayEnabled = Boolean(prefs.isThumbnailResolutionOverlayEnabled ?? false); // eslint-disable-line prettier/prettier
+        this.isThumbnailTagCountOverlayEnabled = Boolean(prefs.isThumbnailTagCountOverlayEnabled ?? false); // eslint-disable-line prettier/prettier
         this.isClearTagSelectorsOnSelectEnabled = Boolean(prefs.isClearTagSelectorsOnSelectEnabled ?? false); // eslint-disable-line prettier/prettier
         this.isIncludeSubtagsOnMatchEnabled = Boolean(prefs.isIncludeSubtagsOnMatchEnabled ?? false); // eslint-disable-line prettier/prettier
         this.slideInspectorWidth = Math.max(Number(prefs.slideInspectorWidth), UiStore.MIN_INSPECTOR_WIDTH); // eslint-disable-line prettier/prettier
@@ -2068,6 +2077,7 @@ class UiStore {
       thumbnailTagOverlayMode: this.thumbnailTagOverlayMode,
       inheritedTagsVisibilityMode: this.inheritedTagsVisibilityMode,
       isThumbnailResolutionOverlayEnabled: this.isThumbnailResolutionOverlayEnabled,
+      isThumbnailTagCountOverlayEnabled: this.isThumbnailTagCountOverlayEnabled,
       autoDisableBulkTagNames: this.autoDisableBulkTagNames.slice(),
       bulkAutoRemoveStrings: this.bulkAutoRemoveStrings.slice(),
       slideInspectorWidth: this.slideInspectorWidth,

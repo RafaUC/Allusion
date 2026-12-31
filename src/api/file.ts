@@ -23,6 +23,8 @@ export type FileDTO = {
   absolutePath: string;
   tags: ID[];
   tagSorting: FILE_TAGS_SORTING_TYPE;
+  /** Number of explicitly assigned tags (excludes location tags) */
+  tagCount: number;
   extraProperties: ExtraProperties;
   /** When the file was imported into Allusion */
   dateAdded: Date;

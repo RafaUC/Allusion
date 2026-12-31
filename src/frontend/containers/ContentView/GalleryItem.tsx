@@ -40,6 +40,7 @@ export const MasonryCell = observer(
     const [isHovered, setIsHovered] = useState(false);
     const style = { height, width, transform: `translate(${left}px,${top}px)` };
     const eventManager = useMemo(() => new CommandDispatcher(file), [file]);
+    const showTagCount = uiStore.isThumbnailTagCountOverlayEnabled && file.tagCount > 0;
 
     const handleMouseEnter = useCallback((): void => {
       setIsHovered(true);
@@ -102,11 +103,13 @@ export const MasonryCell = observer(
         )}
 
         {(uiStore.isThumbnailFilenameOverlayEnabled ||
-          uiStore.isThumbnailResolutionOverlayEnabled) && (
+          uiStore.isThumbnailResolutionOverlayEnabled ||
+          showTagCount) && (
           <ThumbnailOverlay
             file={file}
             showFilename={uiStore.isThumbnailFilenameOverlayEnabled}
             showResolution={uiStore.isThumbnailResolutionOverlayEnabled}
+            showTagCount={showTagCount}
           />
         )}
 
@@ -340,43 +343,58 @@ const TagWithHint = observer(
 );
 */
 
-const ThumbnailOverlay = ({
-  file,
-  showFilename,
-  showResolution,
-}: {
-  file: ClientFile;
-  showFilename: boolean;
-  showResolution: boolean;
-}) => {
-  const title = `${ellipsize(file.absolutePath, 80, 'middle')}, ${file.width}x${
-    file.height
-  }, ${humanFileSize(file.size)}`;
+const ThumbnailOverlay = observer(
+  ({
+    file,
+    showFilename,
+    showResolution,
+    showTagCount,
+  }: {
+    file: ClientFile;
+    showFilename: boolean;
+    showResolution: boolean;
+    showTagCount: boolean;
+  }) => {
+    const tagCountLabel = `${file.tagCount} assigned ${file.tagCount === 1 ? 'tag' : 'tags'}`;
+    const title = `${ellipsize(file.absolutePath, 80, 'middle')}, ${file.width}x${
+      file.height
+    }, ${humanFileSize(file.size)}, ${tagCountLabel}`;
 
-  const handleCopyName: React.MouseEventHandler<HTMLDivElement> = (e) => {
-    e.stopPropagation();
-    const nameWithoutExtension = file.name.replace(/\.[^/.]+$/, '');
-    navigator.clipboard.writeText(nameWithoutExtension).catch((err) => {
-      console.error('error on copy file name:', err);
-    });
-  };
+    const handleCopyName: React.MouseEventHandler<HTMLDivElement> = (e) => {
+      e.stopPropagation();
+      const nameWithoutExtension = file.name.replace(/\.[^/.]+$/, '');
+      navigator.clipboard.writeText(nameWithoutExtension).catch((err) => {
+        console.error('error on copy file name:', err);
+      });
+    };
 
-  return (
-    <div className="thumbnail-overlay" data-tooltip={title} tabIndex={-1} onBlur={deselect}>
-      {showFilename && (
-        <div className="thumbnail-filename" data-tooltip={title} onClick={handleCopyName}>
-          {file.name}
-        </div>
-      )}
+    return (
+      <div className="thumbnail-overlay" data-tooltip={title} tabIndex={-1} onBlur={deselect}>
+        {showFilename && (
+          <div className="thumbnail-filename" data-tooltip={title} onClick={handleCopyName}>
+            {file.name}
+          </div>
+        )}
 
-      {showResolution && (
-        <div className="thumbnail-resolution" data-tooltip={title}>
-          {file.width}⨯{file.height}
-        </div>
-      )}
-    </div>
-  );
-};
+        {(showResolution || showTagCount) && (
+          <div className="thumbnail-overlay-details">
+            {showResolution && (
+              <div className="thumbnail-resolution" data-tooltip={title}>
+                {file.width}⨯{file.height}
+              </div>
+            )}
+            {showTagCount && (
+              <div className="thumbnail-tag-count" data-tooltip={title} aria-label={tagCountLabel}>
+                {IconSet.TAG}
+                {file.tagCount}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  },
+);
 
 const deselect = () => {
   const selection = window.getSelection();

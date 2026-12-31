@@ -126,12 +126,23 @@ export class ClientFile {
     return this.autoSave;
   }
 
+  /** Number of explicitly assigned tags (excludes synthetic location tags). */
+  @computed get tagCount(): number {
+    let count = 0;
+    for (const tag of this.tags) {
+      if (!tag.isLocationTag) {
+        count++;
+      }
+    }
+    return count;
+  }
+
   /**
    * Gets his tags and all inherithed tags from parent and implied tags from his tags.
    */
   @computed get inheritedTags(): ClientTag[] {
     if (this.store.InheritedTagsVisibilityMode === 'disabled') {
-      return Array.from(this.tags);
+      return Array.from(this.tags).filter((tag) => !tag.isLocationTag);
     }
 
     const inheritedTags: ClientTag[] = [];
@@ -267,6 +278,7 @@ export class ClientFile {
       absolutePath: this.absolutePath,
       tags: Array.from(this.tags).flatMap((t) => (t.isLocationTag ? [] : t.id)), // removes observable properties from observable array and exclude locationTags
       tagSorting: this.tagSorting,
+      tagCount: this.tagCount,
       extraProperties: extraProperties,
       size: this.size,
       width: this.width,

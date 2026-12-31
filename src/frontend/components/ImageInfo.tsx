@@ -5,6 +5,7 @@ import { formatDateTime, humanFileSize } from 'common/fmt';
 import { IconSet } from 'widgets/icons';
 import { Toolbar, ToolbarButton } from 'widgets/toolbar';
 import { RendererMessenger } from '../../ipc/renderer';
+import { usePanelId } from '../contexts/PanelIdContext';
 import { useStore } from '../contexts/StoreContext';
 import { ClientFile } from '../entities/File';
 import { usePromise } from '../hooks/usePromise';
@@ -74,6 +75,7 @@ interface ImageInfoProps {
 
 const ImageInfo = ({ file }: ImageInfoProps) => {
   const { exifTool } = useStore();
+  const panelId = usePanelId();
 
   const [isEditing, setIsEditing] = useState(false);
 
@@ -168,7 +170,11 @@ const ImageInfo = ({ file }: ImageInfoProps) => {
     <form onSubmit={handleEditSubmit} onReset={() => setIsEditing(false)}>
       <header>
         <h2>Information</h2>
-        <Toolbar controls="file-info" isCompact>
+        <Toolbar
+          controls="file-info"
+          persistKey={panelId ? `${panelId}:information` : undefined}
+          isCompact
+        >
           {isEditing ? (
             <>
               <ToolbarButton

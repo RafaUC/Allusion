@@ -32,7 +32,7 @@ import useBulkTaggingMode, { BulkTag, isBulkText } from './useBulkTaggingMode';
 import { useScopeInteraction } from 'src/frontend/hooks/useScopeInteraction';
 import FocusManager from 'src/frontend/FocusManager';
 import { PortalButtonWrapper } from '../FileExtraPropertiesEditor';
-import TagSelectorSettingsButton from '../TagSelectorSettingsButton';
+import { TagSelectorToolbarActions } from '../TagSelectorSettingsButton';
 
 const POPUP_ID = 'tag-editor-popup';
 const PANEL_SIZE_ID = 'tag-editor-height';
@@ -72,6 +72,9 @@ export const FileTagsEditor = observer((props: FileTagsEditorProps) => {
       // Compute inherited tags only when the selection is not too large to avoid UI blocking
       const inheritedTags = isTooMany ? [] : file.inheritedTags;
       for (const tag of isTooMany ? explicitTags : inheritedTags) {
+        if (tag.isLocationTag) {
+          continue;
+        }
         const counterEntry = counter.get(tag);
         if (counterEntry) {
           counterEntry[0]++;
@@ -87,8 +90,11 @@ export const FileTagsEditor = observer((props: FileTagsEditorProps) => {
     const sortedCounter = new Map(sortedEntries);
     return sortedCounter;
   });
-  //read counter once to avoid losing it's cache if it is not used in any child
-  counter.get();
+  // Read the counter once to avoid losing its cache if it is not used in any child.
+  // Only count explicitly assigned, non-location tags; inherited tags are not tagCount.
+  const tagCount = Array.from(counter.get().entries()).filter(
+    ([tag, [, isExplicit]]) => isExplicit && !tag.isLocationTag,
+  ).length;
 
   const inputRef = useRef<HTMLInputElement>(null);
   // Autofocus
@@ -263,7 +269,7 @@ export const FileTagsEditor = observer((props: FileTagsEditorProps) => {
   return (
     <>
       <PortalButtonWrapper containerId={headerContainerId}>
-        <TagSelectorSettingsButton />
+        <TagSelectorToolbarActions tagCount={tagCount} />
       </PortalButtonWrapper>
       <div
         ref={panelRef}

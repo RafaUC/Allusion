@@ -81,6 +81,8 @@ export interface DataStorage {
   addTagsToFiles(tagIds: ID[], criteria?: ConditionGroupDTO<FileDTO>): Promise<void>;
   removeTagsFromFiles(tagIds: ID[], criteria?: ConditionGroupDTO<FileDTO>): Promise<void>;
   clearTagsFromFiles(criteria?: ConditionGroupDTO<FileDTO>): Promise<void>;
+  /** Recomputes and persists explicit tag counts for the given files. */
+  refreshFileTagCounts(fileIds: ID[]): Promise<void>;
   countFiles(
     options?: { files: boolean; untagged: boolean },
     criteria?: ConditionGroupDTO<FileDTO>,

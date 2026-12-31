@@ -404,9 +404,12 @@ class LocationStore {
           const missingfile = missingFiles[i];
           const match = dbMatches.get(missingfile.id);
           if (match && !updatedFileIds.has(missingfile.id)) {
+            const tags = Array.from(new Set([...missingfile.tags, ...match.tags]));
             files.push({
               ...match,
-              tags: Array.from(new Set([...missingfile.tags, ...match.tags])),
+              tags,
+              tagCount: tags.filter((tagId) => !this.rootStore.tagStore.get(tagId)?.isLocationTag)
+                .length,
               extraProperties: { ...missingfile.extraProperties, ...match.extraProperties },
             });
           }
@@ -929,6 +932,7 @@ export async function pathToIFile(
     locationId: loc.id,
     tags: [],
     tagSorting: 'hierarchy',
+    tagCount: 0,
     extraProperties: {},
     dateAdded: now,
     dateModified: now,
