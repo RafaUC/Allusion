@@ -40,7 +40,7 @@ export const MasonryCell = observer(
     const [isHovered, setIsHovered] = useState(false);
     const style = { height, width, transform: `translate(${left}px,${top}px)` };
     const eventManager = useMemo(() => new CommandDispatcher(file), [file]);
-    const showTagCount = uiStore.isThumbnailTagCountOverlayEnabled && file.tagCount > 0;
+    const showTagCount = uiStore.isThumbnailTagCountOverlayEnabled;
 
     const handleMouseEnter = useCallback((): void => {
       setIsHovered(true);
