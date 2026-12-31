@@ -1,7 +1,7 @@
 {
   "name": "allusion",
   "productName": "Allusion",
-  "version": "1.14.0-ruc",
+  "version": "1.15.0-ruc",
   "packageManager": "pnpm@10.34.9",
   "description": "A tool for managing your visual library",
   "main": "build/main/main.js",
