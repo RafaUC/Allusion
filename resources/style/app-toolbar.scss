@@ -13,6 +13,54 @@
     }
   }
 
+  // Integrated history control: compact arrows with an overlapping circular clock button.
+  .history-commands {
+    display: flex;
+    align-items: center;
+    gap: 0;
+    margin-inline: 0.25rem;
+
+    .toolbar-button {
+      width: 1.25rem;
+      min-width: 1.25rem;
+      height: 1.5rem;
+      min-height: 1.5rem;
+      padding: 0;
+      margin: 0;
+
+      .custom-icon {
+        width: 1.25rem;
+        height: 1.25rem;
+      }
+    }
+
+    #__history-menu {
+      position: relative;
+      z-index: 1;
+      width: 0.9375rem;
+      min-width: 0.9375rem;
+      height: 0.9375rem;
+      min-height: 0.9375rem;
+      padding: 0;
+      margin-inline: -0.5rem;
+      border: 0.0625rem solid var(--border-color);
+      border-radius: 50%;
+      background: var(--background-color);
+
+      .custom-icon {
+        width: 0.6875rem;
+        height: 0.6875rem;
+      }
+
+      &:hover,
+      &:focus-visible,
+      &[aria-expanded='true'] {
+        color: var(--text-color-strong);
+        background: var(--hover-color);
+      }
+    }
+  }
+
   .spacer {
     flex-grow: 1;
   }

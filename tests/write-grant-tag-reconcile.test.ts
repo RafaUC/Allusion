@@ -80,6 +80,8 @@ async function createStore(initialTags: TagDTO[]) {
   const rootStore = {
     uiStore: {
       deselectTag: (tag: ClientTag) => deselected.push(tag),
+    },
+    historyStore: {
       recentlyUsedTags: { remove: (tag: ClientTag) => recentlyUsedRemoved.push(tag) },
     },
   };

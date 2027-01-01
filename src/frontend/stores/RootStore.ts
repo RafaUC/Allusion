@@ -13,6 +13,7 @@ import ImageLoader from '../image/ImageLoader';
 
 import { RendererMessenger } from 'src/ipc/renderer';
 import SearchStore from './SearchStore';
+import HistoryStore from './HistoryStore';
 import ExtraPropertyStore from './ExtraPropertyStore';
 import { AppToaster } from '../components/Toaster';
 import TagPaletteStore from './TagPaletteStore';
@@ -44,6 +45,7 @@ class RootStore {
   readonly uiStore: UiStore;
   readonly layoutStore: LayoutStore;
   readonly searchStore: SearchStore;
+  readonly historyStore: HistoryStore;
   readonly exifTool: ExifIO;
   readonly imageLoader: ImageLoader;
   readonly getWindowTitle: () => string;
@@ -62,6 +64,7 @@ class RootStore {
     this.uiStore = new UiStore(this);
     this.layoutStore = new LayoutStore(this, layoutOptions);
     this.searchStore = new SearchStore(backend, this);
+    this.historyStore = new HistoryStore(this);
     this.#backend = backend;
     this.#backup = backup;
     this.exifTool = new ExifIO(localStorage.getItem('hierarchical-separator') || undefined);
@@ -100,6 +103,8 @@ class RootStore {
     rootStore.uiStore.recoverPersistentPreferences();
     rootStore.layoutStore.recoverPersistentPreferences();
     rootStore.fileStore.recoverPersistentPreferences();
+    rootStore.historyStore.recoverPersistentPreferences();
+    rootStore.historyStore.init();
     const isSlideMode = runInAction(() => rootStore.uiStore.isSlideMode);
 
     const numCriterias = runInAction(() => rootStore.uiStore.searchRootGroup.children.length);
@@ -110,8 +115,14 @@ class RootStore {
         ? rootStore.fileStore.fetchAllFiles
         : rootStore.fileStore.fetchFilesByQuery;
 
+    const hadSearchHistory = rootStore.historyStore.entries.length > 0;
+    const fileStoreInitPromise = rootStore.historyStore.runWithoutRecording(() => fileStoreInit());
+    if (!hadSearchHistory) {
+      rootStore.historyStore.recordCurrentView(rootStore.fileStore.contentKind);
+    }
+
     // Load the files already in the database so user instantly sees their images
-    fileStoreInit();
+    void fileStoreInitPromise;
 
     // If slide mode was recovered from a previous session, it was disabled by setContentQuery.
     // Watch fileStore.numLoadedFiles until there are files in view to re-enable slide mode.
@@ -208,6 +219,8 @@ class RootStore {
     this.uiStore.clearPersistentPreferences();
     this.layoutStore.clearPersistentPreferences();
     this.fileStore.clearPersistentPreferences();
+    this.historyStore.clearPersistentPreferences();
+    this.historyStore.clear();
   }
 
   async optimizeDatabase(): Promise<void> {

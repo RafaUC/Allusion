@@ -369,7 +369,7 @@ const SuggestedTagsList = observer(
       forceCreateOption,
       disableTagPalletes = true,
     } = props;
-    const { tagStore, uiStore, tagPaletteStore } = useStore();
+    const { tagStore, uiStore, tagPaletteStore, historyStore } = useStore();
 
     const { suggestions, widestItem } = useMemo(
       () =>
@@ -380,9 +380,9 @@ const SuggestedTagsList = observer(
             let widest: ClientTag | undefined = undefined;
             const matches: (ClientTag | ReactElement<RowProps> | string)[] = [];
             // Add recently used tags.
-            if (uiStore.recentlyUsedTags.length > 0) {
+            if (historyStore.recentlyUsedTags.length > 0) {
               matches.push('Recently used tags');
-              for (const tag of uiStore.recentlyUsedTags) {
+              for (const tag of historyStore.recentlyUsedTags) {
                 matches.push(tag);
                 widest = widest ? (tag.pathCharLength > widest.pathCharLength ? tag : widest) : tag;
               }
@@ -394,7 +394,7 @@ const SuggestedTagsList = observer(
               matches.push(tag);
               widest = widest ? (tag.pathCharLength > widest.pathCharLength ? tag : widest) : tag;
             }
-            if (selectionMap.size === 0 && uiStore.recentlyUsedTags.length === 0) {
+            if (selectionMap.size === 0 && historyStore.recentlyUsedTags.length === 0) {
               matches.push(
                 <Row key="empty-message" value="Type to search tags...&nbsp;&nbsp;"></Row>,
               );
@@ -463,7 +463,7 @@ const SuggestedTagsList = observer(
       [
         query,
         tagStore.tagList,
-        uiStore.recentlyUsedTags,
+        historyStore.recentlyUsedTags,
         tagPaletteStore.activePallete,
         renderCreateOption,
         filter,

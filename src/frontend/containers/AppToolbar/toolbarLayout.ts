@@ -23,6 +23,7 @@ export const TOOLBAR_ITEM_IDS = [
   'panel-file-info',
   'panel-inspector',
   'selection',
+  'history',
   'searchbar',
   'remove-files',
   'sort',
@@ -53,6 +54,7 @@ export const DEFAULT_TOOLBAR_ORDER: readonly ToolbarOrderItemId[] = [
   'panel-file-info',
   'separator-3',
   'selection',
+  'history',
   'searchbar',
   'remove-files',
   'panel-inspector',
@@ -103,6 +105,7 @@ export function isPanelToggleToolbarItemId(id: ToolbarItemId): id is PanelToggle
 
 const NON_PANEL_TOOLBAR_ITEM_LABELS = {
   selection: 'Selection counter',
+  history: 'Search history',
   searchbar: 'Search bar',
   'remove-files': 'Delete missing files',
   sort: 'Sort',

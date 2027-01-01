@@ -6,6 +6,7 @@ import { IconSet } from 'widgets';
 import { Toolbar, ToolbarButton } from 'widgets/toolbar';
 import { useStore } from '../../contexts/StoreContext';
 import { ContentFilters } from './ContentFilters';
+import { HistoryCommands } from './HistoryCommands';
 import { SortCommand, ViewCommand } from './Menus';
 import { FileSelectionCommand, RemoveFilesPopover, SlideModeCommand } from './PrimaryCommands';
 import { subscribeWindowKeyDown } from '../../windows/documentBridge';
@@ -119,6 +120,8 @@ const AppToolbar = observer(() => {
         return <Searchbar />;
       case 'selection':
         return <FileSelectionCommand />;
+      case 'history':
+        return <HistoryCommands />;
       case 'remove-files':
         return fileStore.showsMissingContent ? <RemoveFilesPopover /> : null;
       case 'sort':

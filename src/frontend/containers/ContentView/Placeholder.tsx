@@ -125,13 +125,13 @@ const NoQueryContent = () => {
         <Button
           text="All images"
           icon={IconSet.MEDIA}
-          onClick={fileStore.fetchAllFiles}
+          onClick={() => fileStore.fetchAllFiles()}
           styling="outlined"
         />
         <Button
           text="Untagged"
           icon={IconSet.TAG_BLANCO}
-          onClick={fileStore.fetchUntaggedFiles}
+          onClick={() => fileStore.fetchUntaggedFiles()}
           styling="outlined"
         />
       </ButtonGroup>
@@ -147,7 +147,7 @@ const NoUntaggedContent = () => {
       <Button
         text="All Images"
         icon={IconSet.MEDIA}
-        onClick={fileStore.fetchAllFiles}
+        onClick={() => fileStore.fetchAllFiles()}
         styling="outlined"
       />
     </ContentPlaceholder>
@@ -163,13 +163,13 @@ const NoMissingContent = () => {
         <Button
           text="All images"
           icon={IconSet.MEDIA}
-          onClick={fileStore.fetchAllFiles}
+          onClick={() => fileStore.fetchAllFiles()}
           styling="outlined"
         />
         <Button
           text="Untagged"
           icon={IconSet.TAG_BLANCO}
-          onClick={fileStore.fetchUntaggedFiles}
+          onClick={() => fileStore.fetchUntaggedFiles()}
           styling="outlined"
         />
       </ButtonGroup>

@@ -83,6 +83,14 @@ describe('toolbar item order', () => {
     ).toEqual([]);
   });
 
+  test('history toolbar item sits between selection and searchbar', () => {
+    expect(TOOLBAR_ITEM_IDS).toContain('history');
+    const historyIndex = DEFAULT_TOOLBAR_ORDER.indexOf('history');
+    expect(historyIndex).toBeGreaterThan(DEFAULT_TOOLBAR_ORDER.indexOf('selection'));
+    expect(historyIndex).toBeLessThan(DEFAULT_TOOLBAR_ORDER.indexOf('searchbar'));
+    expect(TOOLBAR_ITEM_LABELS.history).toBe('Search history');
+  });
+
   test('every panel-backed toolbar item uses the shared presence toggle', () => {
     expect(PANEL_TOGGLE_TOOLBAR_ITEMS).toEqual({
       'panel-locations': 'locations',

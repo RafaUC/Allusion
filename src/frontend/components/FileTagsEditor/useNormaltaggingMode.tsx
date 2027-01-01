@@ -37,7 +37,7 @@ const useNormaltaggingMode = ({
   resetTextBox,
   onContextMenu,
 }: useNormaltaggingModeProps) => {
-  const { tagStore, uiStore, tagPaletteStore } = useStore();
+  const { tagStore, uiStore, tagPaletteStore, historyStore } = useStore();
 
   const { matches, widestItem } = useMemo(
     () =>
@@ -53,9 +53,9 @@ const useNormaltaggingMode = ({
             // string matches creates separators
             const matches: (symbol | ClientTag | string)[] = [];
             // Add recently used tags.
-            if (uiStore.recentlyUsedTags.length > 0) {
+            if (historyStore.recentlyUsedTags.length > 0) {
               matches.push('Recently used tags');
-              for (const tag of uiStore.recentlyUsedTags) {
+              for (const tag of historyStore.recentlyUsedTags) {
                 matches.push(tag);
                 widest = widest ? (tag.pathCharLength > widest.pathCharLength ? tag : widest) : tag;
               }
@@ -122,7 +122,7 @@ const useNormaltaggingMode = ({
       tagPaletteStore.activePallete,
       tagStore.tagList,
       uiStore.isIncludeSubtagsOnMatchEnabled,
-      uiStore.recentlyUsedTags,
+      historyStore.recentlyUsedTags,
     ],
   ).get();
 

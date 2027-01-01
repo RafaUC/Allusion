@@ -188,8 +188,6 @@ type PersistentPreferenceFields =
   | 'isThumbnailTagCountOverlayEnabled'
   | 'slideInspectorWidth'
   | 'overviewInspectorWidth'
-  | 'recentlyUsedTagsMaxLength'
-  | 'recentlyUsedTags'
   | 'isClearTagSelectorsOnSelectEnabled'
   | 'isIncludeSubtagsOnMatchEnabled'
   | 'autoDisableBulkTagNames'
@@ -204,7 +202,6 @@ type PersistentPreferenceFields =
 
 class UiStore {
   static MIN_INSPECTOR_WIDTH = 288; // default of 18 rem
-  static MAX_RECENTLY_USED_TAGS = 40;
   static MAX_TAGGING_SERVICE_PARALLEL_REQUESTS = 10;
   static MIN_THUMBNAIL_SIZE = 128;
   static MAX_THUMBNAIL_SIZE = 608;
@@ -336,10 +333,6 @@ class UiStore {
   ]);
   /** strings that will be removed from any bulk tag name */
   readonly bulkAutoRemoveStrings = observable<string>(['"', '_']);
-
-  //recently used tags feature
-  @observable recentlyUsedTagsMaxLength: number = 10;
-  readonly recentlyUsedTags = observable<ClientTag>([]);
 
   // Selections
   // Observable arrays recommended like this here https://github.com/mobxjs/mobx/issues/669#issuecomment-269119270.
@@ -891,7 +884,7 @@ class UiStore {
       const tag: ClientTag | undefined =
         this.tagSelection.size > 0
           ? this.tagSelection.values().next().value
-          : this.recentlyUsedTags.at(0);
+          : this.rootStore.historyStore.recentlyUsedTags.at(0);
       if (tag !== undefined) {
         this.openTagPropertiesEditor(tag);
       }
@@ -1173,6 +1166,7 @@ class UiStore {
 
   @action.bound toggleSearchMatchAny(): void {
     this.searchRootGroup.conjunction = this.searchRootGroup.conjunction === 'and' ? 'or' : 'and';
+    this.rootStore.historyStore.recordCurrentModify();
   }
 
   @computed get searchMatchAny(): boolean {
@@ -1193,46 +1187,6 @@ class UiStore {
 
   @action.bound toggleIncludeSubtagsOnMatch(): void {
     this.isIncludeSubtagsOnMatchEnabled = !this.isIncludeSubtagsOnMatchEnabled;
-  }
-
-  /////////////////// Recently used Tags //////////////////
-
-  @action.bound setRecentlyUsedTagsMaxLength(val: number): void {
-    this.recentlyUsedTagsMaxLength = Math.max(0, Math.min(UiStore.MAX_RECENTLY_USED_TAGS, val));
-  }
-
-  private _debounceTagsSet = new Set<ClientTag>();
-  private _debounceTimeout: ReturnType<typeof setTimeout> | null = null;
-  /**
-   * Custom debounced method that adds a tag to the recently used tags list,
-   * ensuring uniqueness and enforcing the maximum length constraint.
-   * Designed for efficiency during batch tag assignments to files.
-   */
-  @action.bound addRecentlyUsedTag(tag?: ClientTag): void {
-    if (this.recentlyUsedTagsMaxLength > 0 && tag) {
-      this._debounceTagsSet.add(tag);
-    }
-    if (this._debounceTimeout) {
-      clearTimeout(this._debounceTimeout);
-    }
-
-    this._debounceTimeout = setTimeout(
-      action(() => {
-        for (const t of this._debounceTagsSet) {
-          this.recentlyUsedTags.remove(t);
-          this.recentlyUsedTags.unshift(t);
-        }
-        // Apply max length constraint
-        while (this.recentlyUsedTags.length > this.recentlyUsedTagsMaxLength) {
-          this.recentlyUsedTags.pop();
-        }
-        // reset debounce
-        this._debounceTagsSet.clear();
-        this._debounceTimeout = null;
-      }),
-      // High debounce time for better UX, prevents list updates while the user is interacting
-      2000,
-    );
   }
 
   /////////////////// Tag Clipboard actions ///////////////
@@ -1555,19 +1509,31 @@ class UiStore {
   /////////////////// Search Actions ///////////////////
   // These actions just apply not nested conjunctions into the searchRootGroup children.
 
-  @action.bound clearSearchCriteriaTree(): void {
+  @action.bound applyHistorySearch(dto: SearchGroupDTO, cursor: Cursor | undefined): void {
+    this.searchRootGroup.dispose();
+    this.searchRootGroup = ClientSearchGroup.deserialize(dto);
+    this.firstItem = cursor ? { ...cursor } : undefined;
+  }
+
+  @action.bound clearSearchCriteriaTree(recordHistory: boolean = true): void {
     this.searchRootGroup.dispose();
     this.searchRootGroup.children.clear();
     this.viewAllContent();
+    if (recordHistory) {
+      this.rootStore.historyStore.recordCurrentModify();
+    }
   }
 
   @action.bound addSearchCriteria(query: Exclude<ClientFileSearchCriteria, 'key'>): void {
     this.searchRootGroup.children.push(query);
     // if is a TagSearchCriteria add its tag to recent used tags
     if (query instanceof ClientTagSearchCriteria) {
-      this.addRecentlyUsedTag(this.rootStore.tagStore.get(query.value ?? ''));
+      this.rootStore.historyStore.addRecentlyUsedTag(
+        this.rootStore.tagStore.get(query.value ?? ''),
+      );
     }
     this.viewQueryContent();
+    this.rootStore.historyStore.recordCurrentModify();
   }
 
   @action.bound addSearchCriterias(
@@ -1581,11 +1547,14 @@ class UiStore {
       this.searchRootGroup.children.push(...queries);
       for (const query of queries) {
         if (query instanceof ClientTagSearchCriteria) {
-          this.addRecentlyUsedTag(this.rootStore.tagStore.get(query.value ?? ''));
+          this.rootStore.historyStore.addRecentlyUsedTag(
+            this.rootStore.tagStore.get(query.value ?? ''),
+          );
         }
       }
     }
     this.viewQueryContent();
+    this.rootStore.historyStore.recordCurrentModify();
   }
 
   @action.bound toggleSearchCriterias(
@@ -1607,6 +1576,7 @@ class UiStore {
       } else {
         this.viewAllContent();
       }
+      this.rootStore.historyStore.recordCurrentModify();
     } else {
       this.addSearchCriterias(queries);
     }
@@ -1620,6 +1590,7 @@ class UiStore {
     } else {
       this.viewAllContent();
     }
+    this.rootStore.historyStore.recordCurrentModify();
   }
 
   @action.bound replaceSearchWithExtraPropertyPresence(extraProperty: ClientExtraProperty): void {
@@ -1643,7 +1614,9 @@ class UiStore {
   @action.bound replaceSearchCriteria(query: Exclude<ClientFileSearchCriteria, 'key'>): void {
     this.replaceSearchCriterias([query]);
     if (query instanceof ClientTagSearchCriteria) {
-      this.addRecentlyUsedTag(this.rootStore.tagStore.get(query.value ?? ''));
+      this.rootStore.historyStore.addRecentlyUsedTag(
+        this.rootStore.tagStore.get(query.value ?? ''),
+      );
     }
   }
 
@@ -1664,10 +1637,12 @@ class UiStore {
     } else {
       this.viewAllContent();
     }
+    this.rootStore.historyStore.recordCurrentReplace();
   }
 
   @action.bound replaceSearchRootConjuction(conj: SearchConjunction): void {
     this.searchRootGroup.conjunction = conj;
+    this.rootStore.historyStore.recordCurrentModify();
   }
 
   @action.bound removeSearchCriteriaByIndex(i: number): void {
@@ -1679,11 +1654,15 @@ class UiStore {
     } else {
       this.viewAllContent();
     }
+    this.rootStore.historyStore.recordCurrentModify();
   }
 
   @action.bound removeSearchCriteriaById(id: string): boolean {
     const result = this.searchRootGroup.removeNode(id);
     this.rootStore.fileStore.refetch();
+    if (result) {
+      this.rootStore.historyStore.recordCurrentModify();
+    }
     return result;
   }
 
@@ -1694,7 +1673,7 @@ class UiStore {
     );
     this.addSearchCriterias(newCrits);
     for (const tag of this.tagSelection) {
-      this.addRecentlyUsedTag(tag);
+      this.rootStore.historyStore.addRecentlyUsedTag(tag);
     }
     this.clearTagSelection();
   }
@@ -1707,7 +1686,7 @@ class UiStore {
       ),
     );
     for (const tag of this.tagSelection) {
-      this.addRecentlyUsedTag(tag);
+      this.rootStore.historyStore.addRecentlyUsedTag(tag);
     }
     this.clearTagSelection();
   }
@@ -1721,6 +1700,7 @@ class UiStore {
       this.searchRootGroup.children[index].dispose();
       this.searchRootGroup.children[index] = crit;
       this.viewQueryContent();
+      this.rootStore.historyStore.recordCurrentModify();
     }
   }
 
@@ -1981,14 +1961,7 @@ class UiStore {
         if (prefs.inheritedTagsVisibilityMode) {
           this.setInheritedTagsVisibilityMode(prefs.inheritedTagsVisibilityMode);
         }
-        if (prefs.recentlyUsedTagsMaxLength) {
-          this.setRecentlyUsedTagsMaxLength(prefs.recentlyUsedTagsMaxLength);
-        }
-        if (prefs.recentlyUsedTags) {
-          this.recentlyUsedTags.replace(
-            Array.from(this.rootStore.tagStore.getTags(prefs.recentlyUsedTags)),
-          );
-        }
+
         this.showTreeConnectorLines = Boolean(prefs.showTreeConnectorLines ?? false);
         this.isThumbnailFilenameOverlayEnabled = Boolean(prefs.isThumbnailFilenameOverlayEnabled ?? false); // eslint-disable-line prettier/prettier
         this.isThumbnailResolutionOverlayEnabled = Boolean(prefs.isThumbnailResolutionOverlayEnabled ?? false); // eslint-disable-line prettier/prettier
@@ -2087,8 +2060,6 @@ class UiStore {
       isSlideMode: this.isSlideMode,
       firstItem: this.firstItem,
       searchRootGroup: this.searchRootGroup.serialize(this.rootStore),
-      recentlyUsedTags: Array.from(this.recentlyUsedTags, (t) => t.id),
-      recentlyUsedTagsMaxLength: this.recentlyUsedTagsMaxLength,
       isClearTagSelectorsOnSelectEnabled: this.isClearTagSelectorsOnSelectEnabled,
       isIncludeSubtagsOnMatchEnabled: this.isIncludeSubtagsOnMatchEnabled,
     };
@@ -2141,7 +2112,7 @@ class UiStore {
 
   @action private viewAllContent(): void {
     if (this.rootStore.fileStore.showsQueryContent) {
-      this.rootStore.fileStore.fetchAllFiles();
+      this.rootStore.fileStore.fetchAllFiles({ recordHistory: false });
     }
   }
 

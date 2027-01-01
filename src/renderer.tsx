@@ -25,6 +25,7 @@ import { FILE_STORAGE_KEY } from './frontend/stores/FileStore';
 import RootStore from './frontend/stores/RootStore';
 import { PREFERENCES_STORAGE_KEY } from './frontend/stores/UiStore';
 import { LAYOUT_STORAGE_KEY } from './frontend/stores/LayoutStore';
+import { HISTORY_STORAGE_KEY } from './frontend/stores/HistoryStore';
 import BackupScheduler from './backend/backup-scheduler';
 import path from 'path';
 import { DB_NAME } from './backend/config';
@@ -209,6 +210,14 @@ async function runMainApp(dbPath: string, dbDirectory: string, root: Root): Prom
     () => rootStore.layoutStore.getPersistentPreferences(),
     (preferences) => {
       localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify(preferences));
+    },
+    { delay: 200 },
+  );
+
+  reaction(
+    () => rootStore.historyStore.getPersistentPreferences(),
+    (preferences) => {
+      localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(preferences));
     },
     { delay: 200 },
   );

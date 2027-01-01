@@ -29,7 +29,7 @@ export const MissingFileMenuItems = observer(() => {
   return (
     <>
       <MenuItem
-        onClick={fileStore.fetchMissingFiles}
+        onClick={() => fileStore.fetchMissingFiles()}
         text="Open Recovery Panel"
         icon={IconSet.WARNING_BROKEN_LINK}
         disabled={fileStore.showsMissingContent}

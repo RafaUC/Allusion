@@ -1,7 +1,7 @@
 import { observer } from 'mobx-react-lite';
 import React from 'react';
 import { useStore } from '../../contexts/StoreContext';
-import UiStore from 'src/frontend/stores/UiStore';
+import HistoryStore from 'src/frontend/stores/HistoryStore';
 import { Toggle } from 'widgets/checkbox';
 import { Slider } from 'widgets/slider';
 import { InfoButton } from 'widgets/notifications';
@@ -164,25 +164,50 @@ export const UsagePreferences = observer(() => {
           />
         </div>
       </div>
+
+      <h3>Search History</h3>
+      <div className="vstack">
+        <SearchHistoryLength />
+      </div>
     </>
   );
 });
 
-const RecentTagsNumber = observer(() => {
-  const { uiStore } = useStore();
+const searchHistoryLengthOptions = [5, 10, 20, 50, 100, 200];
+
+const SearchHistoryLength = observer(() => {
+  const { historyStore } = useStore();
 
   const handleChange = (event: React.ChangeEvent<HTMLSelectElement>) => {
-    const value = Number(event.target.value);
-    uiStore.setRecentlyUsedTagsMaxLength(value);
-    // update recentlyUsedTags size
-    uiStore.addRecentlyUsedTag();
+    historyStore.setSearchHistoryMaxLength(Number(event.target.value));
+  };
+
+  return (
+    <label>
+      Maximum Number of Search History Entries to Keep
+      <select value={historyStore.searchHistoryMaxLength} onChange={handleChange}>
+        {searchHistoryLengthOptions.map((length) => (
+          <option key={length} value={length}>
+            {length}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+});
+
+const RecentTagsNumber = observer(() => {
+  const { historyStore } = useStore();
+
+  const handleChange = (event: React.ChangeEvent<HTMLSelectElement>) => {
+    historyStore.setRecentlyUsedTagsMaxLength(Number(event.target.value));
   };
 
   return (
     <label>
       Maximum Number of Recently Used Tags to Remember
-      <select value={uiStore.recentlyUsedTagsMaxLength} onChange={handleChange}>
-        {[...Array(UiStore.MAX_RECENTLY_USED_TAGS + 1)].map((_, i) => (
+      <select value={historyStore.recentlyUsedTagsMaxLength} onChange={handleChange}>
+        {[...Array(HistoryStore.MAX_RECENTLY_USED_TAGS + 1)].map((_, i) => (
           <option key={i} value={i}>
             {i}
           </option>

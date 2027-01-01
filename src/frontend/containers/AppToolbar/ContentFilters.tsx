@@ -46,7 +46,7 @@ export const ContentFilters = observer(() => {
         isCollapsible={false}
         text={fileStore.numTotalFiles}
         icon={IconSet.MEDIA}
-        onClick={fileStore.fetchAllFiles}
+        onClick={() => fileStore.fetchAllFiles()}
         pressed={fileStore.showsAllContent}
         tooltip={TooltipInfo.AllImages}
       />
@@ -63,7 +63,7 @@ export const ContentFilters = observer(() => {
           isCollapsible={false}
           text={fileStore.numMissingFiles}
           icon={IconSet.WARNING_FILL}
-          onClick={fileStore.fetchMissingFiles}
+          onClick={() => fileStore.fetchMissingFiles()}
           pressed={fileStore.showsMissingContent}
           tooltip={TooltipInfo.Missing}
         />

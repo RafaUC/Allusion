@@ -102,10 +102,11 @@ class TagStore {
   }
 
   private removeTagFromUi(tag: ClientTag): void {
-    // Partial RootStore stubs used by tests do not provide a uiStore.
+    // Partial RootStore stubs used by tests do not provide a uiStore or historyStore.
     const uiStore = this.rootStore.uiStore as RootStore['uiStore'] | undefined;
     uiStore?.deselectTag(tag);
-    uiStore?.recentlyUsedTags.remove(tag);
+    const historyStore = this.rootStore.historyStore as RootStore['historyStore'] | undefined;
+    historyStore?.recentlyUsedTags.remove(tag);
   }
 
   async init(): Promise<void> {
@@ -278,7 +279,7 @@ class TagStore {
   }
 
   addRecentlyUsedTag(tag: ClientTag): void {
-    this.rootStore.uiStore.addRecentlyUsedTag(tag);
+    this.rootStore.historyStore.addRecentlyUsedTag(tag);
   }
 
   @computed get root(): ClientTag {

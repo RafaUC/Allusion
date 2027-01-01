@@ -42,6 +42,7 @@ import type {
   TaggingServiceExtraPropertyDefinition,
   TaggingServiceExtraPropertyValues,
 } from './ExtraPropertyStore';
+import type { SearchHistorySortState, SearchHistoryViewKind } from './HistoryStore';
 
 export const FILE_STORAGE_KEY = 'Allusion_File';
 const LOG_SCOPE = '[FileStore]';
@@ -51,6 +52,10 @@ let autoSaveHandlerCounter = 0;
 
 type RefetchOptions = {
   preserveSlideModeIfActiveFileRemains?: boolean;
+};
+
+type FetchHistoryOptions = {
+  recordHistory?: boolean;
 };
 
 type FetchArgs = [
@@ -875,6 +880,27 @@ class FileStore {
     return this.content === Content.Query;
   }
 
+  @computed get contentKind(): SearchHistoryViewKind {
+    if (this.content === Content.All) {
+      return 'all';
+    }
+    if (this.content === Content.Untagged) {
+      return 'untagged';
+    }
+    if (this.content === Content.Missing) {
+      return 'missing';
+    }
+    return 'query';
+  }
+
+  @action.bound applyHistorySorting(sort: SearchHistorySortState): void {
+    this.groupContentOrderId = undefined;
+    this.orderBy = sort.orderBy;
+    this.orderDirection = sort.orderDirection;
+    this.isNaturalOrderingEnabled = sort.isNaturalOrderingEnabled;
+    this.orderByExtraProperty = sort.orderByExtraProperty;
+  }
+
   @action.bound switchOrderDirection(): void {
     this.setOrderDirection(
       this.orderDirection === OrderDirection.Desc ? OrderDirection.Asc : OrderDirection.Desc,
@@ -934,7 +960,9 @@ class FileStore {
       uiStore.clearFileSelection();
       uiStore.setFirstItem(targetFile);
     }
-    await this.fetchFilesByQuery();
+    const fetchPromise = this.fetchFilesByQuery();
+    this.getHistoryStore()?.recordCurrentReplace('query');
+    await fetchPromise;
     if (targetFile !== undefined) {
       this.focusLoadedFileInGallery(targetFile.id);
     }
@@ -1312,17 +1340,21 @@ class FileStore {
     return topHalf.concat(bottomHalf);
   }
 
-  @action.bound async fetchAllFiles(): Promise<void> {
-    return this.fetchAllFilesInternal(false);
+  @action.bound async fetchAllFiles(options: FetchHistoryOptions = {}): Promise<void> {
+    const fetchPromise = this.fetchAllFilesInternal(false);
+    if (options.recordHistory !== false) {
+      this.getHistoryStore()?.recordCurrentView('all');
+    }
+    return fetchPromise;
   }
 
   @action private async fetchAllFilesInternal(preserveSlideMode: boolean): Promise<void> {
     console.info(`${LOG_SCOPE} fetch:all:start`);
     try {
       this.setContentAll(preserveSlideMode);
+      this.rootStore.uiStore.clearSearchCriteriaTree(false);
       // Indicate a new fetch process
       const start = await this.newFetchTaskId();
-      this.rootStore.uiStore.clearSearchCriteriaTree();
       const fetchedFiles = await this.initialFetch();
       const end = performance.now();
       this.setAverageFetchTime(end - start);
@@ -1339,8 +1371,12 @@ class FileStore {
     }
   }
 
-  @action.bound async fetchUntaggedFiles(): Promise<void> {
-    return this.fetchUntaggedFilesInternal(false);
+  @action.bound async fetchUntaggedFiles(options: FetchHistoryOptions = {}): Promise<void> {
+    const fetchPromise = this.fetchUntaggedFilesInternal(false);
+    if (options.recordHistory !== false) {
+      this.getHistoryStore()?.recordCurrentView('untagged');
+    }
+    return fetchPromise;
   }
 
   @action private async fetchUntaggedFilesInternal(preserveSlideMode: boolean): Promise<void> {
@@ -1349,7 +1385,7 @@ class FileStore {
       this.setContentUntagged(preserveSlideMode);
       // Indicate a new fetch process
       const { uiStore } = this.rootStore;
-      uiStore.clearSearchCriteriaTree();
+      uiStore.clearSearchCriteriaTree(false);
       uiStore.searchRootGroup.children.push(new ClientTagSearchCriteria(undefined, 'tags'));
       const criterias = uiStore.searchRootGroup.toCondition(this.rootStore);
       const start = await this.newFetchTaskId();
@@ -1369,8 +1405,12 @@ class FileStore {
     }
   }
 
-  @action.bound async fetchMissingFiles(): Promise<void> {
-    return this.fetchMissingFilesInternal(false);
+  @action.bound async fetchMissingFiles(options: FetchHistoryOptions = {}): Promise<void> {
+    const fetchPromise = this.fetchMissingFilesInternal(false);
+    if (options.recordHistory !== false) {
+      this.getHistoryStore()?.recordCurrentView('missing');
+    }
+    return fetchPromise;
   }
 
   @action private async fetchMissingFilesInternal(preserveSlideMode: boolean): Promise<void> {
@@ -1380,7 +1420,7 @@ class FileStore {
       } = this;
 
       this.setContentMissing(preserveSlideMode);
-      uiStore.clearSearchCriteriaTree();
+      uiStore.clearSearchCriteriaTree(false);
 
       const allMissingClientFiles = await this._fetchMissingFiles();
 
@@ -1581,8 +1621,13 @@ class FileStore {
   }
 
   addRecentlyUsedTag(tag: ClientTag): void {
-    this.rootStore.uiStore.addRecentlyUsedTag(tag);
+    this.getHistoryStore()?.addRecentlyUsedTag(tag);
     this.rootStore.tagStore.setFileCountDirty(tag);
+  }
+
+  private getHistoryStore(): RootStore['historyStore'] | undefined {
+    // Partial RootStore stubs used by tests do not provide a historyStore.
+    return this.rootStore.historyStore as RootStore['historyStore'] | undefined;
   }
 
   getExtraProperties(

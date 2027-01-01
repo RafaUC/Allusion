@@ -55,6 +55,7 @@ import FOLDER_OPEN from 'resources/icons/folder-open.svg?react';
 // import FORM_DROP from 'resources/icons/form-drop.svg?react';
 import GITHUB from 'resources/icons/github.svg?react';
 import HIDDEN from 'resources/icons/hidden.svg?react';
+import HISTORY from 'resources/icons/history.svg?react';
 import IMPORT from 'resources/icons/import.svg?react';
 import HELPCENTER from 'resources/icons/helpcenter.svg?react';
 import INFO from 'resources/icons/info.svg?react';
@@ -166,6 +167,7 @@ const IconSet = {
   // FORM_DROP: toSvg(FORM_DROP),
   GITHUB: toSvg(GITHUB),
   HIDDEN: toSvg(HIDDEN),
+  HISTORY: toSvg(HISTORY),
   IMPORT: toSvg(IMPORT),
   HELPCENTER: toSvg(HELPCENTER),
   INFO: toSvg(INFO),
