@@ -725,6 +725,7 @@ function createWindow() {
 
   // Create the browser window.
   mainWindow = new BrowserWindow(mainOptions);
+  const createdWindow = mainWindow;
   mainWindow.webContents.session.webRequest.onHeadersReceived((details, callback) => {
     callback({
       responseHeaders: {
@@ -734,18 +735,27 @@ function createWindow() {
       },
     });
   });
-  mainWindow.on('ready-to-show', () => {
-    if (mainWindow === null || mainWindow.isDestroyed()) {
+  const showMainWindow = () => {
+    if (mainWindow !== createdWindow || createdWindow.isDestroyed()) {
       return;
     }
-    mainWindow.show();
+    createdWindow.show();
     // The BrowserWindow constructor scales bounds against the primary display's
     // scale factor when the window belongs to a monitor with a different DPI.
     // Reapplying the saved rectangle after showing restores the exact size on
     // mixed-DPI multi-monitor setups.
-    mainWindow.setBounds(restoredBounds);
+    createdWindow.setBounds(restoredBounds);
     if (previousWindowState.isMaximized) {
-      mainWindow.maximize();
+      createdWindow.maximize();
+    }
+  };
+  createdWindow.on('ready-to-show', showMainWindow);
+  // On Wayland (Electron 40+), a hidden window may never map its surface, so
+  // Chromium never paints and 'ready-to-show' never fires. Show once the
+  // document has loaded instead; the background colour above hides the gap.
+  createdWindow.webContents.once('did-finish-load', () => {
+    if (!createdWindow.isVisible()) {
+      showMainWindow();
     }
   });
 
