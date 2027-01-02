@@ -1,5 +1,6 @@
 import { Remote, wrap } from 'comlink';
 import BackupScheduler from 'src/backend/backup-scheduler';
+import { RendererLoggerController } from 'src/logger/logger-renderer';
 
 export class BackupSchedulerService {
   worker!: Remote<BackupScheduler>;
@@ -28,6 +29,8 @@ export class BackupSchedulerService {
 
     this.worker = await new WorkerClass();
     this.workerInstance = worker;
+
+    RendererLoggerController.registerWorker(worker, 'BackupScheduler');
 
     console.log('BackupSchedulerService: Initializing worker...');
     const tempJsonToImport = await this.worker.init(

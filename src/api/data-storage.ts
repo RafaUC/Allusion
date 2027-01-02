@@ -97,6 +97,8 @@ export interface DataStorage {
   clear(): Promise<void>;
   setSeed(seed?: number): Promise<void>;
   optimizeDatabase(): Promise<void>;
+  /** Releases database resources before the database file is replaced or reloaded. */
+  close?(): Promise<void>;
 }
 
 export function makeFileBatchFetcher(

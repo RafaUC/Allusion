@@ -195,7 +195,8 @@ class RootStore {
   }
 
   async restoreDatabaseFromFile(path: string): Promise<void> {
-    return this.#backup.restoreFromFile(path);
+    await this.#backup.restoreFromFile(path);
+    await this.closeDatabase();
   }
 
   async peekDatabaseFile(path: string): Promise<[numTags: number, numFiles: number]> {
@@ -204,10 +205,17 @@ class RootStore {
 
   async clearDatabase(): Promise<void> {
     await this.#backend.clear();
-    RendererMessenger.clearDatabase();
     this.uiStore.clearPersistentPreferences();
     this.layoutStore.clearPersistentPreferences();
     this.fileStore.clearPersistentPreferences();
+    await this.closeDatabase();
+    RendererMessenger.clearDatabase();
+  }
+
+  /** Closes SQLite handles so the pending database file can be replaced on restart. */
+  private async closeDatabase(): Promise<void> {
+    await this.#backend.close?.();
+    await this.#backup.close?.();
   }
 
   async optimizeDatabase(): Promise<void> {

@@ -7,4 +7,6 @@ export interface DataBackup {
   restoreFromFile(path: string): Promise<void>;
   restoreEmpty(): Promise<void>;
   peekFile(path: string): Promise<[numTags: number, numFiles: number]>;
+  /** Releases file handles before the database file is replaced or reloaded. */
+  close?(): Promise<void>;
 }

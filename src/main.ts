@@ -1447,7 +1447,17 @@ MainMessenger.onDragExport(async (absolutePaths) => {
   });
 });
 
-MainMessenger.onClearDatabase(forceRelaunch);
+// In development, relaunching externally tears down the Vite dev server and leaves
+// the replacement window on a black ERR_CONNECTION_REFUSED page.
+function restartAfterDatabaseChange(): void {
+  if (IS_DEV) {
+    recreateMainWindow();
+    return;
+  }
+  forceRelaunch();
+}
+
+MainMessenger.onClearDatabase(restartAfterDatabaseChange);
 
 // Toggle DevTools for the active window: the focused child window (float,
 // settings, dialog) when there is one, otherwise the main window. Works in
@@ -1470,13 +1480,9 @@ MainMessenger.onReload((frontEndOnly) => {
     mainWindow?.webContents.reload();
     return;
   }
-  if (IS_DEV) {
-    // Renderer-requested reload with no flag (error boundary / settings buttons):
-    // recreate the window instead of relaunching, so the dev server stays alive.
-    recreateMainWindow();
-    return;
-  }
-  forceRelaunch();
+  // Renderer-requested reload with no flag (error boundary / settings buttons):
+  // recreate the window instead of relaunching in development, so the dev server stays alive.
+  restartAfterDatabaseChange();
 });
 
 // Development only: the renderer asks for a fresh BrowserWindow instead of an

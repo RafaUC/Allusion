@@ -89,6 +89,7 @@ import {
 } from './writeProtocol';
 import { UpdateObject } from 'kysely/dist/cjs/parser/update-set-parser';
 import { TagPaletteDTO } from 'src/api/tagPalette';
+import type BetterSqlite3 from 'better-sqlite3';
 
 const nodeRequire: NodeJS.Require = require;
 const SQLite = nodeRequire('better-sqlite3'); // this is really bad, we should be moving it out of the renderer
@@ -101,6 +102,7 @@ type FileEpValueRow = Pick<EpValues, 'fileId' | 'epId' | 'textValue' | 'numberVa
 export default class Backend implements DataStorage {
   readonly MAX_VARS!: number;
   #db!: Kysely<AllusionDB_SQL>;
+  #sqlite?: BetterSqlite3.Database;
   #dbPath!: string;
   #notifyChange!: () => void;
   #restoreEmpty!: () => Promise<void>;
@@ -139,7 +141,8 @@ export default class Backend implements DataStorage {
     // For some reason, if initializing the better-sqlite3 db with readonly true, later when disposing the instance,
     // it does not remove the WAL files, which is bothersome to leave in the backup directory.
     //const isReadOnly = mode === 'readonly';
-    const database = new SQLite(dbPath, { timeout: 50000 }); //, readonly: isReadOnly });
+    const database = new SQLite(dbPath, { timeout: 50000 }) as BetterSqlite3.Database; //, readonly: isReadOnly });
+    this.#sqlite = database;
 
     // HACK Use a padded string to do natural sorting
     database.function('pad_string', { deterministic: true }, PadString);
@@ -384,6 +387,22 @@ export default class Backend implements DataStorage {
     if (this.#protocolListeners.size === 0 && this.#protocolWatcherTimer !== undefined) {
       clearInterval(this.#protocolWatcherTimer);
       this.#protocolWatcherTimer = undefined;
+    }
+  }
+
+  /** Releases protocol state and closes the SQLite connection so the database file can be replaced. */
+  async close(): Promise<void> {
+    if (!this.#sqlite) {
+      return;
+    }
+    try {
+      await this.closeProtocol();
+    } finally {
+      if (this.#sqlite.open) {
+        this.#sqlite.close();
+      }
+      this.#sqlite = undefined;
+      this.#grantRepository = undefined;
     }
   }
 
