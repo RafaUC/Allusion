@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type React from 'react';
 
-const LOST_CAPTURE_RELEASE_GRACE_MS = 100;
-
 /** Minimal state every gesture carries; `pointerId` identifies the pointer. */
 export interface PointerGestureState {
   pointerId: number;
@@ -95,15 +93,7 @@ export function usePointerGesture<T extends PointerGestureState>(
 
   const activeRef = useRef<ActiveGesture<T> | null>(null);
   const pendingRef = useRef<PendingGesture<T> | null>(null);
-  const lostCaptureTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [isActive, setIsActive] = useState(false);
-
-  const clearLostCaptureTimer = useCallback(() => {
-    if (lostCaptureTimerRef.current !== null) {
-      clearTimeout(lostCaptureTimerRef.current);
-      lostCaptureTimerRef.current = null;
-    }
-  }, []);
 
   const releaseCapture = useCallback((target: HTMLElement | null, pointerId: number) => {
     if (!target) {
@@ -125,14 +115,13 @@ export function usePointerGesture<T extends PointerGestureState>(
       if (!gesture) {
         return;
       }
-      clearLostCaptureTimer();
       activeRef.current = null;
       pendingRef.current = null;
       setIsActive(false);
       releaseCapture(gesture.captureTarget, gesture.state.pointerId);
       optionsRef.current.onEnd(gesture.state, event, committed);
     },
-    [clearLostCaptureTimer, releaseCapture],
+    [releaseCapture],
   );
 
   const start = useCallback(
@@ -140,7 +129,6 @@ export function usePointerGesture<T extends PointerGestureState>(
       if (event.button !== 0) {
         return;
       }
-      clearLostCaptureTimer();
       event.currentTarget.setPointerCapture(event.pointerId);
       if (threshold <= 0) {
         activeRef.current = {
@@ -162,7 +150,7 @@ export function usePointerGesture<T extends PointerGestureState>(
         startY: event.clientY,
       };
     },
-    [clearLostCaptureTimer, threshold],
+    [threshold],
   );
 
   const handlePointerMove = useCallback(
@@ -194,6 +182,12 @@ export function usePointerGesture<T extends PointerGestureState>(
         return;
       }
       if (event.buttons === 0) {
+        // A zero-button move can be emitted by our own provisional float
+        // while the drag is still active; ignore it during the owned window
+        // grace instead of cancelling or jumping the preview.
+        if (optionsRef.current.shouldIgnoreFocusLoss?.(active.state)) {
+          return;
+        }
         // Recover from a missed pointerup (release outside the window, focus
         // loss, ...): treat as a cancel instead of a stuck gesture.
         teardown(null, false);
@@ -206,7 +200,6 @@ export function usePointerGesture<T extends PointerGestureState>(
 
   const finish = useCallback(
     (event: PointerEvent, committed: boolean) => {
-      clearLostCaptureTimer();
       const pending = pendingRef.current;
       if (pending && matchesGesturePointer(pending, event) && !activeRef.current) {
         // The gesture never activated: just release the capture.
@@ -220,7 +213,7 @@ export function usePointerGesture<T extends PointerGestureState>(
       }
       teardown(event, committed);
     },
-    [clearLostCaptureTimer, releaseCapture, teardown],
+    [releaseCapture, teardown],
   );
 
   const handlePointerUp = useCallback((event: PointerEvent) => finish(event, true), [finish]);
@@ -242,23 +235,15 @@ export function usePointerGesture<T extends PointerGestureState>(
         return;
       }
       if (event.buttons === 0) {
-        // A release can report lostpointercapture just before pointerup on
-        // some Linux/XWayland streams. Give pointerup a moment to commit.
-        clearLostCaptureTimer();
-        const pointerId = gesture.state.pointerId;
-        lostCaptureTimerRef.current = setTimeout(() => {
-          lostCaptureTimerRef.current = null;
-          const current = activeRef.current ?? pendingRef.current;
-          if (!current || current.state.pointerId !== pointerId) {
-            return;
-          }
-          teardown(null, false);
-        }, LOST_CAPTURE_RELEASE_GRACE_MS);
+        // Some Linux/XWayland streams report lostpointercapture with
+        // buttons=0 before pointerup (or when a provisional float opens).
+        // Keep tracking pointermove/pointerup instead of cancelling the drag;
+        // handlePointerMove still cancels genuine hover moves with no button.
         return;
       }
       teardown(null, false);
     },
-    [clearLostCaptureTimer, teardown],
+    [teardown],
   );
 
   const handleWindowBlur = useCallback(() => {
@@ -289,7 +274,6 @@ export function usePointerGesture<T extends PointerGestureState>(
       window.removeEventListener('blur', handleWindowBlur);
       // Never leave a captured pointer behind if the consumer unmounts
       // mid-gesture (dialog close, layout switch, ...).
-      clearLostCaptureTimer();
       const gesture = activeRef.current ?? pendingRef.current;
       activeRef.current = null;
       pendingRef.current = null;
@@ -298,7 +282,6 @@ export function usePointerGesture<T extends PointerGestureState>(
       }
     };
   }, [
-    clearLostCaptureTimer,
     handleLostPointerCapture,
     handlePointerCancel,
     handlePointerMove,

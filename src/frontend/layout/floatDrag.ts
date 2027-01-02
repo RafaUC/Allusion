@@ -58,9 +58,6 @@ import {
 import { DOCK_PANEL_CAPABILITIES } from '../containers/AppLayout/DockController';
 import { getDockWindowManager } from '../windows/DockWindowManager';
 
-/** Brief wait for pointerup when lostpointercapture reports a pointer release. */
-const LOST_CAPTURE_RELEASE_GRACE_MS = 100;
-
 /** Opacity of a dragged float while the dock preview is under the cursor. */
 const DRAG_DIM_OPACITY = 0.45;
 /** No DOM pointermove for this long means the document stopped reporting. */
@@ -127,7 +124,6 @@ interface DragSession {
   cursorFallbackInFlight: boolean;
   /** Pointer family at start; some Linux/XWayland streams change mouse pointerId on moves. */
   pointerType: string;
-  lostCaptureTimer: ReturnType<typeof setTimeout> | null;
   fallbackRaf: number | null;
   handleMove: (event: PointerEvent) => void;
   handleUp: (event: PointerEvent) => void;
@@ -353,7 +349,6 @@ class FloatDragCoordinatorImpl implements FloatDragCoordinator {
       cursorFallbackTrusted: null,
       cursorFallbackInFlight: false,
       pointerType: event.pointerType,
-      lostCaptureTimer: null,
       fallbackRaf: null,
       handleMove: () => undefined,
       handleUp: () => undefined,
@@ -399,13 +394,9 @@ class FloatDragCoordinatorImpl implements FloatDragCoordinator {
         return;
       }
       if (lostEvent.buttons === 0) {
-        if (session.lostCaptureTimer !== null) {
-          clearTimeout(session.lostCaptureTimer);
-        }
-        session.lostCaptureTimer = setTimeout(() => {
-          session.lostCaptureTimer = null;
-          this.finish(session, null, false);
-        }, LOST_CAPTURE_RELEASE_GRACE_MS);
+        // Some Linux/XWayland streams report lostpointercapture with
+        // buttons=0 before pointerup (or when a provisional float opens).
+        // Keep tracking pointermove/pointerup instead of cancelling the drag.
         return;
       }
       this.finish(session, null, false);
@@ -520,10 +511,6 @@ class FloatDragCoordinatorImpl implements FloatDragCoordinator {
   private finish(session: DragSession, event: PointerEvent | null, committed: boolean): void {
     if (this.session !== session) {
       return;
-    }
-    if (session.lostCaptureTimer !== null) {
-      clearTimeout(session.lostCaptureTimer);
-      session.lostCaptureTimer = null;
     }
     this.session = null;
 
