@@ -58,6 +58,9 @@ import {
 import { DOCK_PANEL_CAPABILITIES } from '../containers/AppLayout/DockController';
 import { getDockWindowManager } from '../windows/DockWindowManager';
 
+/** Brief wait for pointerup when lostpointercapture reports a pointer release. */
+const LOST_CAPTURE_RELEASE_GRACE_MS = 100;
+
 /** Opacity of a dragged float while the dock preview is under the cursor. */
 const DRAG_DIM_OPACITY = 0.45;
 /** No DOM pointermove for this long means the document stopped reporting. */
@@ -122,6 +125,9 @@ interface DragSession {
   cursorFallbackTrusted: boolean | null;
   /** Avoid stacking cursor IPC requests when rAF outruns the main process. */
   cursorFallbackInFlight: boolean;
+  /** Pointer family at start; some Linux/XWayland streams change mouse pointerId on moves. */
+  pointerType: string;
+  lostCaptureTimer: ReturnType<typeof setTimeout> | null;
   fallbackRaf: number | null;
   handleMove: (event: PointerEvent) => void;
   handleUp: (event: PointerEvent) => void;
@@ -346,6 +352,8 @@ class FloatDragCoordinatorImpl implements FloatDragCoordinator {
       lastPreviewKey: '',
       cursorFallbackTrusted: null,
       cursorFallbackInFlight: false,
+      pointerType: event.pointerType,
+      lostCaptureTimer: null,
       fallbackRaf: null,
       handleMove: () => undefined,
       handleUp: () => undefined,
@@ -354,8 +362,15 @@ class FloatDragCoordinatorImpl implements FloatDragCoordinator {
       handleKey: () => undefined,
     };
 
+    const matchesSessionPointer = (pointerEvent: PointerEvent): boolean => {
+      if (session.pointerType === 'touch') {
+        return pointerEvent.pointerId === session.pointerId;
+      }
+      return pointerEvent.pointerType !== 'touch';
+    };
+
     session.handleMove = (moveEvent) => {
-      if (this.session !== session || moveEvent.pointerId !== session.pointerId) {
+      if (this.session !== session || !matchesSessionPointer(moveEvent)) {
         return;
       }
       session.lastMoveAt = performance.now();
@@ -368,21 +383,32 @@ class FloatDragCoordinatorImpl implements FloatDragCoordinator {
       this.advance(session, moveEvent.screenX, moveEvent.screenY);
     };
     session.handleUp = (upEvent) => {
-      if (this.session !== session || upEvent.pointerId !== session.pointerId) {
+      if (this.session !== session || !matchesSessionPointer(upEvent)) {
         return;
       }
       this.finish(session, upEvent, true);
     };
     session.handleCancel = (cancelEvent) => {
-      if (this.session !== session || cancelEvent.pointerId !== session.pointerId) {
+      if (this.session !== session || !matchesSessionPointer(cancelEvent)) {
         return;
       }
       this.finish(session, cancelEvent, false);
     };
     session.handleLost = (lostEvent) => {
-      if (this.session === session && lostEvent.pointerId === session.pointerId) {
-        this.finish(session, null, false);
+      if (this.session !== session || !matchesSessionPointer(lostEvent)) {
+        return;
       }
+      if (lostEvent.buttons === 0) {
+        if (session.lostCaptureTimer !== null) {
+          clearTimeout(session.lostCaptureTimer);
+        }
+        session.lostCaptureTimer = setTimeout(() => {
+          session.lostCaptureTimer = null;
+          this.finish(session, null, false);
+        }, LOST_CAPTURE_RELEASE_GRACE_MS);
+        return;
+      }
+      this.finish(session, null, false);
     };
     session.handleKey = (keyEvent) => {
       if (keyEvent.key === 'Escape' && this.session === session) {
@@ -494,6 +520,10 @@ class FloatDragCoordinatorImpl implements FloatDragCoordinator {
   private finish(session: DragSession, event: PointerEvent | null, committed: boolean): void {
     if (this.session !== session) {
       return;
+    }
+    if (session.lostCaptureTimer !== null) {
+      clearTimeout(session.lostCaptureTimer);
+      session.lostCaptureTimer = null;
     }
     this.session = null;
 

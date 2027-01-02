@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type React from 'react';
 
+const LOST_CAPTURE_RELEASE_GRACE_MS = 100;
+
 /** Minimal state every gesture carries; `pointerId` identifies the pointer. */
 export interface PointerGestureState {
   pointerId: number;
@@ -50,11 +52,27 @@ interface ActiveGesture<T> {
   state: T;
   /** Element holding pointer capture for this gesture. */
   captureTarget: HTMLElement;
+  /** Pointer family at start; some Linux/XWayland streams change mouse pointerId on moves. */
+  pointerType: string;
 }
 
 interface PendingGesture<T> extends ActiveGesture<T> {
   startX: number;
   startY: number;
+}
+
+/**
+ * A changing mouse pointerId must not drop moves from an active gesture.
+ * Touch keeps exact pointerId matching so simultaneous touches stay isolated.
+ */
+function matchesGesturePointer<T extends PointerGestureState>(
+  gesture: ActiveGesture<T>,
+  event: PointerEvent,
+): boolean {
+  if (gesture.pointerType === 'touch') {
+    return event.pointerId === gesture.state.pointerId;
+  }
+  return event.pointerType !== 'touch';
 }
 
 /**
@@ -77,7 +95,15 @@ export function usePointerGesture<T extends PointerGestureState>(
 
   const activeRef = useRef<ActiveGesture<T> | null>(null);
   const pendingRef = useRef<PendingGesture<T> | null>(null);
+  const lostCaptureTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [isActive, setIsActive] = useState(false);
+
+  const clearLostCaptureTimer = useCallback(() => {
+    if (lostCaptureTimerRef.current !== null) {
+      clearTimeout(lostCaptureTimerRef.current);
+      lostCaptureTimerRef.current = null;
+    }
+  }, []);
 
   const releaseCapture = useCallback((target: HTMLElement | null, pointerId: number) => {
     if (!target) {
@@ -99,13 +125,14 @@ export function usePointerGesture<T extends PointerGestureState>(
       if (!gesture) {
         return;
       }
+      clearLostCaptureTimer();
       activeRef.current = null;
       pendingRef.current = null;
       setIsActive(false);
       releaseCapture(gesture.captureTarget, gesture.state.pointerId);
       optionsRef.current.onEnd(gesture.state, event, committed);
     },
-    [releaseCapture],
+    [clearLostCaptureTimer, releaseCapture],
   );
 
   const start = useCallback(
@@ -113,9 +140,14 @@ export function usePointerGesture<T extends PointerGestureState>(
       if (event.button !== 0) {
         return;
       }
+      clearLostCaptureTimer();
       event.currentTarget.setPointerCapture(event.pointerId);
       if (threshold <= 0) {
-        activeRef.current = { state, captureTarget: event.currentTarget };
+        activeRef.current = {
+          state,
+          captureTarget: event.currentTarget,
+          pointerType: event.pointerType,
+        };
         setIsActive(true);
         optionsRef.current.onActivate?.(state);
         return;
@@ -125,17 +157,18 @@ export function usePointerGesture<T extends PointerGestureState>(
       pendingRef.current = {
         state,
         captureTarget: event.currentTarget,
+        pointerType: event.pointerType,
         startX: event.clientX,
         startY: event.clientY,
       };
     },
-    [threshold],
+    [clearLostCaptureTimer, threshold],
   );
 
   const handlePointerMove = useCallback(
     (event: PointerEvent) => {
       const pending = pendingRef.current;
-      if (pending && event.pointerId === pending.state.pointerId) {
+      if (pending && matchesGesturePointer(pending, event)) {
         if (event.buttons === 0) {
           // Hovering moves report no buttons: the gesture is over.
           teardown(null, false);
@@ -146,14 +179,18 @@ export function usePointerGesture<T extends PointerGestureState>(
         ) {
           return;
         }
-        activeRef.current = { state: pending.state, captureTarget: pending.captureTarget };
+        activeRef.current = {
+          state: pending.state,
+          captureTarget: pending.captureTarget,
+          pointerType: pending.pointerType,
+        };
         pendingRef.current = null;
         setIsActive(true);
         optionsRef.current.onActivate?.(pending.state);
       }
 
       const active = activeRef.current;
-      if (!active || event.pointerId !== active.state.pointerId) {
+      if (!active || !matchesGesturePointer(active, event)) {
         return;
       }
       if (event.buttons === 0) {
@@ -169,20 +206,21 @@ export function usePointerGesture<T extends PointerGestureState>(
 
   const finish = useCallback(
     (event: PointerEvent, committed: boolean) => {
+      clearLostCaptureTimer();
       const pending = pendingRef.current;
-      if (pending && event.pointerId === pending.state.pointerId && !activeRef.current) {
+      if (pending && matchesGesturePointer(pending, event) && !activeRef.current) {
         // The gesture never activated: just release the capture.
         pendingRef.current = null;
         releaseCapture(pending.captureTarget, pending.state.pointerId);
         return;
       }
       const active = activeRef.current;
-      if (!active || event.pointerId !== active.state.pointerId) {
+      if (!active || !matchesGesturePointer(active, event)) {
         return;
       }
       teardown(event, committed);
     },
-    [releaseCapture, teardown],
+    [clearLostCaptureTimer, releaseCapture, teardown],
   );
 
   const handlePointerUp = useCallback((event: PointerEvent) => finish(event, true), [finish]);
@@ -196,16 +234,31 @@ export function usePointerGesture<T extends PointerGestureState>(
       // focus), keep the session alive: the pointerup still arrives through
       // the OS pointer grab, and element removal while focused still cancels.
       const gesture = activeRef.current ?? pendingRef.current;
-      if (!gesture || event.pointerId !== gesture.state.pointerId) {
+      if (!gesture || !matchesGesturePointer(gesture, event)) {
         return;
       }
       const focusLost = !gesture.captureTarget.ownerDocument.hasFocus();
       if (focusLost && optionsRef.current.shouldIgnoreFocusLoss?.(gesture.state)) {
         return;
       }
+      if (event.buttons === 0) {
+        // A release can report lostpointercapture just before pointerup on
+        // some Linux/XWayland streams. Give pointerup a moment to commit.
+        clearLostCaptureTimer();
+        const pointerId = gesture.state.pointerId;
+        lostCaptureTimerRef.current = setTimeout(() => {
+          lostCaptureTimerRef.current = null;
+          const current = activeRef.current ?? pendingRef.current;
+          if (!current || current.state.pointerId !== pointerId) {
+            return;
+          }
+          teardown(null, false);
+        }, LOST_CAPTURE_RELEASE_GRACE_MS);
+        return;
+      }
       teardown(null, false);
     },
-    [teardown],
+    [clearLostCaptureTimer, teardown],
   );
 
   const handleWindowBlur = useCallback(() => {
@@ -236,6 +289,7 @@ export function usePointerGesture<T extends PointerGestureState>(
       window.removeEventListener('blur', handleWindowBlur);
       // Never leave a captured pointer behind if the consumer unmounts
       // mid-gesture (dialog close, layout switch, ...).
+      clearLostCaptureTimer();
       const gesture = activeRef.current ?? pendingRef.current;
       activeRef.current = null;
       pendingRef.current = null;
@@ -244,6 +298,7 @@ export function usePointerGesture<T extends PointerGestureState>(
       }
     };
   }, [
+    clearLostCaptureTimer,
     handleLostPointerCapture,
     handlePointerCancel,
     handlePointerMove,
