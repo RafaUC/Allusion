@@ -23,6 +23,16 @@ export interface PointerGestureOptions<T extends PointerGestureState> {
    * the ending pointer event when one exists.
    */
   onEnd: (state: T, event: PointerEvent | null, committed: boolean) => void;
+  /**
+   * Optional guard for focus-loss cancellations (window blur / lost pointer
+   * capture caused by that blur). A gesture that opens an owned child window
+   * (the provisional float) can blur the origin window on compositors that
+   * still activate the new surface despite `showInactive` (notably Wayland).
+   * That blur belongs to the drag itself, so returning true keeps the gesture
+   * alive until the pointerup/pointercancel arrives. Consumers should bound
+   * how long they return true so an unrelated later focus loss still cancels.
+   */
+  shouldIgnoreFocusLoss?: (state: T) => boolean;
 }
 
 export interface PointerGestureControls<T extends PointerGestureState> {
@@ -181,20 +191,35 @@ export function usePointerGesture<T extends PointerGestureState>(
   const handleLostPointerCapture = useCallback(
     (event: PointerEvent) => {
       // Capture can be lost without a pointerup (window blur, element removal).
-      // Do not leave the gesture stuck in its active state.
+      // Do not leave the gesture stuck in its active state. When the owning
+      // gesture asked us to ignore focus loss (its own provisional window took
+      // focus), keep the session alive: the pointerup still arrives through
+      // the OS pointer grab, and element removal while focused still cancels.
       const gesture = activeRef.current ?? pendingRef.current;
-      if (gesture && event.pointerId === gesture.state.pointerId) {
-        teardown(null, false);
+      if (!gesture || event.pointerId !== gesture.state.pointerId) {
+        return;
       }
+      const focusLost = !gesture.captureTarget.ownerDocument.hasFocus();
+      if (focusLost && optionsRef.current.shouldIgnoreFocusLoss?.(gesture.state)) {
+        return;
+      }
+      teardown(null, false);
     },
     [teardown],
   );
 
   const handleWindowBlur = useCallback(() => {
-    // Losing window focus means pointerup may never arrive.
-    if (activeRef.current || pendingRef.current) {
-      teardown(null, false);
+    const gesture = activeRef.current ?? pendingRef.current;
+    if (!gesture) {
+      return;
     }
+    // Losing window focus usually means pointerup may never arrive. The one
+    // exception is a blur caused by our own provisional float coming up on
+    // Wayland, which the consumer can identify.
+    if (optionsRef.current.shouldIgnoreFocusLoss?.(gesture.state)) {
+      return;
+    }
+    teardown(null, false);
   }, [teardown]);
 
   useEffect(() => {

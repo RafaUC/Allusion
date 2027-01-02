@@ -160,11 +160,16 @@ interface DockDragGestureState extends PointerGestureState {
   groupPanelIds?: string[];
   /** Provisional float opened after the drag left the main window. */
   provisionalId?: string;
+  /** Bounds how long the owned float's opening blur may be ignored. */
+  provisionalFocusLossUntil?: number;
   /** Whether that provisional window is currently shown (hidden over anchors). */
   provisionalVisible?: boolean;
   /** The OS refused the provisional window; do not retry every move. */
   provisionalFailed?: boolean;
 }
+
+/** How long a provisional float's opening blur is treated as owned by the drag. */
+const PROVISIONAL_FOCUS_LOSS_GRACE_MS = 1000;
 
 const DockRootContext = createContext<DockRootContextValue | null>(null);
 const DockChromeContext = createContext<DockChromeContextValue | null>(null);
@@ -321,6 +326,16 @@ export const DockRoot = (props: DockRootProps) => {
     controller.clearDragSession();
   }, [controller]);
 
+  // Opening the provisional float can blur the main window on Wayland (and
+  // some Linux window managers) even though the window is shown inactive. The
+  // ghost window belongs to this drag, so that blur must not cancel it; the
+  // pointerup/pointercancel still ends the gesture normally. Only the short
+  // window around opening is ignored so a later app switch still cancels.
+  const shouldIgnoreFocusLoss = useCallback((state: DockDragGestureState) => {
+    const until = state.provisionalFocusLossUntil;
+    return until !== undefined && performance.now() <= until;
+  }, []);
+
   const {
     start: startGesture,
     cancel: cancelGesture,
@@ -329,6 +344,7 @@ export const DockRoot = (props: DockRootProps) => {
     // Defer activation until the pointer moves past a small threshold so tab
     // clicks can still activate without starting a dock drag.
     threshold: 4,
+    shouldIgnoreFocusLoss,
     onActivate: useCallback(
       (state: DockDragGestureState) => {
         controller.startDragSession({
@@ -375,6 +391,7 @@ export const DockRoot = (props: DockRootProps) => {
             if (id !== null) {
               state.provisionalId = id;
               state.provisionalVisible = true;
+              state.provisionalFocusLossUntil = performance.now() + PROVISIONAL_FOCUS_LOSS_GRACE_MS;
             } else {
               state.provisionalFailed = true;
             }

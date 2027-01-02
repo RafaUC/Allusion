@@ -160,26 +160,36 @@ export const DockFloatWindow = ({
 
   const handleHeaderPointerDown = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
-      // Tabs, close/collapse controls, scroll buttons and the action rail own
-      // their pointer downs.
-      if (
-        (event.target as HTMLElement).closest(
-          '.dock-tab, .dock-tab__close, .dock-tabs__scroll, .dock-float-window__actions',
-        )
-      ) {
+      const target = event.target as HTMLElement;
+      // Close/collapse controls, scroll buttons and the action rail own their
+      // pointer downs.
+      if (target.closest('.dock-tab__close, .dock-tabs__scroll, .dock-float-window__actions')) {
+        return;
+      }
+      // In a multi-tab float, a tab starts a tab transfer and the empty strip
+      // background moves the window. A single-tab float has no tab to transfer
+      // independently: its whole tab strip is the window's title bar, so
+      // dragging the tab itself must move/reposition the window too.
+      if (float.panelIds.length > 1 && target.closest('.dock-tab')) {
         return;
       }
       onHeaderDragStart?.(event);
     },
-    [onHeaderDragStart],
+    [float.panelIds.length, onHeaderDragStart],
   );
 
   const handleTabPointerDown = useCallback(
     (panelId: string, event: React.PointerEvent<HTMLButtonElement>) => {
+      // Let a single-tab float's pointerdown bubble to the header drag handler;
+      // starting a tab transfer there would be a no-op and make the window
+      // feel impossible to move by its tab bar.
+      if (float.panelIds.length === 1) {
+        return;
+      }
       event.stopPropagation();
       onTabDragStart?.(panelId, event);
     },
-    [onTabDragStart],
+    [float.panelIds.length, onTabDragStart],
   );
 
   const handleResizePointerDown = useCallback(
@@ -206,7 +216,11 @@ export const DockFloatWindow = ({
       data-dock-collapsed={collapsed ? 'true' : undefined}
     >
       <div
-        className={cx('dock-float-window__header', 'dock-tabs')}
+        className={cx(
+          'dock-float-window__header',
+          'dock-tabs',
+          float.panelIds.length === 1 && 'dock-tabs--single',
+        )}
         role="tablist"
         aria-label="Floating panels"
         data-dock-float-header

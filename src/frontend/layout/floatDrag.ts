@@ -34,7 +34,9 @@ import {
 import type { DockAnchorBridge, DockProvisionalDragBridge } from '../../../widgets/dock/DockRoot';
 import {
   clampFloatingBounds,
+  cursorSampleMatchesPointer,
   FLOAT_COLLAPSED_HEIGHT,
+  floatingBoundsEqual,
   getFloatingBoundsAt,
   MIN_FLOAT_HEIGHT,
   resizeFloatingBounds,
@@ -111,6 +113,15 @@ interface DragSession {
   dimmed: boolean;
   /** Last published preview state key, to skip redundant observable writes. */
   lastPreviewKey: string;
+  /**
+   * Whether `screen.getCursorScreenPoint()` is in the same desktop coordinate
+   * space as pointer `screenX/Y`. Native Wayland does not expose a global
+   * cursor, so the probe can return (0, 0); in that case the fallback must be
+   * disabled instead of snapping the window to the top-left corner.
+   */
+  cursorFallbackTrusted: boolean | null;
+  /** Avoid stacking cursor IPC requests when rAF outruns the main process. */
+  cursorFallbackInFlight: boolean;
   fallbackRaf: number | null;
   handleMove: (event: PointerEvent) => void;
   handleUp: (event: PointerEvent) => void;
@@ -333,6 +344,8 @@ class FloatDragCoordinatorImpl implements FloatDragCoordinator {
       moved: false,
       dimmed: false,
       lastPreviewKey: '',
+      cursorFallbackTrusted: null,
+      cursorFallbackInFlight: false,
       fallbackRaf: null,
       handleMove: () => undefined,
       handleUp: () => undefined,
@@ -387,6 +400,7 @@ class FloatDragCoordinatorImpl implements FloatDragCoordinator {
 
     this.session = session;
     this.refreshEnvironment();
+    this.probeCursorFallback(session);
     this.startCursorFallback(session);
     runInAction(() => {
       this.preview.dragLabel = this.labelFor(session);
@@ -414,14 +428,18 @@ class FloatDragCoordinatorImpl implements FloatDragCoordinator {
     const workAreas = this.effectiveWorkAreas();
     const minHeight = session.collapsed ? FLOAT_COLLAPSED_HEIGHT : MIN_FLOAT_HEIGHT;
     if (session.kind === 'resize' && session.edge) {
+      // Resize against the work area while keeping the opposite edge anchored,
+      // matching a native window. Applying `clampFloatingBounds` afterwards
+      // used to shift the whole float (or grow its opposite side) at borders.
       const resized = resizeFloatingBounds(
         session.startBounds,
         session.edge,
         screenX - session.startScreenX,
         screenY - session.startScreenY,
+        workAreas,
+        minHeight,
       );
-      session.bounds = clampFloatingBounds(resized, workAreas, minHeight);
-      this.sendBounds(session.floatId, session.bounds);
+      this.applyLiveBounds(session, resized);
       return;
     }
 
@@ -431,8 +449,7 @@ class FloatDragCoordinatorImpl implements FloatDragCoordinator {
         screenX - session.startScreenX,
         screenY - session.startScreenY,
       );
-      session.bounds = clampFloatingBounds(translated, workAreas, minHeight);
-      this.sendBounds(session.floatId, session.bounds);
+      this.applyLiveBounds(session, clampFloatingBounds(translated, workAreas, minHeight));
     }
 
     const overMain = !this.isOutsideMainWindow(screenX, screenY);
@@ -749,6 +766,47 @@ class FloatDragCoordinatorImpl implements FloatDragCoordinator {
     RendererMessenger.dockFloatSetBounds({ floatId, bounds });
   }
 
+  /**
+   * Updates the live window bounds only when they actually changed. The cursor
+   * fallback repeats the same sample every frame while the pointer is still,
+   * and sending identical bounds makes the native window jitter on some WMs.
+   */
+  private applyLiveBounds(session: DragSession, next: FloatingPanelBounds): void {
+    if (floatingBoundsEqual(session.bounds, next)) {
+      return;
+    }
+    session.bounds = next;
+    this.sendBounds(session.floatId, session.bounds);
+  }
+
+  /**
+   * Checks once per drag that the native cursor API is in the same coordinate
+   * space as pointer events. This is true on Windows, macOS and X11, but native
+   * Wayland cannot report a global cursor position (it may stay at 0,0), which
+   * must not be fed into the drag math as a real pointer coordinate.
+   */
+  private probeCursorFallback(session: DragSession): void {
+    void RendererMessenger.getDockFloatCursor()
+      .then((point) => {
+        if (this.session !== session || session.cursorFallbackTrusted !== null) {
+          return;
+        }
+        // Compare against the latest known pointer position rather than the
+        // drag start: a fast initial drag may have already moved past the
+        // probe's slack before the IPC round-trip resolves.
+        session.cursorFallbackTrusted = cursorSampleMatchesPointer(
+          point,
+          session.lastScreenX,
+          session.lastScreenY,
+        );
+      })
+      .catch(() => {
+        if (this.session === session) {
+          session.cursorFallbackTrusted = false;
+        }
+      });
+  }
+
   private startCursorFallback(session: DragSession): void {
     const tick = () => {
       if (this.session !== session) {
@@ -764,13 +822,25 @@ class FloatDragCoordinatorImpl implements FloatDragCoordinator {
       if (idleFor < CURSOR_FALLBACK_STALE_MS) {
         return;
       }
+      // Wait until the probe confirms the cursor API is usable, and never
+      // queue overlapping IPC calls while one sample is in flight.
+      if (session.cursorFallbackTrusted !== true || session.cursorFallbackInFlight) {
+        return;
+      }
+      session.cursorFallbackInFlight = true;
       void RendererMessenger.getDockFloatCursor()
         .then((point) => {
-          if (this.session === session) {
-            this.advance(session, point.x, point.y);
+          session.cursorFallbackInFlight = false;
+          if (this.session !== session) {
+            return;
           }
+          if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) {
+            return;
+          }
+          this.advance(session, point.x, point.y);
         })
         .catch(() => {
+          session.cursorFallbackInFlight = false;
           // Keep waiting for real DOM moves.
         });
     };

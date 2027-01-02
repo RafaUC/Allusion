@@ -1,6 +1,7 @@
 import {
   clampFloatingBounds,
   collapseFloatingBounds,
+  cursorSampleMatchesPointer,
   DEFAULT_FLOAT_SIZE,
   expandFloatingBounds,
   FLOAT_COLLAPSED_HEIGHT,
@@ -147,6 +148,84 @@ describe('unit', () => {
         width: 430,
         height: 320,
       });
+    });
+
+    it('should clamp a resize to the work area without moving the anchored edge', () => {
+      const area = { x: 0, y: 0, width: 1000, height: 800 };
+      const base = { x: 100, y: 100, width: 400, height: 300 };
+      // West/north drags past the work-area origin keep the right/bottom edge
+      // fixed instead of growing the opposite side.
+      expect(resizeFloatingBounds(base, 'w', -400, 0, [area])).toEqual({
+        x: 0,
+        y: 100,
+        width: 500,
+        height: 300,
+      });
+      expect(resizeFloatingBounds(base, 'n', 0, -400, [area])).toEqual({
+        x: 100,
+        y: 0,
+        width: 400,
+        height: 400,
+      });
+      // East/south drags stop at the far border and leave the origin anchored.
+      expect(resizeFloatingBounds(base, 'e', 2000, 0, [area])).toEqual({
+        x: 100,
+        y: 100,
+        width: 900,
+        height: 300,
+      });
+      expect(resizeFloatingBounds(base, 's', 0, 2000, [area])).toEqual({
+        x: 100,
+        y: 100,
+        width: 400,
+        height: 700,
+      });
+      // A corner resize clamps both axes independently.
+      expect(resizeFloatingBounds(base, 'nw', -400, -400, [area])).toEqual({
+        x: 0,
+        y: 0,
+        width: 500,
+        height: 400,
+      });
+    });
+
+    it('should keep the starting work area as the resize reference', () => {
+      const left = { x: 0, y: 0, width: 1000, height: 800 };
+      const right = { x: 1000, y: 0, width: 1000, height: 800 };
+      const base = { x: 100, y: 100, width: 400, height: 300 };
+      // Dragging the east edge past the seam stops at the starting display
+      // instead of jumping to the second one mid-gesture.
+      expect(resizeFloatingBounds(base, 'e', 2000, 0, [left, right])).toEqual({
+        x: 100,
+        y: 100,
+        width: 900,
+        height: 300,
+      });
+    });
+
+    it('should keep a resize inside a work area smaller than the minimum float', () => {
+      const tiny = { x: 100, y: 100, width: 100, height: 80 };
+      const base = clampFloatingBounds({ x: 100, y: 100, width: 800, height: 600 }, [tiny]);
+      expect(base).toEqual({ x: 100, y: 100, width: 100, height: 80 });
+      expect(resizeFloatingBounds(base, 'e', 50, 0, [tiny])).toEqual({
+        x: 100,
+        y: 100,
+        width: 100,
+        height: 80,
+      });
+      expect(resizeFloatingBounds(base, 'w', -50, 0, [tiny])).toEqual({
+        x: 100,
+        y: 100,
+        width: 100,
+        height: 80,
+      });
+    });
+
+    it('should check whether a native cursor sample matches the pointer', () => {
+      expect(cursorSampleMatchesPointer({ x: 100, y: 100 }, 100, 100)).toBe(true);
+      expect(cursorSampleMatchesPointer({ x: 100, y: 100 }, 120, 120)).toBe(true);
+      expect(cursorSampleMatchesPointer({ x: 0, y: 0 }, 100, 100)).toBe(false);
+      expect(cursorSampleMatchesPointer({ x: Number.NaN, y: 100 }, 100, 100)).toBe(false);
     });
 
     it('should stop at the minimum size instead of inverting the float', () => {

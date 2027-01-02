@@ -388,14 +388,32 @@ export interface FloatArea {
   height: number;
 }
 
-/** Normalizes size: integers, never below the minimum. Position is untouched. */
-function normalizeFloatSize(bounds: FloatingPanelBounds): FloatingPanelBounds {
+/** Normalizes size: integers, never below the effective minimum. Position is untouched. */
+function normalizeFloatSize(
+  bounds: FloatingPanelBounds,
+  minWidth: number = MIN_FLOAT_WIDTH,
+  minHeight: number = MIN_FLOAT_HEIGHT,
+): FloatingPanelBounds {
   return {
     x: bounds.x,
     y: bounds.y,
-    width: clamp(Math.round(bounds.width), MIN_FLOAT_WIDTH, Number.MAX_SAFE_INTEGER),
-    height: clamp(Math.round(bounds.height), MIN_FLOAT_HEIGHT, Number.MAX_SAFE_INTEGER),
+    width: clamp(Math.round(bounds.width), minWidth, Number.MAX_SAFE_INTEGER),
+    height: clamp(Math.round(bounds.height), minHeight, Number.MAX_SAFE_INTEGER),
   };
+}
+
+/** True when a native cursor sample is finite and close to the pointer position. */
+export function cursorSampleMatchesPointer(
+  point: { x: number; y: number },
+  pointerX: number,
+  pointerY: number,
+  tolerance: number = 32,
+): boolean {
+  return (
+    Number.isFinite(point.x) &&
+    Number.isFinite(point.y) &&
+    Math.hypot(point.x - pointerX, point.y - pointerY) <= tolerance
+  );
 }
 
 function containsPoint(area: FloatArea, x: number, y: number): boolean {
@@ -519,46 +537,69 @@ export function translateFloatingBounds(
  * Resizes a float from one edge/corner. The opposite edge stays anchored and
  * the float never shrinks below `MIN_FLOAT_*`; when dragging past the minimum,
  * the moving edge stops while the anchored edge stays put.
+ *
+ * When `workAreas` are supplied, the moving edge also stops at the work-area
+ * border of the display the resize started on. The opposite edge is still
+ * anchored, like a native window: clamping must never translate the whole
+ * float or let the anchored side drift, which is what calling
+ * `clampFloatingBounds` on the result would do.
  */
 export function resizeFloatingBounds(
   bounds: FloatingPanelBounds,
   edge: FloatingResizeEdge,
   deltaX: number,
   deltaY: number,
+  workAreas: readonly FloatArea[] = [],
+  minHeight: number = MIN_FLOAT_HEIGHT,
 ): FloatingPanelBounds {
-  const base = normalizeFloatSize(bounds);
-  let { x, y, width, height } = base;
+  // Pick the work area from the starting bounds, not from the resized result:
+  // otherwise dragging the north/west edge across a display seam could switch
+  // the reference area mid-gesture and make the window jump.
+  const area = nearestWorkArea(bounds, workAreas);
+  const minWidth = area
+    ? Math.min(MIN_FLOAT_WIDTH, Math.max(1, Math.floor(area.width)))
+    : MIN_FLOAT_WIDTH;
+  const effectiveMinHeight = area
+    ? Math.min(minHeight, Math.max(1, Math.floor(area.height)))
+    : minHeight;
+  const base = normalizeFloatSize(bounds, minWidth, effectiveMinHeight);
+
+  let left = base.x;
+  let right = base.x + base.width;
+  let top = base.y;
+  let bottom = base.y + base.height;
+
   if (edge.includes('e')) {
-    width = base.width + deltaX;
-  }
-  if (edge.includes('s')) {
-    height = base.height + deltaY;
+    const nextRight = Math.round(right + deltaX);
+    const maxRight = area ? area.x + area.width : Number.POSITIVE_INFINITY;
+    right = Math.min(Math.max(nextRight, left + minWidth), Math.max(left + minWidth, maxRight));
   }
   if (edge.includes('w')) {
-    x = base.x + deltaX;
-    width = base.width - deltaX;
+    const nextLeft = Math.round(left + deltaX);
+    const minLeft = area ? area.x : Number.NEGATIVE_INFINITY;
+    const maxLeft = right - minWidth;
+    left = Math.max(Math.min(nextLeft, maxLeft), Math.min(minLeft, maxLeft));
+  }
+  if (edge.includes('s')) {
+    const nextBottom = Math.round(bottom + deltaY);
+    const maxBottom = area ? area.y + area.height : Number.POSITIVE_INFINITY;
+    bottom = Math.min(
+      Math.max(nextBottom, top + effectiveMinHeight),
+      Math.max(top + effectiveMinHeight, maxBottom),
+    );
   }
   if (edge.includes('n')) {
-    y = base.y + deltaY;
-    height = base.height - deltaY;
+    const nextTop = Math.round(top + deltaY);
+    const minTop = area ? area.y : Number.NEGATIVE_INFINITY;
+    const maxTop = bottom - effectiveMinHeight;
+    top = Math.max(Math.min(nextTop, maxTop), Math.min(minTop, maxTop));
   }
-  if (width < MIN_FLOAT_WIDTH) {
-    if (edge.includes('w')) {
-      x -= MIN_FLOAT_WIDTH - width;
-    }
-    width = MIN_FLOAT_WIDTH;
-  }
-  if (height < MIN_FLOAT_HEIGHT) {
-    if (edge.includes('n')) {
-      y -= MIN_FLOAT_HEIGHT - height;
-    }
-    height = MIN_FLOAT_HEIGHT;
-  }
+
   return {
-    x: Math.round(x),
-    y: Math.round(y),
-    width: Math.round(width),
-    height: Math.round(height),
+    x: Math.round(left),
+    y: Math.round(top),
+    width: Math.max(1, Math.round(right - left)),
+    height: Math.max(1, Math.round(bottom - top)),
   };
 }
 

@@ -1030,8 +1030,9 @@ html.dock-dialog-html {
   }
 }
 
-// Eight custom resize grips: the OS window is not resizable. The negative
-// offsets keep the hit area over the window edge, matching native frames.
+// Eight custom resize grips: the OS window is not resizable. Keep the hit
+// strips inside the viewport (not half outside) so they stay clickable on every
+// platform and match the grab area of a native window frame.
 .dock-float-window__resize {
   position: absolute;
   z-index: 2;
@@ -1046,11 +1047,11 @@ html.dock-dialog-html {
   }
 
   &--n {
-    top: -3px;
+    top: 0;
   }
 
   &--s {
-    bottom: -3px;
+    bottom: 0;
   }
 
   &--e,
@@ -1062,11 +1063,11 @@ html.dock-dialog-html {
   }
 
   &--e {
-    right: -3px;
+    right: 0;
   }
 
   &--w {
-    left: -3px;
+    left: 0;
   }
 
   &--ne,
@@ -1078,34 +1079,46 @@ html.dock-dialog-html {
   }
 
   &--ne {
-    top: -3px;
-    right: -3px;
+    top: 0;
+    right: 0;
     cursor: nesw-resize;
   }
 
   &--nw {
-    top: -3px;
-    left: -3px;
+    top: 0;
+    left: 0;
     cursor: nwse-resize;
   }
 
   &--se {
-    right: -3px;
-    bottom: -3px;
+    right: 0;
+    bottom: 0;
     cursor: nwse-resize;
   }
 
   &--sw {
-    bottom: -3px;
-    left: -3px;
+    bottom: 0;
+    left: 0;
     cursor: nesw-resize;
   }
 }
 
 .dock-float-window__header {
+  // A single-tab float uses its whole tab strip as the title bar, so the tab
+  // label shows the move cursor instead of the docked panel's pointer cursor.
+  &.dock-tabs--single .dock-tab__button {
+    cursor: grab;
+
+    &:active {
+      cursor: grabbing;
+    }
+  }
+
   // The close/collapse controls sit in their own rail, mirroring the docked
   // actions.
   .dock-float-window__actions {
+    position: relative;
+    z-index: 3;
     display: inline-flex;
     align-items: stretch;
     flex: 0 0 auto;

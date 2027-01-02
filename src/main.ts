@@ -59,6 +59,9 @@ import {
   type DockFloatMainBoundsMessage,
   type DisplayWorkAreaMessage,
 } from './ipc/messages';
+import { preparePlatformStartup } from './platformStartup';
+
+const startupContinues = preparePlatformStartup(app);
 
 const RENDERER_DIR = path.join(__dirname, '..', 'renderer');
 
@@ -735,10 +738,12 @@ function createWindow() {
       },
     });
   });
+  let shown = false;
   const showMainWindow = () => {
-    if (mainWindow !== createdWindow || createdWindow.isDestroyed()) {
+    if (shown || mainWindow !== createdWindow || createdWindow.isDestroyed()) {
       return;
     }
+    shown = true;
     createdWindow.show();
     // The BrowserWindow constructor scales bounds against the primary display's
     // scale factor when the window belongs to a monitor with a different DPI.
@@ -749,12 +754,12 @@ function createWindow() {
       createdWindow.maximize();
     }
   };
-  createdWindow.on('ready-to-show', showMainWindow);
+  createdWindow.once('ready-to-show', showMainWindow);
   // On Wayland (Electron 40+), a hidden window may never map its surface, so
   // Chromium never paints and 'ready-to-show' never fires. Show once the
   // document has loaded instead; the background colour above hides the gap.
   createdWindow.webContents.once('did-finish-load', () => {
-    if (!createdWindow.isVisible()) {
+    if (!createdWindow.isDestroyed() && !createdWindow.isVisible()) {
       showMainWindow();
     }
   });
@@ -1205,12 +1210,14 @@ app.commandLine.appendSwitch('disable-http-cache');
 app.commandLine.appendSwitch('disable-gpu-shader-disk-cache');
 app.commandLine.appendSwitch('disable-gpu-disk-cache');
 
-app.whenReady().then(initialize);
+if (startupContinues) {
+  app.whenReady().then(initialize);
+}
 
 app.on('activate', () => {
   // On OS X it's common to re-create a window in the app when the
   // dock icon is clicked and there are no other windows open.
-  if (mainWindow === null) {
+  if (startupContinues && mainWindow === null) {
     createWindow();
   }
 });
@@ -1615,9 +1622,11 @@ function applyFloatWindowShape(
   }
 }
 
-// TODO(platform): verify float positioning and drag/resize on Linux Wayland;
-// if the compositor ignores `setBounds`, detect it and keep floats docked
-// instead of exposing a window the user cannot move.
+// Native Wayland cannot position top-level windows (`setBounds` x/y and global
+// cursor queries are unavailable), so the app relaunches under XWayland when
+// possible (see `platformStartup.ts`). In the rare pure-Wayland case without
+// XWayland, bounds are still applied for size and local state, but the
+// compositor decides the window position.
 function scheduleFloatBounds(floatId: string, bounds: Rectangle): void {
   pendingFloatBounds.set(floatId, bounds);
   if (scheduledFloatBounds.has(floatId)) {
