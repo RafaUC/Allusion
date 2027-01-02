@@ -345,6 +345,8 @@ function closeAllFloatWindows(): void {
   closingAllFloats = true;
   pendingFloatBounds.clear();
   collapsedFloatWindows.clear();
+  readyFloatWindows.clear();
+  hiddenFloatWindows.clear();
   try {
     for (const [floatId, floatWindow] of Array.from(floatWindows.entries())) {
       floatWindows.delete(floatId);
@@ -376,6 +378,8 @@ function setupFloatWindow(childWindow: BrowserWindow, floatId: string): void {
   childWindow.on('closed', () => {
     floatWindows.delete(floatId);
     collapsedFloatWindows.delete(floatId);
+    readyFloatWindows.delete(floatId);
+    hiddenFloatWindows.delete(floatId);
     sendFloatEvent(DOCK_FLOAT_CLOSED, { floatId });
   });
   // Chromium can rewrite the native window region when the window resizes or
@@ -1565,6 +1569,10 @@ const pendingFloatBounds = new Map<string, Rectangle>();
 const scheduledFloatBounds = new Set<string>();
 /** Floats whose logical bounds are the collapsed header bar. */
 const collapsedFloatWindows = new Set<string>();
+/** Floats that received their chrome-ready signal. */
+const readyFloatWindows = new Set<string>();
+/** Floats explicitly hidden before or after their ready signal. */
+const hiddenFloatWindows = new Set<string>();
 
 /**
  * Clips a collapsed float window to its 1.5rem header bar. Windows enforces a
@@ -1657,14 +1665,20 @@ MainMessenger.onDockFloatReady((msg) => {
     return;
   }
   pendingFloatBounds.delete(msg.floatId);
+  readyFloatWindows.add(msg.floatId);
   floatWindow.setBounds(msg.bounds);
   applyFloatWindowShape(msg.floatId, floatWindow, msg.bounds);
   // Provisional drag floats must not steal focus: the document that owns the
   // pointer capture started the drag, and `show()` would also blur it (which
-  // cancels the gesture). `showInactive` shows without activating.
+  // cancels the gesture). `showInactive` shows without activating. A hide
+  // request can arrive before ready while a provisional is crossing anchors;
+  // honor it instead of showing a stale ghost window.
   if (msg.focus === false) {
-    floatWindow.showInactive();
+    if (!hiddenFloatWindows.has(msg.floatId)) {
+      floatWindow.showInactive();
+    }
   } else {
+    hiddenFloatWindows.delete(msg.floatId);
     floatWindow.show();
     floatWindow.moveTop();
     floatWindow.focus();
@@ -1680,6 +1694,8 @@ MainMessenger.onDockFloatSetBounds(({ floatId, bounds }) => {
 
 MainMessenger.onDockFloatClose(({ floatId }) => {
   pendingFloatBounds.delete(floatId);
+  readyFloatWindows.delete(floatId);
+  hiddenFloatWindows.delete(floatId);
   const floatWindow = floatWindows.get(floatId);
   if (floatWindow !== undefined && !floatWindow.isDestroyed()) {
     floatWindow.close();
@@ -1700,12 +1716,19 @@ MainMessenger.onDockFloatSetOpacity(({ floatId, opacity }) => {
 // both slow and exposed the renderer to the Electron child-window teardown
 // race. Hiding keeps the child document alive and reshows it inactive.
 MainMessenger.onDockFloatSetVisible(({ floatId, visible }) => {
+  if (visible) {
+    hiddenFloatWindows.delete(floatId);
+  } else {
+    hiddenFloatWindows.add(floatId);
+  }
   const floatWindow = floatWindows.get(floatId);
   if (floatWindow === undefined || floatWindow.isDestroyed()) {
     return;
   }
   if (visible) {
-    floatWindow.showInactive();
+    if (readyFloatWindows.has(floatId)) {
+      floatWindow.showInactive();
+    }
   } else {
     floatWindow.hide();
   }
