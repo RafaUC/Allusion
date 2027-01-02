@@ -15,6 +15,7 @@ import {
   getInitialGroupScrollTarget,
   getSelectedGroupFileIds,
   isGroupDropInsideList,
+  matchesGroupDragPointer,
   mergeGroupFiles,
   moveGroupFileOptimistically,
   parseGallerySyncPreference,
@@ -360,6 +361,17 @@ describe('Groups panel paging model', () => {
     expect(getGroupDropPosition('vertical', { clientX: 0, clientY: 45 }, rect)).toBe('after');
     expect(getGroupDropPosition('horizontal', { clientX: 50, clientY: 0 }, rect)).toBe('before');
     expect(getGroupDropPosition('horizontal', { clientX: 70, clientY: 0 }, rect)).toBe('after');
+  });
+
+  it('accepts changing mouse pointer ids during a drag but keeps touch ids isolated', () => {
+    const mouseDrag = { pointerId: 1, pointerType: 'mouse' };
+    expect(matchesGroupDragPointer(mouseDrag, { pointerId: 2, pointerType: 'mouse' })).toBe(true);
+    expect(matchesGroupDragPointer(mouseDrag, { pointerId: 2, pointerType: 'pen' })).toBe(true);
+    expect(matchesGroupDragPointer(mouseDrag, { pointerId: 1, pointerType: 'touch' })).toBe(false);
+
+    const touchDrag = { pointerId: 5, pointerType: 'touch' };
+    expect(matchesGroupDragPointer(touchDrag, { pointerId: 5, pointerType: 'touch' })).toBe(true);
+    expect(matchesGroupDragPointer(touchDrag, { pointerId: 6, pointerType: 'touch' })).toBe(false);
   });
 
   it('moves a dropped row optimistically with splice and the destination member rank', () => {

@@ -20,12 +20,13 @@ import {
   getDroppedFilePaths,
   getGroupRowSelectionState,
   isGroupDropInsideList,
+  matchesGroupDragPointer,
   type GroupDropPosition,
+  type GroupPointerIdentity,
   GroupsPanelOrientation,
 } from './groupPanelModel';
 
-interface GroupPointerDrag {
-  pointerId: number;
+interface GroupPointerDrag extends GroupPointerIdentity {
   sourceFileId: ID;
   startX: number;
   startY: number;
@@ -758,6 +759,7 @@ const GroupFileList = ({
     }
     pointerDragRef.current = {
       pointerId: event.pointerId,
+      pointerType: event.pointerType,
       sourceFileId: fileId,
       startX: event.clientX,
       startY: event.clientY,
@@ -778,7 +780,7 @@ const GroupFileList = ({
 
     const finishPointerDrag = (event: PointerEvent, shouldDrop: boolean) => {
       const pointer = pointerDragRef.current;
-      if (pointer === undefined || pointer.pointerId !== event.pointerId) {
+      if (pointer === undefined || !matchesGroupDragPointer(pointer, event)) {
         return;
       }
       pointer.clientX = event.clientX;
@@ -803,7 +805,7 @@ const GroupFileList = ({
 
     const handlePointerMove = (event: PointerEvent) => {
       const pointer = pointerDragRef.current;
-      if (pointer === undefined || pointer.pointerId !== event.pointerId) {
+      if (pointer === undefined || !matchesGroupDragPointer(pointer, event)) {
         return;
       }
       pointer.clientX = event.clientX;

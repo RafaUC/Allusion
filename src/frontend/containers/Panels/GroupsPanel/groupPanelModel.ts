@@ -152,6 +152,25 @@ export interface GroupDropRect {
   height: number;
 }
 
+export interface GroupPointerIdentity {
+  pointerId: number;
+  pointerType: string;
+}
+
+/**
+ * A changing mouse pointerId must not drop moves from an active drag.
+ * Touch keeps exact pointerId matching so simultaneous touches stay isolated.
+ */
+export function matchesGroupDragPointer(
+  drag: GroupPointerIdentity,
+  pointer: GroupPointerIdentity,
+): boolean {
+  if (drag.pointerType === 'touch') {
+    return pointer.pointerId === drag.pointerId;
+  }
+  return pointer.pointerType !== 'touch';
+}
+
 export function isGroupDropInsideList(
   list: HTMLElement | null,
   pointer: GroupDropPointer,
