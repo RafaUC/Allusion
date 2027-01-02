@@ -27,7 +27,7 @@ import ClipServer, { IImportItem } from './clipper/server';
 import SharedLocalStorage from './shared-local-storage';
 import { createBugReport, githubUrl } from '../common/config';
 import { DIALOG_WINDOW_FRAME_NAME, getDialogOverlayBounds } from '../common/dialogWindow';
-import { IS_DEV, IS_MAC, IS_WIN } from '../common/process';
+import { IS_DEV, IS_MAC } from '../common/process';
 import { TagDTO, ROOT_TAG_ID } from './api/tag';
 import { MainMessenger } from './ipc/main';
 import { WindowSystemButtonPress } from './ipc/messages';
@@ -425,10 +425,12 @@ interface DialogWindowRecord {
 }
 
 /**
- * Hiding a modal window is only reliable on Windows; other platforms keep the
- * create/destroy lifecycle and pay for a new window on every open.
+ * Reusing a hidden modal child window keeps its renderer alive. Destroying it
+ * while the renderer has pending Node.js callbacks (for example a location
+ * scan in flight) drops those callbacks, so Windows and Linux hide/reuse the
+ * window instead. macOS keeps the create/destroy lifecycle.
  */
-const POOL_DIALOG_WINDOWS = IS_WIN;
+const POOL_DIALOG_WINDOWS = !IS_MAC;
 
 /** The dialog window record, or null when no dialog window exists. */
 let dialogWindow: DialogWindowRecord | null = null;
