@@ -1,6 +1,126 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type React from 'react';
 
+const WINDOW_BLUR_RELEASE_GRACE_MS = 150;
+
+type DockPointerEventType = 'pointermove' | 'pointerup' | 'pointercancel' | 'lostpointercapture';
+type DockPointerEventHandler = (event: PointerEvent, sourceDocument: Document) => void;
+
+const DOCK_POINTER_EVENT_TYPES: readonly DockPointerEventType[] = [
+  'pointermove',
+  'pointerup',
+  'pointercancel',
+  'lostpointercapture',
+];
+const pointerSubscribers = new Map<DockPointerEventType, Set<DockPointerEventHandler>>();
+const registeredPointerDocuments = new Map<Document, number>();
+const attachedPointerDocuments = new Map<Document, Map<DockPointerEventType, EventListener>>();
+
+function hasPointerSubscribers(): boolean {
+  for (const handlers of pointerSubscribers.values()) {
+    if (handlers.size > 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function attachPointerDocument(doc: Document): void {
+  if (attachedPointerDocuments.has(doc)) {
+    return;
+  }
+  const listeners = new Map<DockPointerEventType, EventListener>();
+  for (const type of DOCK_POINTER_EVENT_TYPES) {
+    const listener: EventListener = (event) => {
+      const handlers = pointerSubscribers.get(type);
+      if (!handlers || handlers.size === 0) {
+        return;
+      }
+      for (const handler of Array.from(handlers)) {
+        handler(event as PointerEvent, doc);
+      }
+    };
+    doc.addEventListener(type, listener);
+    listeners.set(type, listener);
+  }
+  attachedPointerDocuments.set(doc, listeners);
+}
+
+function detachPointerDocument(doc: Document): void {
+  const listeners = attachedPointerDocuments.get(doc);
+  if (!listeners) {
+    return;
+  }
+  for (const [type, listener] of listeners) {
+    doc.removeEventListener(type, listener);
+  }
+  attachedPointerDocuments.delete(doc);
+}
+
+function syncPointerDocuments(): void {
+  const wanted = new Set<Document>();
+  if (hasPointerSubscribers()) {
+    if (typeof document !== 'undefined') {
+      wanted.add(document);
+    }
+    for (const doc of registeredPointerDocuments.keys()) {
+      wanted.add(doc);
+    }
+  }
+  for (const doc of Array.from(attachedPointerDocuments.keys())) {
+    if (!wanted.has(doc)) {
+      detachPointerDocument(doc);
+    }
+  }
+  for (const doc of wanted) {
+    attachPointerDocument(doc);
+  }
+}
+
+/**
+ * Registers a secondary window document (for example a floating dock window)
+ * whose pointer events should also drive active dock gestures.
+ */
+export function registerPointerDocument(doc: Document): () => void {
+  registeredPointerDocuments.set(doc, (registeredPointerDocuments.get(doc) ?? 0) + 1);
+  syncPointerDocuments();
+  let disposed = false;
+  return () => {
+    if (disposed) {
+      return;
+    }
+    disposed = true;
+    const remaining = (registeredPointerDocuments.get(doc) ?? 1) - 1;
+    if (remaining > 0) {
+      registeredPointerDocuments.set(doc, remaining);
+    } else {
+      registeredPointerDocuments.delete(doc);
+    }
+    syncPointerDocuments();
+  };
+}
+
+function subscribePointerEvent(
+  type: DockPointerEventType,
+  handler: DockPointerEventHandler,
+): () => void {
+  let handlers = pointerSubscribers.get(type);
+  if (!handlers) {
+    handlers = new Set();
+    pointerSubscribers.set(type, handlers);
+  }
+  handlers.add(handler);
+  syncPointerDocuments();
+  return () => {
+    const current = pointerSubscribers.get(type);
+    if (!current) {
+      return;
+    }
+    current.delete(handler);
+    syncPointerDocuments();
+  };
+}
+
 /** Minimal state every gesture carries; `pointerId` identifies the pointer. */
 export interface PointerGestureState {
   pointerId: number;
@@ -93,7 +213,15 @@ export function usePointerGesture<T extends PointerGestureState>(
 
   const activeRef = useRef<ActiveGesture<T> | null>(null);
   const pendingRef = useRef<PendingGesture<T> | null>(null);
+  const blurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [isActive, setIsActive] = useState(false);
+
+  const clearBlurTimer = useCallback(() => {
+    if (blurTimerRef.current !== null) {
+      clearTimeout(blurTimerRef.current);
+      blurTimerRef.current = null;
+    }
+  }, []);
 
   const releaseCapture = useCallback((target: HTMLElement | null, pointerId: number) => {
     if (!target) {
@@ -115,13 +243,14 @@ export function usePointerGesture<T extends PointerGestureState>(
       if (!gesture) {
         return;
       }
+      clearBlurTimer();
       activeRef.current = null;
       pendingRef.current = null;
       setIsActive(false);
       releaseCapture(gesture.captureTarget, gesture.state.pointerId);
       optionsRef.current.onEnd(gesture.state, event, committed);
     },
-    [releaseCapture],
+    [clearBlurTimer, releaseCapture],
   );
 
   const start = useCallback(
@@ -129,6 +258,7 @@ export function usePointerGesture<T extends PointerGestureState>(
       if (event.button !== 0) {
         return;
       }
+      clearBlurTimer();
       event.currentTarget.setPointerCapture(event.pointerId);
       if (threshold <= 0) {
         activeRef.current = {
@@ -150,14 +280,15 @@ export function usePointerGesture<T extends PointerGestureState>(
         startY: event.clientY,
       };
     },
-    [threshold],
+    [clearBlurTimer, threshold],
   );
 
   const handlePointerMove = useCallback(
-    (event: PointerEvent) => {
+    (event: PointerEvent, sourceDocument: Document) => {
       const pending = pendingRef.current;
       if (pending && matchesGesturePointer(pending, event)) {
-        if (event.buttons === 0) {
+        const fromOtherDocument = sourceDocument !== pending.captureTarget.ownerDocument;
+        if (event.buttons === 0 && !fromOtherDocument) {
           // Hovering moves report no buttons: the gesture is over.
           teardown(null, false);
           return;
@@ -181,7 +312,8 @@ export function usePointerGesture<T extends PointerGestureState>(
       if (!active || !matchesGesturePointer(active, event)) {
         return;
       }
-      if (event.buttons === 0) {
+      const fromOtherDocument = sourceDocument !== active.captureTarget.ownerDocument;
+      if (event.buttons === 0 && !fromOtherDocument) {
         // A zero-button move can be emitted by our own provisional float
         // while the drag is still active; ignore it during the owned window
         // grace instead of cancelling or jumping the preview.
@@ -200,6 +332,7 @@ export function usePointerGesture<T extends PointerGestureState>(
 
   const finish = useCallback(
     (event: PointerEvent, committed: boolean) => {
+      clearBlurTimer();
       const pending = pendingRef.current;
       if (pending && matchesGesturePointer(pending, event) && !activeRef.current) {
         // The gesture never activated: just release the capture.
@@ -213,7 +346,7 @@ export function usePointerGesture<T extends PointerGestureState>(
       }
       teardown(event, committed);
     },
-    [releaseCapture, teardown],
+    [clearBlurTimer, releaseCapture, teardown],
   );
 
   const handlePointerUp = useCallback((event: PointerEvent) => finish(event, true), [finish]);
@@ -257,21 +390,30 @@ export function usePointerGesture<T extends PointerGestureState>(
     if (optionsRef.current.shouldIgnoreFocusLoss?.(gesture.state)) {
       return;
     }
-    teardown(null, false);
-  }, [teardown]);
+    // Dropping onto a float window can focus it just before its forwarded
+    // pointerup arrives; give that pointerup a brief chance to commit.
+    clearBlurTimer();
+    blurTimerRef.current = setTimeout(() => {
+      blurTimerRef.current = null;
+      if (activeRef.current === gesture || pendingRef.current === gesture) {
+        teardown(null, false);
+      }
+    }, WINDOW_BLUR_RELEASE_GRACE_MS);
+  }, [clearBlurTimer, teardown]);
 
   useEffect(() => {
-    window.addEventListener('pointermove', handlePointerMove);
-    window.addEventListener('pointerup', handlePointerUp);
-    window.addEventListener('pointercancel', handlePointerCancel);
-    window.addEventListener('lostpointercapture', handleLostPointerCapture);
+    const unsubscribeMove = subscribePointerEvent('pointermove', handlePointerMove);
+    const unsubscribeUp = subscribePointerEvent('pointerup', handlePointerUp);
+    const unsubscribeCancel = subscribePointerEvent('pointercancel', handlePointerCancel);
+    const unsubscribeLost = subscribePointerEvent('lostpointercapture', handleLostPointerCapture);
     window.addEventListener('blur', handleWindowBlur);
     return () => {
-      window.removeEventListener('pointermove', handlePointerMove);
-      window.removeEventListener('pointerup', handlePointerUp);
-      window.removeEventListener('pointercancel', handlePointerCancel);
-      window.removeEventListener('lostpointercapture', handleLostPointerCapture);
+      unsubscribeMove();
+      unsubscribeUp();
+      unsubscribeCancel();
+      unsubscribeLost();
       window.removeEventListener('blur', handleWindowBlur);
+      clearBlurTimer();
       // Never leave a captured pointer behind if the consumer unmounts
       // mid-gesture (dialog close, layout switch, ...).
       const gesture = activeRef.current ?? pendingRef.current;
@@ -282,6 +424,7 @@ export function usePointerGesture<T extends PointerGestureState>(
       }
     };
   }, [
+    clearBlurTimer,
     handleLostPointerCapture,
     handlePointerCancel,
     handlePointerMove,

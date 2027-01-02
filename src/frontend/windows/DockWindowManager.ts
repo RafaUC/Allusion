@@ -19,6 +19,7 @@ import type LayoutStore from '../stores/LayoutStore';
 import { applyLayerTokens } from '../layout/layers';
 import { copyFloatingRecord, sanitizeFloatingRecords } from '../layout/floating';
 import { floatingBoundsEqual } from '../../../widgets/dock/geometry';
+import { registerPointerDocument } from '../../../widgets/dock/hooks/usePointerGesture';
 import type { FloatingPanelBounds } from '../../../widgets/dock/types';
 import { registerFloatDocument } from './documentBridge';
 import { createStyleSync } from './styleBridge';
@@ -407,9 +408,11 @@ export class DockWindowManager {
   private attachDocument(floatId: string, doc: Document): void {
     const disposeStyle = createStyleSync(window.document, doc);
     const disposeBridge = registerFloatDocument(doc);
+    const disposePointer = registerPointerDocument(doc);
     this.disposers.set(floatId, () => {
       disposeStyle();
       disposeBridge();
+      disposePointer();
     });
   }
 
